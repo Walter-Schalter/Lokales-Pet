@@ -23,6 +23,11 @@ object SeasonAndHolidayResolver {
         PetOutfit.SCARF
     )
 
+    fun nextOutfit(current: PetOutfit): PetOutfit {
+        val idx = EVERYDAY_OUTFITS.indexOf(current)
+        return if (idx < 0) EVERYDAY_OUTFITS[1] else EVERYDAY_OUTFITS[(idx + 1) % EVERYDAY_OUTFITS.size]
+    }
+
     fun resolveSeason(date: LocalDate): Season = when (date.monthValue) {
         3, 4, 5 -> Season.SPRING
         6, 7, 8 -> Season.SUMMER

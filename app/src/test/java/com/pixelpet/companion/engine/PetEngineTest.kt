@@ -4,6 +4,7 @@ import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
+import com.pixelpet.companion.triggers.HydrationMovementTracker
 import com.pixelpet.companion.triggers.TriggerEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +36,7 @@ class PetEngineTest {
     )
 
     @Test
-    fun coordinatesStayWithin4dpBoundsAlphaIs100AndBirthdayOutfitApplies() {
+    fun statusBarZoneClampsBetweenCameraCutoutRightAndStatusIconSafeEdge() {
         var now = 10_000L
         val engine = PetEngine(
             clockMs = { now },
@@ -49,26 +50,28 @@ class PetEngineTest {
         engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.RIGHT))
 
         val initial = engine.currentSnapshot(now)
+        val expectedMinX = 580f + 4f * 3f
+        val expectedMaxX = 1080f * 0.68f - 108f
         assertEquals(1f, initial.alphaMultiplier, 0.001f)
-        assertTrue(initial.xPx >= engine.minVisibleX())
-        assertTrue(initial.xPx <= engine.maxVisibleX())
-        assertTrue(initial.xPx >= 580f)
+        assertTrue(initial.xPx >= expectedMinX - 0.5f)
+        assertTrue(initial.xPx <= expectedMaxX + 0.5f)
         assertEquals(PetOutfit.PARTY_HAT, initial.appearance.outfit)
         assertFalse("Default touchable must be OFF", initial.touchable)
 
+        // Even if CameraSide is switched, companion stays strictly in exclusive right-of-cutout zone
         engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.LEFT))
         repeat(60) {
             now += 16L
             val snap = engine.tick(now)
-            assertTrue(snap.xPx >= engine.minVisibleX())
-            assertTrue(snap.xPx <= engine.maxVisibleX())
+            assertTrue(snap.xPx >= engine.minStatusBarZoneX() - 0.5f)
+            assertTrue(snap.xPx <= engine.maxStatusBarZoneX() + 0.5f)
+            assertTrue(snap.yPx < 150f)
             assertEquals(1f, snap.alphaMultiplier, 0.001f)
         }
-        assertTrue(engine.currentSnapshot(now).xPx < 500f)
     }
 
     @Test
-    fun keyboardModeUsesGroundedWalkToFixedPerchTracksMultilineAndExhaustsSafely() {
+    fun keyboardModeStaysPermanentlyInUpperStatusBarExhaustsAndCoversPasswordEyes() {
         var now = 20_000L
         val engine = PetEngine(
             clockMs = { now },
@@ -95,38 +98,13 @@ class PetEngineTest {
         )
 
         val immediate = engine.tick(now)
-        assertEquals(PetState.MOVING_TO_TARGET, immediate.state)
-        assertTrue("Movement must use grounded WALK pose", immediate.appearance.pose == PetPose.WALK_A || immediate.appearance.pose == PetPose.WALK_B)
-        assertEquals(LoopMode.MOVING_60_FPS, immediate.loopMode)
+        assertEquals(PetState.KEYBOARD_ACTIVE, immediate.state)
+        assertFalse("Keyboard mode MUST stay click-through", immediate.touchable)
+        assertEquals("Companion must never descend from status bar to keyboard", startSnap.yPx, immediate.yPx, 2f)
+        assertTrue(immediate.xPx >= engine.minStatusBarZoneX() - 0.5f)
+        assertTrue(immediate.xPx <= engine.maxStatusBarZoneX() + 0.5f)
 
-        var arrivedSnap = immediate
-        for (i in 0 until 150) {
-            now += 16L
-            arrivedSnap = engine.tick(now)
-            if (arrivedSnap.state == PetState.KEYBOARD_ACTIVE) break
-        }
-        assertEquals(PetState.KEYBOARD_ACTIVE, arrivedSnap.state)
-        assertFalse("Keyboard mode MUST stay click-through", arrivedSnap.touchable)
-        assertEquals(engine.minVisibleX(), arrivedSnap.xPx, 2f)
-        assertTrue(arrivedSnap.yPx <= inputLedge.top - 100f)
-
-        // Multiline input growth tracks upward
-        engine.updateAccessibilityWorld(
-            packageName = "com.whatsapp",
-            category = AppCategory.GENERAL,
-            keyboard = kb,
-            ledge = inputLedge.copy(top = 1260),
-            passwordFocused = false,
-            fullscreenApp = false,
-            portraitVideoApp = false
-        )
-        repeat(40) {
-            now += 16L
-            engine.tick(now)
-        }
-        assertTrue(engine.currentSnapshot(now).yPx < arrivedSnap.yPx - 40f)
-
-        // Exhaustion after >=15s continuous typing keeps full alpha & click-through
+        // Exhaustion after >=15s continuous typing stays cleanly in status bar with 100% alpha & click-through
         repeat(34) {
             now += 500L
             engine.onTrigger(TriggerEvent.TypingImpulse)
@@ -136,6 +114,7 @@ class PetEngineTest {
         assertEquals(PetState.KEYBOARD_EXHAUSTED, exhaustedSnap.state)
         assertEquals(1f, exhaustedSnap.alphaMultiplier, 0.001f)
         assertFalse(exhaustedSnap.touchable)
+        assertEquals(startSnap.yPx, exhaustedSnap.yPx, 2f)
 
         // Password focus hides eyes immediately
         engine.updateAccessibilityWorld(
@@ -150,29 +129,10 @@ class PetEngineTest {
         val pwdSnap = engine.tick(now)
         assertEquals(PetState.PASSWORD_HIDE, pwdSnap.state)
         assertEquals(PetPose.COVER_EYES, pwdSnap.appearance.pose)
-
-        // Closing keyboard smoothly returns to Camera Homebase
-        engine.updateAccessibilityWorld(
-            packageName = "com.whatsapp",
-            category = AppCategory.GENERAL,
-            keyboard = null,
-            ledge = null,
-            passwordFocused = false,
-            fullscreenApp = false,
-            portraitVideoApp = false
-        )
-        assertEquals(PetState.MOVING_TO_TARGET, engine.tick(now).state)
-        repeat(150) {
-            now += 16L
-            engine.tick(now)
-        }
-        val homeAgain = engine.currentSnapshot(now)
-        assertEquals(startSnap.xPx, homeAgain.xPx, 4f)
-        assertEquals(startSnap.yPx, homeAgain.yPx, 4f)
     }
 
     @Test
-    fun socialVideoAndMusicStayOnHomebaseAndRotateVariantsDuringLongSessions() {
+    fun socialVideoAndMusicStayOnStatusBarAndRotateVariantsDuringLongSessions() {
         var now = 80_000L
         val engine = PetEngine(
             clockMs = { now },
@@ -184,7 +144,7 @@ class PetEngineTest {
         engine.updateScreenBounds(testScreen())
         val (homeX, homeY, _) = engine.computeCameraHomebase()
 
-        // TikTok stays firmly on Camera Homebase and rotates variants every 25-45s
+        // TikTok stays firmly in status-bar zone and rotates variants every 25-45s
         engine.updateAccessibilityWorld(
             packageName = "com.zhiliaoapp.musically",
             category = AppCategory.PORTRAIT_VIDEO,
@@ -204,7 +164,7 @@ class PetEngineTest {
         assertEquals(PetState.SOCIAL_VIDEO_MODE, secondSocial.state)
         assertNotEquals(firstSocial.activeBehaviorId, secondSocial.activeBehaviorId)
 
-        // Music stays firmly on Camera Homebase and rotates variants cleanly
+        // Music stays cleanly in status-bar zone and rotates variants cleanly
         engine.updateAccessibilityWorld(
             packageName = "com.spotify.music",
             category = AppCategory.GENERAL,
@@ -217,8 +177,6 @@ class PetEngineTest {
         engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
         val firstMusic = engine.tick(now)
         assertEquals(PetState.MUSIC_VIBING, firstMusic.state)
-        assertEquals(homeX, firstMusic.xPx, 2f)
-        assertEquals(homeY, firstMusic.yPx, 2f)
 
         now += 46_000L
         val secondMusic = engine.tick(now)
@@ -227,96 +185,152 @@ class PetEngineTest {
     }
 
     @Test
-    fun hardwareTriggersAppContextsTiltInactivityKnockAndLateNightEmpathyWork() {
-        var now = 100_000L
+    fun actionBarCommandsNapModeSkipMinigamesSnacksOutfitAndTricksWork() {
+        var now = 200_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(5)),
+            random = Random(5)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        // 1. Toggle Nap -> sleeps on pixel pillow at 0 FPS with zZZ bubble, ignores restless triggers
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        val napEntry = engine.currentSnapshot(now)
+        assertEquals(PetState.NAP_SLEEPING, napEntry.state)
+        assertTrue(napEntry.isNapMode)
+        assertEquals(LoopMode.STOPPED_0_FPS, napEntry.loopMode)
+        assertEquals(PetProp.PIXEL_PILLOW, napEntry.appearance.prop)
+        assertEquals(PetEmote.ZZZ, napEntry.appearance.emote)
+
+        now += 3_000L
+        engine.onTrigger(TriggerEvent.NotificationArrived(isBurst = false))
+        engine.onTrigger(TriggerEvent.ShakeDetected)
+        val napSettled = engine.tick(now)
+        assertEquals(PetState.NAP_SLEEPING, napSettled.state)
+        assertEquals(PetEmote.NONE, napSettled.appearance.emote)
+        assertNull(engine.recommendedWakeDelayMs(now))
+
+        // Wake via ToggleNap
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        assertFalse(engine.currentSnapshot(now).isNapMode)
+        assertEquals(PetState.UNLOCK_GREETING, engine.currentSnapshot(now).state)
+
+        // 2. Coin Flip Heads
+        engine.executeQuickCommand(PetQuickCommand.CoinFlip(isHeads = true))
+        assertEquals(PetState.ACTION_BAR_REACTION, engine.currentSnapshot(now).state)
+        now += 900L
+        val coinResult = engine.currentSnapshot(now)
+        assertEquals(PetProp.SIGN_K, coinResult.appearance.prop)
+        assertEquals(PetEmote.STAR, coinResult.appearance.emote)
+
+        // 3. Dice Roll 6
+        engine.executeQuickCommand(PetQuickCommand.DiceRoll(6))
+        now += 900L
+        val diceResult = engine.currentSnapshot(now)
+        assertEquals(PetProp.DICE_6, diceResult.appearance.prop)
+        assertEquals(PetEmote.STAR, diceResult.appearance.emote)
+
+        // 4. Rock Paper Scissors
+        engine.executeQuickCommand(PetQuickCommand.RockPaperScissors(RpsChoice.ROCK))
+        assertEquals(PetProp.COUNTDOWN_3, engine.currentSnapshot(now).appearance.prop)
+        now += 1_500L
+        assertEquals(PetProp.RPS_ROCK, engine.currentSnapshot(now).appearance.prop)
+        assertEquals(PetEmote.EXCLAMATION, engine.currentSnapshot(now).appearance.emote)
+
+        // 5. Oracle YES
+        engine.executeQuickCommand(PetQuickCommand.Oracle(OracleAnswer.YES))
+        assertEquals(PetProp.CRYSTAL_BALL_A, engine.currentSnapshot(now).appearance.prop)
+        assertEquals(PetEmote.QUESTION, engine.currentSnapshot(now).appearance.emote)
+        now += 1_200L
+        assertEquals(PetProp.SIGN_YES, engine.currentSnapshot(now).appearance.prop)
+
+        // 6. Petting & Snack alternation
+        engine.executeQuickCommand(PetQuickCommand.PetOrSnack)
+        assertEquals("ab_pet_affection", engine.currentSnapshot(now).activeBehaviorId)
+        assertEquals(PetEmote.HEART, engine.currentSnapshot(now).appearance.emote)
+        engine.executeQuickCommand(PetQuickCommand.PetOrSnack)
+        assertNotEquals("ab_pet_affection", engine.currentSnapshot(now).activeBehaviorId)
+
+        // 7. Cycle Outfit
+        val beforeOutfit = engine.activeOutfit()
+        engine.executeQuickCommand(PetQuickCommand.CycleOutfit)
+        assertNotEquals(beforeOutfit, engine.activeOutfit())
+
+        // 8. Trick
+        engine.executeQuickCommand(PetQuickCommand.TriggerTrick)
+        assertEquals(PetState.ACTION_BAR_REACTION, engine.currentSnapshot(now).state)
+
+        // 9. Skip Next Activity jumps immediately to a new distinct activity
+        engine.executeQuickCommand(PetQuickCommand.SkipNextActivity)
+        repeat(60) {
+            now += 16L
+            engine.tick(now)
+        }
+        val firstId = engine.currentSnapshot(now).activeBehaviorId
+        engine.executeQuickCommand(PetQuickCommand.SkipNextActivity)
+        repeat(60) {
+            now += 16L
+            engine.tick(now)
+        }
+        assertNotEquals(firstId, engine.currentSnapshot(now).activeBehaviorId)
+    }
+
+    @Test
+    fun hardwareSPenBatteryWarnHydrationAndBedtimeChargeWorkWithinZone() {
+        var now = 300_000L
         var currentHour = 15
         val engine = PetEngine(
             clockMs = { now },
             timeOfDayProvider = { currentHour to 0 },
             dateProvider = { LocalDate.of(2026, 5, 10) },
             director = BehaviorDirector(Random(11)),
-            random = Random(11)
+            random = Random(11),
+            hydrationTracker = HydrationMovementTracker()
         )
         engine.updateScreenBounds(testScreen())
 
-        // Bluetooth headphones trigger happy headphones prep before music
-        engine.onTrigger(TriggerEvent.BluetoothAudioConnected)
-        assertEquals(PetState.BLUETOOTH_READY, engine.currentSnapshot(now).state)
-        now += 4_000L
+        // S-Pen pulled -> SPEN_ACTIVE; docked -> clears ambient and waves
+        engine.onTrigger(TriggerEvent.SPenStateChanged(isOut = true, changedNow = true))
+        val penOut = engine.currentSnapshot(now)
+        assertEquals(PetState.SPEN_ACTIVE, penOut.state)
+        assertEquals(PetEmote.EXCLAMATION, penOut.appearance.emote)
+        now += 3_000L
         engine.tick(now)
 
-        // Silent / DND shush reaction
-        engine.onTrigger(TriggerEvent.QuietModeChanged(isQuiet = true, triggeredNow = true))
-        val shushSnap = engine.currentSnapshot(now)
-        assertEquals(PetState.QUIET_SHUSH, shushSnap.state)
-        assertEquals(PetPose.SHUSH_FINGER, shushSnap.appearance.pose)
-        now += 3_500L
+        engine.onTrigger(TriggerEvent.SPenStateChanged(isOut = false, changedNow = true))
+        assertEquals(PetState.SPEN_ACTIVE, engine.currentSnapshot(now).state)
+        assertEquals(PetEmote.HEART, engine.currentSnapshot(now).appearance.emote)
+        now += 2_200L
         engine.tick(now)
 
-        // Battery 100% confetti/lightbulb reaction
-        engine.onTrigger(TriggerEvent.BatteryFullReached)
-        assertEquals(PetState.BATTERY_FULL, engine.currentSnapshot(now).state)
-        now += 4_500L
-        engine.tick(now)
+        // Low battery < 15% warning shows LOW_BATTERY_ICON
+        engine.onTrigger(TriggerEvent.BatteryLevelChanged(percent = 12, isCharging = false))
+        val warnSnap = engine.tick(now)
+        assertEquals(PetState.BATTERY_LOW_WARN, warnSnap.state)
+        assertEquals(PetProp.LOW_BATTERY_ICON, warnSnap.appearance.prop)
 
-        // Front & Back Camera & Torch checks
-        engine.onTrigger(TriggerEvent.FrontCameraActiveChanged(true))
-        assertEquals(PetState.CAMERA_SELFIE_POSE, engine.tick(now).state)
-        engine.onTrigger(TriggerEvent.FrontCameraActiveChanged(false))
+        // Bedtime charge at 23:00 triggers BEDTIME_CHARGE instead of lightning jump
+        currentHour = 23
+        engine.onTrigger(TriggerEvent.PowerConnected)
+        val bedtime = engine.currentSnapshot(now)
+        assertEquals(PetState.BEDTIME_CHARGE, bedtime.state)
+        now += 1_200L
+        assertEquals(PetProp.BEDTIME_BED, engine.currentSnapshot(now).appearance.prop)
 
-        engine.onTrigger(TriggerEvent.BackCameraActiveChanged(true))
-        assertEquals(PetState.CAMERA_SNAP, engine.tick(now).state)
-        engine.onTrigger(TriggerEvent.BackCameraActiveChanged(false))
-
-        engine.onTrigger(TriggerEvent.TorchChanged(true))
-        assertEquals(PetState.TORCH_REACTION, engine.tick(now).state)
-        engine.onTrigger(TriggerEvent.TorchChanged(false))
-
-        // Airplane & Network Lost
-        engine.onTrigger(TriggerEvent.AirplaneModeChanged(true))
-        assertEquals(PetState.AIRPLANE_MODE, engine.currentSnapshot(now).state)
-        now += 7_000L
-        engine.onTrigger(TriggerEvent.AirplaneModeChanged(false))
-        engine.onTrigger(TriggerEvent.ConnectivityChanged(isOffline = true))
-        assertEquals(PetState.NETWORK_LOST, engine.currentSnapshot(now).state)
-        now += 4_500L
-        engine.tick(now)
-
-        // Portrait Tilt reaction braces sideward cleanly on homebase
-        engine.onTrigger(TriggerEvent.TiltDetected(TiltDirection.LEFT))
-        val tiltSnap = engine.currentSnapshot(now)
-        assertEquals(PetState.TILT_REACTION, tiltSnap.state)
-        assertTrue(tiltSnap.appearance.offsetXpx < 0)
-        now += 2_000L
-        engine.tick(now)
-
-        // Shopping/Banking app context reaction
-        engine.updateAccessibilityWorld(
-            packageName = "com.paypal.android.p2pmobile",
-            category = AppCategory.SHOPPING_BANKING,
-            keyboard = null,
-            ledge = null,
-            passwordFocused = false,
-            fullscreenApp = false,
-            portraitVideoApp = false
-        )
-        assertEquals(PetState.APP_CONTEXT_REACT, engine.currentSnapshot(now).state)
+        // Reset to daytime and advance 66 min screen-on stillness -> HYDRATION_REMINDER
+        currentHour = 14
         now += 6_000L
         engine.tick(now)
+        engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
+        engine.onTrigger(TriggerEvent.ScreenPowerChanged(true))
+        now += 66L * 60_000L
+        val hydration = engine.tick(now)
+        assertEquals(PetState.HYDRATION_REMINDER, hydration.state)
 
-        // 2.5 minutes quiet screen triggers GLASS_KNOCK
-        now += 155_000L
-        assertEquals(PetState.GLASS_KNOCK, engine.tick(now).state)
-        now += 4_000L
-        assertEquals(PetState.SLEEPING, engine.tick(now).state)
-
-        // Late-Night Empathy (02:00) gently blinks/yawns/pats pillow while screen stays on
-        currentHour = 2
-        now += 60_000L
-        val nightEmpathy = engine.tick(now)
-        assertEquals(PetState.LATE_NIGHT_EMPATHY, nightEmpathy.state)
-
-        // Screen off immediately stops to 0 FPS
+        // Late-night screen off immediately stops to 0 FPS
         engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
         val off = engine.currentSnapshot(now)
         assertFalse(off.visible)

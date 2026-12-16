@@ -142,6 +142,11 @@ class SpriteRendererTest {
                 PetAppearance(pose = PetPose.IDLE, prop = PetProp.HEADPHONES, outfit = PetOutfit.SCARF)
             )
         )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.CHEF_PAN_DOWN, outfit = PetOutfit.PARTY_HAT)
+            )
+        )
 
         val pixels = SpriteRenderer.composePixels(
             PetAppearance(
@@ -154,5 +159,39 @@ class SpriteRendererTest {
         assertEquals(24 * 24, pixels.size)
         assertTrue(pixels.any { it == SpritePalette.BLACK })
         assertTrue(pixels.any { it == SpritePalette.WHITE })
+    }
+
+    @Test
+    fun allEmoteSpeechBubblesAre9x9ValidPaletteAndNonMirroredGlyphs() {
+        val emotes = PetEmote.values().filter { it != PetEmote.NONE }
+        assertEquals(7, emotes.size)
+        assertEquals(emotes.toSet(), com.pixelpet.companion.sprites.EmoteSprites.allDefinedEmotes())
+
+        val validChars = setOf('.', '#', 'W')
+        for (emote in emotes) {
+            val leftTail = com.pixelpet.companion.sprites.EmoteSprites.rowsFor(emote, tailOnRight = false)
+            val rightTail = com.pixelpet.companion.sprites.EmoteSprites.rowsFor(emote, tailOnRight = true)
+            assertEquals("$emote leftTail rows", 9, leftTail.size)
+            assertEquals("$emote rightTail rows", 9, rightTail.size)
+            leftTail.forEach { row ->
+                assertEquals(9, row.length)
+                assertTrue(row.all { it in validChars })
+            }
+            rightTail.forEach { row ->
+                assertEquals(9, row.length)
+                assertTrue(row.all { it in validChars })
+            }
+            // Rows 1..5 carry the inner symbol and MUST remain un-mirrored on both tail sides
+            assertEquals("$emote inner glyph must not mirror", leftTail.subList(1, 6), rightTail.subList(1, 6))
+            assertNotNull(leftTail[7])
+            assertFalse("Tail row 7 should flip cleanly", leftTail[7] == rightTail[7])
+
+            val pixelsLeft = SpriteRenderer.composeEmotePixels(emote, tailOnRight = false)
+            val pixelsRight = SpriteRenderer.composeEmotePixels(emote, tailOnRight = true)
+            assertEquals(9 * 9, pixelsLeft.size)
+            assertEquals(9 * 9, pixelsRight.size)
+            assertTrue(pixelsLeft.any { it == SpritePalette.BLACK })
+            assertTrue(pixelsLeft.any { it == SpritePalette.WHITE })
+        }
     }
 }

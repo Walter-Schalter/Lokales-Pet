@@ -27,4 +27,6 @@ sealed interface TriggerEvent {
     data class AirplaneModeChanged(val enabled: Boolean) : TriggerEvent
     data class ConnectivityChanged(val isOffline: Boolean) : TriggerEvent
     data class QuietModeChanged(val isQuiet: Boolean, val triggeredNow: Boolean) : TriggerEvent
+    data class SPenStateChanged(val isOut: Boolean, val changedNow: Boolean = true) : TriggerEvent
+    data object DeviceMotionDetected : TriggerEvent
 }

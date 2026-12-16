@@ -24,30 +24,51 @@ class ShakeTriggerMonitor(
     private var registered = false
     private var listenShake = false
     private var listenTilt = false
+    private var listenStillness = false
+    private var currentDelay = -1
 
-    fun updateActive(listenShake: Boolean, listenTilt: Boolean = false) {
+    private var hasMotionBaseline = false
+    private var prevMotionX = 0f
+    private var prevMotionY = 0f
+    private var prevMotionZ = 0f
+    private var lastMotionEmitMs = 0L
+
+    fun updateActive(
+        listenShake: Boolean,
+        listenTilt: Boolean = false,
+        listenStillness: Boolean = false
+    ) {
         this.listenShake = listenShake
         this.listenTilt = listenTilt
-        val shouldListen = listenShake || listenTilt
-        if (shouldListen == registered) return
-        if (shouldListen) {
-            val sensor = accelerometer ?: return
-            shakeDetector.reset()
-            tiltDetector.reset()
-            registered = sensorManager?.registerListener(
-                this,
-                sensor,
-                SensorManager.SENSOR_DELAY_UI
-            ) == true
+        this.listenStillness = listenStillness
+        val shouldListen = listenShake || listenTilt || listenStillness
+        val desiredDelay = if (listenShake || listenTilt) {
+            SensorManager.SENSOR_DELAY_UI
         } else {
+            SensorManager.SENSOR_DELAY_NORMAL
+        }
+        if (!shouldListen) {
+            stop()
+            return
+        }
+        if (registered && desiredDelay == currentDelay) return
+        if (registered) {
             stop()
         }
+        val sensor = accelerometer ?: return
+        shakeDetector.reset()
+        tiltDetector.reset()
+        hasMotionBaseline = false
+        currentDelay = desiredDelay
+        registered = sensorManager?.registerListener(this, sensor, desiredDelay) == true
     }
 
     fun stop() {
         if (!registered) return
         sensorManager?.unregisterListener(this)
         registered = false
+        currentDelay = -1
+        hasMotionBaseline = false
         shakeDetector.reset()
         tiltDetector.reset()
     }
@@ -60,12 +81,35 @@ class ShakeTriggerMonitor(
         val now = SystemClock.uptimeMillis()
 
         if (listenShake && shakeDetector.onSample(x, y, z, now)) {
+            lastMotionEmitMs = now
             onTrigger(TriggerEvent.ShakeDetected)
             return
         }
         if (listenTilt) {
             tiltDetector.onSample(x, y, z, now)?.let { dir ->
+                lastMotionEmitMs = now
                 onTrigger(TriggerEvent.TiltDetected(dir))
+            }
+        }
+        if (listenStillness) {
+            if (!hasMotionBaseline) {
+                prevMotionX = x
+                prevMotionY = y
+                prevMotionZ = z
+                hasMotionBaseline = true
+            } else {
+                val dx = x - prevMotionX
+                val dy = y - prevMotionY
+                val dz = z - prevMotionZ
+                prevMotionX = x
+                prevMotionY = y
+                prevMotionZ = z
+                val deltaSq = dx * dx + dy * dy + dz * dz
+                val threshold = HydrationMovementTracker.DEFAULT_MOVEMENT_DELTA_THRESHOLD
+                if (deltaSq >= threshold * threshold && now - lastMotionEmitMs >= 5_000L) {
+                    lastMotionEmitMs = now
+                    onTrigger(TriggerEvent.DeviceMotionDetected)
+                }
             }
         }
     }

@@ -137,4 +137,51 @@ class BehaviorDirectorTest {
         assertNotNull(glitch)
         assertNull(director.getBehaviorById("rare_mini_glitch", 100_000L, respectCooldown = true))
     }
+
+    @Test
+    fun livingRoomActionBarSPenAndSkipNextSelectionWork() {
+        assertEquals(16, com.pixelpet.companion.behaviors.LivingRoomBehaviors.ALL.size)
+        assertEquals(19, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.ACTION_BAR_REACTIONS.size)
+        assertEquals(4, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.SPEN_REACTIONS.size)
+        assertEquals(4, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.RITUAL_REACTIONS.size)
+
+        // All 16 living-room activities are present in ALL_CAMERA_MICRO_ACTIVITIES
+        val microIds = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.map { it.id }.toSet()
+        com.pixelpet.companion.behaviors.LivingRoomBehaviors.ALL.forEach { lr ->
+            assertTrue("Missing ${lr.id} in ALL_CAMERA_MICRO_ACTIVITIES", lr.id in microIds)
+        }
+
+        // Time-of-day weighting favors telescope/armchair/hammock in evening & desk/pullups in daytime
+        val telescope = BehaviorRegistry.get("lr_telescope")!!
+        assertTrue(
+            telescope.effectiveWeight(TimeOfDaySlot.EVENING, DailyMood.RELAXED) >
+                telescope.effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.RELAXED)
+        )
+        val pullups = BehaviorRegistry.get("lr_pullups")!!
+        assertTrue(
+            pullups.effectiveWeight(TimeOfDaySlot.MORNING, DailyMood.ACTIVE) >
+                pullups.effectiveWeight(TimeOfDaySlot.NIGHT, DailyMood.ACTIVE)
+        )
+
+        val director = BehaviorDirector(Random(17))
+        val picked1 = director.pickNextAfterSkip(
+            excludeId = "lr_pullups",
+            nowMs = 10_000L,
+            timeSlot = TimeOfDaySlot.DAYTIME,
+            hasCameraCutout = true
+        )
+        assertNotNull(picked1)
+        assertNotEquals("lr_pullups", picked1!!.id)
+
+        val picked2 = director.pickNextAfterSkip(
+            excludeId = picked1.id,
+            nowMs = 12_000L,
+            timeSlot = TimeOfDaySlot.EVENING,
+            hasCameraCutout = true
+        )
+        assertNotNull(picked2)
+        assertNotEquals(picked1.id, picked2!!.id)
+
+        assertNotNull(director.pickHydrationReminder(20_000L))
+    }
 }

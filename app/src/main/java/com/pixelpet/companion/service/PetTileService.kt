@@ -30,26 +30,31 @@ class PetTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (PetWorldState.isServiceRunning.value) {
-            PetWorldState.togglePaused()
-            syncTileState()
-            return
+        val intent = if (PetWorldState.isServiceRunning.value) {
+            Intent(this, com.pixelpet.companion.ui.ActionBarTrampolineActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+        } else {
+            MainActivity.createTileStartIntent(this).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
-
-        val launchIntent = MainActivity.createTileStartIntent(this).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val requestCode = if (PetWorldState.isServiceRunning.value) {
+            REQUEST_CODE_TILE_LAUNCH + 1
+        } else {
+            REQUEST_CODE_TILE_LAUNCH
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pendingIntent = PendingIntent.getActivity(
                 this,
-                REQUEST_CODE_TILE_LAUNCH,
-                launchIntent,
+                requestCode,
+                intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             startActivityAndCollapse(pendingIntent)
         } else {
             @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
-            startActivityAndCollapse(launchIntent)
+            startActivityAndCollapse(intent)
         }
     }
 

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel-Pet</string>
     <string name="dashboard_title">Pixel-Pet</string>
-    <string name="dashboard_subtitle">v0.4.0 · Kamera-Homebase · Android 17</string>
+    <string name="dashboard_subtitle">v0.5.0 · Statusleisten-Wohnzimmer · Android 17</string>
 
     <string name="service_badge_running">Aktiv</string>
     <string name="service_badge_paused">Pausiert</string>
@@ -13,7 +13,7 @@
     <string name="status_optional">Empfohlen</string>
 
     <string name="step_overlay_title">1. Über anderen Apps anzeigen</string>
-    <string name="step_overlay_desc">Erforderlich, damit das Pixel-Pet über deinen Apps an der Frontkamera leben und bei Tastatur-Eingaben herunterschauen kann.</string>
+    <string name="step_overlay_desc">Erforderlich, damit das Pixel-Pet dauerhaft oben in deiner Statusleiste leben und auf Aktivitäten reagieren kann.</string>
     <string name="btn_overlay_grant">Berechtigung öffnen</string>
 
     <string name="step_notifications_title">2. Benachrichtigungen</string>
@@ -25,17 +25,17 @@
     <string name="btn_battery_grant">Akku-Status öffnen</string>
 
     <string name="step_accessibility_title">4. Eingabehilfe / Accessibility</string>
-    <string name="step_accessibility_desc">Erkennt Tastatur- &amp; Textfeld-Oberkante, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Benachrichtigungs-Impulse und App-Kontexte.</string>
+    <string name="step_accessibility_desc">Erkennt Tastatur-Aktivität, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Reader-Apps, Benachrichtigungs-Impulse und App-Kontexte.</string>
     <string name="step_accessibility_hint">Falls ausgegraut: Erst hier antippen, dann in den App-Infos oben rechts über das Drei-Punkte-Menü \'Eingeschränkte Einstellungen zulassen\' aktivieren. Zudem muss unter Android 17 der optionale \'Erweiterte Schutz\' (Advanced Protection) deaktiviert sein.</string>
     <string name="btn_accessibility_open">Eingabehilfe öffnen</string>
     <string name="btn_app_info_open">App-Infos</string>
 
-    <string name="appearance_title">Darstellung &amp; Kamera-Homebase</string>
+    <string name="appearance_title">Darstellung &amp; Statusleisten-Zone</string>
     <string name="label_pet_size">Größe</string>
     <string name="format_pet_size_dp">%1$d dp</string>
     <string name="label_pet_opacity">Deckkraft</string>
     <string name="format_pet_opacity_percent">%1$d %%</string>
-    <string name="label_camera_side">Kamera-Homebase</string>
+    <string name="label_camera_side">Kamera-Basis (Statusleiste rechts neben Frontkamera)</string>
     <string name="camera_side_left">Links neben Kamera</string>
     <string name="camera_side_right">Rechts neben Kamera</string>
 
@@ -48,25 +48,25 @@
     <string name="desc_touch_interaction">Standardmäßig AUS (100 % klickdurchlässig). Im Tastatur-Modus bleibt Klickdurchlässigkeit immer aktiv.</string>
 
     <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
-    <string name="label_homebase_triggers">Kamera-, App- &amp; Hardware-Trigger</string>
-    <string name="desc_homebase_triggers">Kamera-Check, Taschenlampe, Bluetooth-Audio, Flugmodus, Lautlos/DND, Akku 100 %, Entsperren, Benachrichtigungen, Lese- &amp; App-Kontexte, Kippen &amp; Späte-Nacht-Empathie.</string>
-    <string name="label_keyboard_mode">Tastatur-Modus (Feste Position &amp; Ausdauer)</string>
-    <string name="desc_keyboard_mode">Ruhiger Platz über der Eingabeleiste (wächst bei Mehrzeilern mit), 6 Tipp-Varianten, Erschöpfung nach ~15 Sek. &amp; Passwort-Diskretion.</string>
+    <string name="label_homebase_triggers">Kamera-, S-Pen-, App- &amp; Hardware-Trigger</string>
+    <string name="desc_homebase_triggers">S-Pen, Kamera-Check, Taschenlampe, Bluetooth, Flugmodus, DND, Akku-Warnung/-Ritual, Entsperren, Benachrichtigungen, Trink-Hinweis, Lesen &amp; Späte-Nacht-Empathie.</string>
+    <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>
+    <string name="desc_keyboard_mode">6 Tipp-Varianten (Bongo-Cat, Laptop, Notizblock, Pompons, Taktstock), Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
     <string name="label_music_headphones">Musik-Modus</string>
-    <string name="desc_music_headphones">Fest an der Kamera: Kopfhörer, Boombox, Singen, Bongos, Luftgitarre, Mini-DJ, Dirigent &amp; Sonnenbrillen-Vibe.</string>
+    <string name="desc_music_headphones">Fest in der Statusleisten-Zone: Kopfhörer, Boombox, Singen, Bongos, Luftgitarre, Mini-DJ, Dirigent &amp; Sonnenbrillen-Vibe.</string>
     <string name="label_shake_reaction">Schüttel-Reaktion</string>
     <string name="desc_shake_reaction">Sparsam nur bei aktivem Display: kräftiges Schütteln sorgt für schwindelige Augen (@_@).</string>
     <string name="label_night_mode">Nachtmodus (Schlafmütze)</string>
-    <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze, schnelleren Nickerchen &amp; sanfter Nacht-Empathie (01–05 Uhr).</string>
+    <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze, Abend-Laderitual (ab 22:30), schnelleren Nickerchen &amp; Nacht-Empathie.</string>
     <string name="label_fullscreen_auto_hide">Vollbild-Auto-Hide</string>
     <string name="desc_fullscreen_auto_hide">Blendet im Querformat-Vollbild komplett aus.</string>
     <string name="label_portrait_popcorn">Social-Video- &amp; Popcorn-Modus</string>
-    <string name="desc_portrait_popcorn">Bleibt in TikTok, Reels &amp; Shorts fest neben der Frontkamera mit Popcorn, Drink, 3D-Brille, Kissen &amp; Kichern.</string>
-    <string name="label_micro_rare_events">Outfits, Jahreszeiten &amp; Aktivitäten</string>
-    <string name="desc_micro_rare_events">Tägliche Outfits, Jahreszeiten- &amp; Feiertags-Specials, 25+ Kamera-Aktivitäten &amp; Ultra-Rare-Events.</string>
+    <string name="desc_portrait_popcorn">Bleibt in TikTok, Reels &amp; Shorts fest in der Statusleiste mit Popcorn, Drink, 3D-Brille, Kissen &amp; Kichern.</string>
+    <string name="label_micro_rare_events">Wohnzimmer, Outfits &amp; Sprechblasen</string>
+    <string name="desc_micro_rare_events">16 Wohnzimmer-Aktivitäten (Skateboard, Hängematte, Sessel &amp; TV, Klimmzüge u. v. m.), Outfits, Jahreszeiten &amp; Ultra-Rare-Events.</string>
 
     <string name="controls_title">Steuerung</string>
-    <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend auf 0 FPS zu pausieren.</string>
+    <string name="controls_hint">Tipp: Im Quick-Settings-Menü öffnet ein Tippen auf „Pixel-Pet“ direkt die schwebende Aktionsleiste (Nickerchen, Münzwurf, Würfel, Orakel, Snacks, Outfit &amp; Tricks).</string>
     <string name="btn_start_pet">Pixel-Pet starten</string>
     <string name="btn_stop_pet">Pixel-Pet stoppen</string>
     <string name="btn_pause_pet">Pausieren</string>

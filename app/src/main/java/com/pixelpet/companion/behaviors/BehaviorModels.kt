@@ -5,9 +5,11 @@ import com.pixelpet.companion.engine.DailyMood
 import com.pixelpet.companion.engine.Holiday
 import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetDirection
+import com.pixelpet.companion.engine.PetEmote
 import com.pixelpet.companion.engine.PetState
 import com.pixelpet.companion.engine.Season
 import com.pixelpet.companion.engine.TimeOfDaySlot
+import com.pixelpet.companion.engine.ZoneMotionMode
 
 /**
  * Single animated frame within a declarative behavior definition.
@@ -35,6 +37,8 @@ data class BehaviorDefinition(
     val requiresNotificationBurst: Boolean = false,
     val quietFriendly: Boolean = true,
     val suppressOutfit: Boolean = false,
+    val zoneMotion: ZoneMotionMode = ZoneMotionMode.STATIONARY,
+    val defaultEmote: PetEmote = PetEmote.NONE,
     val allowedTimeSlots: Set<TimeOfDaySlot>? = null,
     val allowedSeasons: Set<Season>? = null,
     val allowedHoliday: Holiday? = null,

@@ -2,14 +2,14 @@ package com.pixelpet.companion.engine
 
 /**
  * Top-level state machine modes for the Pixel-Pet companion.
- * Legacy free-roam/edge-climbing/sliding/crossing states are completely removed:
- * the companion lives permanently next to the front camera cutout and only leaves
- * smoothly downward to sit directly above the keyboard/input bar when open.
+ * The companion lives permanently inside the upper status-bar zone beside the front camera cutout
+ * (left of status icons) and never descends to the keyboard.
  */
 enum class PetState {
     IDLE_CAMERA,
     MOVING_TO_TARGET,
     MICRO_ACTIVITY,
+    LIVING_ROOM_ACTIVITY,
     KEYBOARD_ACTIVE,
     KEYBOARD_EXHAUSTED,
     PASSWORD_HIDE,
@@ -17,13 +17,19 @@ enum class PetState {
     READING,
     DOOMSCROLL_SHOCK,
     CHARGING_REACTION,
+    BEDTIME_CHARGE,
     BATTERY_LOW,
+    BATTERY_LOW_WARN,
     BATTERY_FULL,
+    HYDRATION_REMINDER,
     UNLOCK_GREETING,
     NOTIFICATION_REACT,
     VOLUME_SHOCK,
     DIZZY,
     CAMERA_INTERACTION,
+    ACTION_BAR_REACTION,
+    SPEN_ACTIVE,
+    NAP_SLEEPING,
     SLEEPING,
     RARE_EVENT,
     HIDDEN_FULLSCREEN,
@@ -40,6 +46,30 @@ enum class PetState {
     GLASS_KNOCK,
     LATE_NIGHT_EMPATHY,
     SEASONAL_EVENT
+}
+
+/**
+ * Small modular 1-bit pixel speech bubbles rendered beside the companion's head.
+ */
+enum class PetEmote {
+    NONE,
+    HEART,       // ♥
+    EXCLAMATION, // !
+    QUESTION,    // ?
+    MUSIC_NOTE,  // ♪
+    ZZZ,         // zZ
+    STAR,        // ★
+    DOTS         // ...
+}
+
+/**
+ * Controls how a living-room or idle activity uses the horizontal status-bar zone.
+ */
+enum class ZoneMotionMode {
+    STATIONARY,
+    NEXT_TO_CAMERA,
+    PATROL_HORIZONTAL,
+    RANDOM_SPOT_IN_ZONE
 }
 
 /**
@@ -168,6 +198,12 @@ enum class BehaviorCategory {
     IDLE_CHILL,
     IDLE_CREATIVE,
     IDLE_TIME,
+    LIVING_ROOM_SPORT,
+    LIVING_ROOM_CHILL,
+    LIVING_ROOM_PLAY,
+    ACTION_BAR,
+    SPEN,
+    RITUAL,
     SEASONAL,
     HOLIDAY,
     RARE_EVENT,
@@ -357,7 +393,66 @@ enum class PetProp {
     PIXEL_CAT,
     WIZARD_CROWN,
     INCOMING_PLANE,
-    GLITCH_OVERLAY
+    GLITCH_OVERLAY,
+    // v0.5.0 Action Bar minigames, S-Pen, rituals, and status-bar living-room props
+    COIN_TOSS_LOW,
+    COIN_TOSS_HIGH,
+    SIGN_K,
+    SIGN_Z,
+    DICE_ROLLING,
+    DICE_1,
+    DICE_2,
+    DICE_3,
+    DICE_4,
+    DICE_5,
+    DICE_6,
+    COUNTDOWN_3,
+    COUNTDOWN_2,
+    COUNTDOWN_1,
+    RPS_ROCK,
+    RPS_PAPER,
+    RPS_SCISSORS,
+    CRYSTAL_BALL_A,
+    CRYSTAL_BALL_B,
+    SIGN_YES,
+    SIGN_NO,
+    SIGN_MAYBE,
+    SPEN_STYLUS,
+    MAGIC_WAND_SPARK,
+    SPEN_DOODLE_A,
+    SPEN_DOODLE_B,
+    LOW_BATTERY_ICON,
+    WATER_GLASS,
+    BEDTIME_BED,
+    PULLUP_BAR,
+    SKATEBOARD,
+    JUMP_ROPE_UP,
+    JUMP_ROPE_DOWN,
+    ARMCHAIR_TV_A,
+    ARMCHAIR_TV_B,
+    HAMMOCK_A,
+    HAMMOCK_B,
+    MINI_DESK_A,
+    MINI_DESK_B,
+    POTTED_PLANT_SMALL,
+    POTTED_PLANT_SPROUT,
+    WATERING_CAN,
+    CHEF_PAN_DOWN,
+    CHEF_PAN_FLIP,
+    VACUUM_CLEANER_A,
+    VACUUM_CLEANER_B,
+    SWING_ROPE_LEFT,
+    SWING_ROPE_RIGHT,
+    TELESCOPE,
+    MINI_BALL_NEAR,
+    MINI_BALL_FAR,
+    FISHING_ROD_CAST,
+    FISHING_ROD_TUG,
+    CARDBOARD_BOX_CLOSED,
+    CARDBOARD_BOX_PEEK,
+    DOMINO_STANDING,
+    DOMINO_FALLING,
+    DOMINO_FALLEN
 }
 
 /**
@@ -369,6 +464,7 @@ data class PetAppearance(
     val prop: PetProp = PetProp.NONE,
     val secondaryProp: PetProp = PetProp.NONE,
     val outfit: PetOutfit = PetOutfit.NONE,
+    val emote: PetEmote = PetEmote.NONE,
     val suppressOutfit: Boolean = false,
     val eyeLook: EyeLookDirection = EyeLookDirection.CENTER,
     val isBlinking: Boolean = false,
@@ -409,5 +505,46 @@ data class PetRenderSnapshot(
     val appearance: PetAppearance = PetAppearance(),
     val state: PetState = PetState.IDLE_CAMERA,
     val activeBehaviorId: String? = null,
-    val dailyMood: DailyMood = DailyMood.ACTIVE
+    val dailyMood: DailyMood = DailyMood.ACTIVE,
+    val isNapMode: Boolean = false
+)
+
+enum class RpsChoice(val germanLabel: String) {
+    SCISSORS("Schere"),
+    ROCK("Stein"),
+    PAPER("Papier")
+}
+
+enum class OracleAnswer(val germanLabel: String) {
+    YES("JA"),
+    NO("NEIN"),
+    MAYBE("Vielleicht")
+}
+
+/**
+ * Instant commands dispatched from the floating Pixel-Pet Action Bar.
+ */
+sealed interface PetQuickCommand {
+    data object ToggleNap : PetQuickCommand
+    data object SkipNextActivity : PetQuickCommand
+    data class CoinFlip(val isHeads: Boolean) : PetQuickCommand
+    data class DiceRoll(val value: Int) : PetQuickCommand
+    data class RockPaperScissors(val choice: RpsChoice) : PetQuickCommand
+    data class Oracle(val answer: OracleAnswer) : PetQuickCommand
+    data object PetOrSnack : PetQuickCommand
+    data object CycleOutfit : PetQuickCommand
+    data object TriggerTrick : PetQuickCommand
+}
+
+/**
+ * Live status header snapshot surfaced by the floating Pixel-Pet Action Bar.
+ */
+data class PetLiveStatus(
+    val outfit: PetOutfit = PetOutfit.NONE,
+    val dailyMood: DailyMood = DailyMood.ACTIVE,
+    val isNapMode: Boolean = false,
+    val isPaused: Boolean = false,
+    val isSleeping: Boolean = false,
+    val isSPenOut: Boolean = false,
+    val batteryPercent: Int = 100
 )

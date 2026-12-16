@@ -2,6 +2,7 @@ package com.pixelpet.companion.engine
 
 import android.graphics.Bitmap
 import com.pixelpet.companion.sprites.BaseSprites
+import com.pixelpet.companion.sprites.EmoteSprites
 import com.pixelpet.companion.sprites.FaceLayer
 import com.pixelpet.companion.sprites.IdleActivitySprites
 import com.pixelpet.companion.sprites.OutfitOverlay
@@ -14,6 +15,7 @@ import com.pixelpet.companion.sprites.SpritePalette
 
 interface PetSpriteProvider {
     fun getBitmap(appearance: PetAppearance): Bitmap
+    fun getEmoteBitmap(emote: PetEmote, tailOnRight: Boolean): Bitmap
     fun release()
 }
 
@@ -23,6 +25,7 @@ interface PetSpriteProvider {
  * 2) 12x6 friendly face layer (`BaseSprites`)
  * 3) Modular Outfit overlay (`OutfitSprites`) with automatic prop/pose collision hiding
  * 4) Primary & secondary Prop overlays (`PropSprites` / `IdleActivitySprites` / `RareEventSprites`)
+ * 5) Modular 9x9 1-bit pixel speech bubbles (`EmoteSprites`) rendered beside the head
  */
 class SpriteRenderer : PetSpriteProvider {
 
@@ -36,19 +39,49 @@ class SpriteRenderer : PetSpriteProvider {
         }
     }
 
-    override fun getBitmap(appearance: PetAppearance): Bitmap {
-        bitmapCache[appearance]?.let { existing ->
-            if (!existing.isRecycled) return existing
-            bitmapCache.remove(appearance)
+    private val emoteCache = object : LinkedHashMap<Pair<PetEmote, Boolean>, Bitmap>(24, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<Pair<PetEmote, Boolean>, Bitmap>
+        ): Boolean {
+            if (size > MAX_CACHED_EMOTES) {
+                eldest.value.recycle()
+                return true
+            }
+            return false
         }
-        val pixels = composePixels(appearance)
+    }
+
+    override fun getBitmap(appearance: PetAppearance): Bitmap {
+        val key = appearance.copy(emote = PetEmote.NONE)
+        bitmapCache[key]?.let { existing ->
+            if (!existing.isRecycled) return existing
+            bitmapCache.remove(key)
+        }
+        val pixels = composePixels(key)
         val bitmap = Bitmap.createBitmap(
             pixels,
             GRID_SIZE,
             GRID_SIZE,
             Bitmap.Config.ARGB_8888
         )
-        bitmapCache[appearance] = bitmap
+        bitmapCache[key] = bitmap
+        return bitmap
+    }
+
+    override fun getEmoteBitmap(emote: PetEmote, tailOnRight: Boolean): Bitmap {
+        val key = emote to tailOnRight
+        emoteCache[key]?.let { existing ->
+            if (!existing.isRecycled) return existing
+            emoteCache.remove(key)
+        }
+        val pixels = composeEmotePixels(emote, tailOnRight)
+        val bitmap = Bitmap.createBitmap(
+            pixels,
+            EMOTE_SIZE,
+            EMOTE_SIZE,
+            Bitmap.Config.ARGB_8888
+        )
+        emoteCache[key] = bitmap
         return bitmap
     }
 
@@ -59,11 +92,19 @@ class SpriteRenderer : PetSpriteProvider {
             }
         }
         bitmapCache.clear()
+        emoteCache.values.forEach { bitmap ->
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+        emoteCache.clear()
     }
 
     companion object {
         const val GRID_SIZE = SpritePalette.GRID_SIZE
+        const val EMOTE_SIZE = EmoteSprites.EMOTE_SIZE
         private const val MAX_CACHED_BITMAPS = 128
+        private const val MAX_CACHED_EMOTES = 24
 
         private val OUTFIT_SUPPRESSING_POSES = setOf(
             PetPose.HANDSTAND,
@@ -82,7 +123,9 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.HARD_HAT,
             PetProp.BALANCE_BALL,
             PetProp.UFO_BEAM,
-            PetProp.PILOT_GOGGLES
+            PetProp.PILOT_GOGGLES,
+            PetProp.CHEF_PAN_DOWN,
+            PetProp.CHEF_PAN_FLIP
         )
 
         private val EYES_CONFLICTING_PROPS = setOf(
@@ -92,6 +135,9 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.CINEMA_3D_GLASSES,
             PetProp.PILOT_GOGGLES
         )
+
+        fun composeEmotePixels(emote: PetEmote, tailOnRight: Boolean): IntArray =
+            EmoteSprites.composeEmotePixels(emote, tailOnRight)
 
         fun findPropOverlay(prop: PetProp): PropOverlay? {
             if (prop == PetProp.NONE) return null

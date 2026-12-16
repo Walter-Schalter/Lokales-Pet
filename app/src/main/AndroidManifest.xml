@@ -59,6 +59,15 @@
             </intent-filter>
         </service>
 
+        <activity
+            android:name=".ui.ActionBarTrampolineActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PixelPet.Transparent" />
+
     </application>
 
 </manifest>

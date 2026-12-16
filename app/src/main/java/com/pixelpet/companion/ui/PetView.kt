@@ -44,6 +44,8 @@ class PetView(
         emotion = PetEmotion.NEUTRAL,
     )
     private var currentDirection: PetDirection = PetDirection.RIGHT
+    private var currentEmoteOnLeft: Boolean = false
+    private val emoteDestRect = Rect()
 
     private val pixelPaint = Paint().apply {
         isAntiAlias = false
@@ -80,12 +82,20 @@ class PetView(
     /**
      * Only triggers a redraw when the visible pose, emotion, blink state, gaze, props, or direction changed.
      */
-    fun render(appearance: PetAppearance, direction: PetDirection) {
-        if (currentAppearance == appearance && currentDirection == direction) {
+    fun render(
+        appearance: PetAppearance,
+        direction: PetDirection,
+        emoteOnLeft: Boolean = currentEmoteOnLeft
+    ) {
+        if (currentAppearance == appearance &&
+            currentDirection == direction &&
+            currentEmoteOnLeft == emoteOnLeft
+        ) {
             return
         }
         currentAppearance = appearance
         currentDirection = direction
+        currentEmoteOnLeft = emoteOnLeft
         invalidate()
     }
 
@@ -94,14 +104,39 @@ class PetView(
         val bitmap = spriteProvider.getBitmap(currentAppearance)
         if (bitmap.isRecycled) return
 
-        destRect.set(0, 0, width, height)
+        val petSizePx = height.coerceAtLeast(1)
+        val sideGutterPx = ((width - petSizePx) / 2).coerceAtLeast(0)
+        destRect.set(sideGutterPx, 0, sideGutterPx + petSizePx, petSizePx)
+
         if (currentDirection == PetDirection.LEFT) {
             canvas.save()
-            canvas.scale(-1f, 1f, width * 0.5f, height * 0.5f)
+            canvas.scale(-1f, 1f, sideGutterPx + petSizePx * 0.5f, petSizePx * 0.5f)
             canvas.drawBitmap(bitmap, null, destRect, pixelPaint)
             canvas.restore()
         } else {
             canvas.drawBitmap(bitmap, null, destRect, pixelPaint)
+        }
+
+        val emote = currentAppearance.emote
+        if (emote != com.pixelpet.companion.engine.PetEmote.NONE) {
+            val emoteBitmap = spriteProvider.getEmoteBitmap(emote, tailOnRight = currentEmoteOnLeft)
+            if (!emoteBitmap.isRecycled) {
+                val emoteSizePx = ((petSizePx * 9f) / 24f).toInt().coerceAtLeast(9)
+                val emoteTop = ((petSizePx * 2f) / 24f).toInt()
+                val overlapPx = ((petSizePx * 2f) / 24f).toInt()
+                val emoteLeft = if (currentEmoteOnLeft) {
+                    (sideGutterPx + overlapPx - emoteSizePx).coerceAtLeast(0)
+                } else {
+                    (sideGutterPx + petSizePx - overlapPx).coerceAtMost(width - emoteSizePx)
+                }
+                emoteDestRect.set(
+                    emoteLeft,
+                    emoteTop,
+                    emoteLeft + emoteSizePx,
+                    emoteTop + emoteSizePx
+                )
+                canvas.drawBitmap(emoteBitmap, null, emoteDestRect, pixelPaint)
+            }
         }
     }
 

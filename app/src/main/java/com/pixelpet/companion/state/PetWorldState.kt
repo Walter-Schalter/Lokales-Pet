@@ -57,6 +57,30 @@ object PetWorldState {
     private val _signals = MutableSharedFlow<WorldSignal>(extraBufferCapacity = 64)
     val signals: SharedFlow<WorldSignal> = _signals.asSharedFlow()
 
+    private val _liveStatus = MutableStateFlow(com.pixelpet.companion.engine.PetLiveStatus())
+    val liveStatus: StateFlow<com.pixelpet.companion.engine.PetLiveStatus> = _liveStatus.asStateFlow()
+
+    private val _quickCommands = MutableSharedFlow<com.pixelpet.companion.engine.PetQuickCommand>(
+        extraBufferCapacity = 32
+    )
+    val quickCommands: SharedFlow<com.pixelpet.companion.engine.PetQuickCommand> =
+        _quickCommands.asSharedFlow()
+
+    private val _openActionBarRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val openActionBarRequests: SharedFlow<Unit> = _openActionBarRequests.asSharedFlow()
+
+    fun updateLiveStatus(status: com.pixelpet.companion.engine.PetLiveStatus) {
+        _liveStatus.value = status
+    }
+
+    fun dispatchQuickCommand(command: com.pixelpet.companion.engine.PetQuickCommand) {
+        _quickCommands.tryEmit(command)
+    }
+
+    fun requestOpenActionBar() {
+        _openActionBarRequests.tryEmit(Unit)
+    }
+
     fun setOverlayRunning(running: Boolean) {
         _overlayRunning.value = running
     }

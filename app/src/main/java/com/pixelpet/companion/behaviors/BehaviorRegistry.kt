@@ -13,6 +13,8 @@ object BehaviorRegistry {
             AppContextBehaviors.ALL +
             SeasonalBehaviors.ALL +
             IdleActivityBehaviors.ALL +
+            LivingRoomBehaviors.ALL +
+            ActionAndRitualBehaviors.ALL +
             RareEventBehaviors.ALL
 
     val BY_ID: Map<String, BehaviorDefinition> = ALL.associateBy { it.id }
@@ -30,6 +32,9 @@ object BehaviorRegistry {
             byCategory(BehaviorCategory.IDLE_CHILL) +
             byCategory(BehaviorCategory.IDLE_CREATIVE) +
             byCategory(BehaviorCategory.IDLE_TIME) +
+            byCategory(BehaviorCategory.LIVING_ROOM_SPORT) +
+            byCategory(BehaviorCategory.LIVING_ROOM_CHILL) +
+            byCategory(BehaviorCategory.LIVING_ROOM_PLAY) +
             byCategory(BehaviorCategory.SEASONAL) +
             byCategory(BehaviorCategory.HOLIDAY)
 }

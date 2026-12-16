@@ -154,6 +154,90 @@ class BehaviorDirector(
         return selected
     }
 
+    fun pickNextAfterSkip(
+        excludeId: String?,
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        hasCameraCutout: Boolean,
+        season: Season? = null,
+        holiday: Holiday = Holiday.NONE,
+        quietMode: Boolean = false
+    ): BehaviorDefinition? {
+        val mood = currentDailyMood(nowMs)
+        val pool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
+            def.id != excludeId &&
+                (!def.requiresCameraCutout || hasCameraCutout) &&
+                def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
+        }.ifEmpty {
+            BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES
+        }
+        val livingPreferred = pool.filter {
+            it.category == BehaviorCategory.LIVING_ROOM_SPORT ||
+                it.category == BehaviorCategory.LIVING_ROOM_CHILL ||
+                it.category == BehaviorCategory.LIVING_ROOM_PLAY
+        }
+        val activePool = if (livingPreferred.isNotEmpty() && random.nextDouble() < 0.72) {
+            livingPreferred
+        } else {
+            pool
+        }
+        val chosen = selectWeightedFromIdle(
+            candidates = activePool,
+            nowMs = nowMs,
+            timeSlot = timeSlot,
+            mood = mood,
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode
+        ) ?: return null
+        markExecuted(chosen, nowMs)
+        return chosen
+    }
+
+    fun pickHydrationReminder(nowMs: Long): BehaviorDefinition? {
+        val candidates = BehaviorRegistry.byCategory(BehaviorCategory.RITUAL).filter {
+            it.id.startsWith("ritual_hydration_")
+        }
+        val chosen = selectWeightedWithHistory(
+            category = BehaviorCategory.RITUAL,
+            candidates = candidates,
+            nowMs = nowMs,
+            timeSlot = TimeOfDaySlot.DAYTIME,
+            mood = currentDailyMood(nowMs),
+            season = null,
+            holiday = Holiday.NONE,
+            quietMode = false,
+            respectCooldown = false
+        ) ?: return null
+        markExecuted(chosen, nowMs)
+        return chosen
+    }
+
+    fun pickSPenAmbient(
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        season: Season?,
+        holiday: Holiday,
+        quietMode: Boolean
+    ): BehaviorDefinition? {
+        val candidates = BehaviorRegistry.byCategory(BehaviorCategory.SPEN).filter {
+            it.id == "spen_drawing_pad" || it.id == "spen_magic_wand"
+        }
+        val chosen = selectWeightedWithHistory(
+            category = BehaviorCategory.SPEN,
+            candidates = candidates,
+            nowMs = nowMs,
+            timeSlot = timeSlot,
+            mood = currentDailyMood(nowMs),
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode,
+            respectCooldown = true
+        ) ?: return null
+        markExecuted(chosen, nowMs)
+        return chosen
+    }
+
     fun computeDurationMs(def: BehaviorDefinition, activityLevel: ActivityLevel): Long {
         val base = if (def.maxDurationMs <= def.minDurationMs) {
             def.minDurationMs
@@ -176,7 +260,10 @@ class BehaviorDirector(
             BehaviorCategory.HARDWARE_CONNECTIVITY,
             BehaviorCategory.HARDWARE_QUIET,
             BehaviorCategory.TILT,
-            BehaviorCategory.ATTENTION -> base
+            BehaviorCategory.ATTENTION,
+            BehaviorCategory.ACTION_BAR,
+            BehaviorCategory.SPEN,
+            BehaviorCategory.RITUAL -> base
             else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }

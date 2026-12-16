@@ -27,6 +27,8 @@ import androidx.core.app.NotificationCompat
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.LoopMode
 import com.pixelpet.companion.engine.PetEngine
+import com.pixelpet.companion.engine.PetLiveStatus
+import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetRenderSnapshot
 import com.pixelpet.companion.engine.PetScreenBounds
 import com.pixelpet.companion.state.PetPreferences
@@ -40,10 +42,12 @@ import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
 import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
 import com.pixelpet.companion.triggers.NotificationBurstTracker
 import com.pixelpet.companion.triggers.RingerAndDndTriggerMonitor
+import com.pixelpet.companion.triggers.SPenTriggerMonitor
 import com.pixelpet.companion.triggers.ScrollTracker
 import com.pixelpet.companion.triggers.ShakeTriggerMonitor
 import com.pixelpet.companion.triggers.TriggerEvent
 import com.pixelpet.companion.ui.MainActivity
+import com.pixelpet.companion.ui.PetActionBarController
 import com.pixelpet.companion.ui.PetView
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +59,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Foreground overlay service managing WindowManager placement, strict touch pass-through,
- * 60 FPS / low-FPS / 0-FPS lifecycle separation, and decoupled hardware/system triggers.
+ * 60 FPS / low-FPS / 0-FPS lifecycle separation, floating Action Bar, and decoupled triggers.
  */
 class PetOverlayService : Service() {
 
@@ -66,12 +70,15 @@ class PetOverlayService : Service() {
     private lateinit var preferences: PetPreferences
     private lateinit var windowManager: WindowManager
     private lateinit var petEngine: PetEngine
+    private lateinit var actionBarController: PetActionBarController
 
     private var petView: PetView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentSettings: PetSettings = PetSettings()
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
+    private var currentSideGutterPx: Int = 0
+    private var lastSyncedStatus: PetLiveStatus? = null
 
     // Decoupled triggers
     private lateinit var batteryAndScreenMonitor: BatteryAndScreenTriggerMonitor
@@ -81,6 +88,7 @@ class PetOverlayService : Service() {
     private lateinit var bluetoothAudioMonitor: BluetoothAudioTriggerMonitor
     private lateinit var connectivityMonitor: ConnectivityTriggerMonitor
     private lateinit var ringerAndDndMonitor: RingerAndDndTriggerMonitor
+    private lateinit var sPenMonitor: SPenTriggerMonitor
     private val scrollTracker = ScrollTracker()
     private val notificationBurstTracker = NotificationBurstTracker()
 
@@ -147,11 +155,21 @@ class PetOverlayService : Service() {
         bluetoothAudioMonitor = BluetoothAudioTriggerMonitor(this, ::handleTriggerEvent)
         connectivityMonitor = ConnectivityTriggerMonitor(this, ::handleTriggerEvent)
         ringerAndDndMonitor = RingerAndDndTriggerMonitor(this, ::handleTriggerEvent)
+        sPenMonitor = SPenTriggerMonitor(this, ::handleTriggerEvent)
+        actionBarController = PetActionBarController(
+            context = this,
+            windowManager = windowManager,
+            onDispatchCommand = { cmd -> executeQuickCommandSynced(cmd) },
+            statusProvider = { PetWorldState.liveStatus.value }
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                if (::actionBarController.isInitialized) {
+                    actionBarController.dismiss()
+                }
                 preferences.setOverlayDesiredActive(false)
                 stopOverlayCleanly()
                 stopSelf()
@@ -160,6 +178,9 @@ class PetOverlayService : Service() {
 
             ACTION_TOGGLE_PET -> {
                 val nextPaused = !preferences.isPetPaused()
+                if (nextPaused && ::actionBarController.isInitialized) {
+                    actionBarController.dismiss()
+                }
                 preferences.setPetPaused(nextPaused)
                 PetWorldState.setPaused(nextPaused)
                 petEngine.setPaused(nextPaused)
@@ -226,6 +247,7 @@ class PetOverlayService : Service() {
             attachOverlayWindow()
             preferences.registerListener(preferenceListener)
             batteryAndScreenMonitor.start()
+            sPenMonitor.start()
             observeWorldState()
         }
 
@@ -243,11 +265,13 @@ class PetOverlayService : Service() {
     private fun attachOverlayWindow() {
         val density = resources.displayMetrics.density
         val sizePx = (currentSettings.sizeDp * density + 0.5f).toInt().coerceAtLeast(24)
+        val sideGutterPx = ((sizePx * 9f) / 24f).roundToInt().coerceAtLeast(10)
+        currentSideGutterPx = sideGutterPx
 
         val view = PetView(this).apply {
             windowOriginProvider = {
                 val p = this@PetOverlayService.layoutParams
-                (p?.x ?: 0) to (p?.y ?: 0)
+                ((p?.x ?: 0) + currentSideGutterPx) to (p?.y ?: 0)
             }
             interactionListener = object : PetView.PetInteractionListener {
                 override fun onTouchDown() {
@@ -284,7 +308,7 @@ class PetOverlayService : Service() {
 
         val initialFlags = computeOverlayFlags(touchable = false)
         val params = WindowManager.LayoutParams(
-            sizePx,
+            sizePx + 2 * sideGutterPx,
             sizePx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             initialFlags,
@@ -310,6 +334,9 @@ class PetOverlayService : Service() {
 
     private fun stopOverlayCleanly() {
         cancelAllLoops()
+        if (::actionBarController.isInitialized) {
+            actionBarController.dismiss()
+        }
         if (isOverlayAttached) {
             runCatching { preferences.unregisterListener(preferenceListener) }
             runCatching { batteryAndScreenMonitor.stop() }
@@ -319,6 +346,7 @@ class PetOverlayService : Service() {
             runCatching { bluetoothAudioMonitor.stop() }
             runCatching { connectivityMonitor.stop() }
             runCatching { ringerAndDndMonitor.stop() }
+            runCatching { sPenMonitor.stop() }
             petView?.let { v ->
                 runCatching { windowManager.removeViewImmediate(v) }
                 v.release()
@@ -339,6 +367,9 @@ class PetOverlayService : Service() {
                 if (!isOverlayAttached) return@collectLatest
                 if (preferences.isPetPaused() != isPaused) {
                     preferences.setPetPaused(isPaused)
+                }
+                if (isPaused && ::actionBarController.isInitialized) {
+                    actionBarController.dismiss()
                 }
                 petEngine.setPaused(isPaused)
                 refreshForegroundNotification()
@@ -389,6 +420,40 @@ class PetOverlayService : Service() {
                 }
             }
         }
+
+        serviceScope.launch {
+            PetWorldState.openActionBarRequests.collect {
+                if (!isOverlayAttached || !isScreenOn) return@collect
+                val bounds = readScreenBounds()
+                val status = petEngine.liveStatus(SystemClock.uptimeMillis())
+                PetWorldState.updateLiveStatus(status)
+                if (actionBarController.isShowing()) {
+                    actionBarController.dismiss()
+                } else {
+                    actionBarController.show(bounds.safeTopPx, status)
+                }
+            }
+        }
+
+        serviceScope.launch {
+            PetWorldState.quickCommands.collect { command ->
+                executeQuickCommandSynced(command)
+            }
+        }
+    }
+
+    private fun executeQuickCommandSynced(command: PetQuickCommand) {
+        if (!isOverlayAttached) return
+        if (PetWorldState.paused.value) {
+            preferences.setPetPaused(false)
+            PetWorldState.setPaused(false)
+            petEngine.setPaused(false)
+            refreshForegroundNotification()
+            updateSensorActivation()
+        }
+        petEngine.executeQuickCommand(command)
+        refreshRenderNow()
+        PetTileService.requestTileUpdate(this)
     }
 
     private fun handleTriggerEvent(event: TriggerEvent) {
@@ -399,6 +464,9 @@ class PetOverlayService : Service() {
                 petEngine.onTrigger(event)
                 updateSensorActivation()
                 if (!isScreenOn) {
+                    if (::actionBarController.isInitialized) {
+                        actionBarController.dismiss()
+                    }
                     cancelAllLoops()
                     applyRenderSnapshot(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
                 } else {
@@ -427,7 +495,8 @@ class PetOverlayService : Service() {
         val triggersOn = activeDisplay && currentSettings.homebaseTriggersEnabled
         shakeMonitor.updateActive(
             listenShake = activeDisplay && currentSettings.shakeReactionEnabled,
-            listenTilt = triggersOn
+            listenTilt = triggersOn,
+            listenStillness = triggersOn
         )
         audioAndVolumeMonitor.updateActive(
             activeDisplay && (currentSettings.musicHeadphonesEnabled || currentSettings.homebaseTriggersEnabled)
@@ -452,9 +521,17 @@ class PetOverlayService : Service() {
 
         val density = resources.displayMetrics.density
         val sizePx = (currentSettings.sizeDp * density + 0.5f).toInt().coerceAtLeast(24)
-        val targetX = snapshot.xPx.roundToInt()
+        val sideGutterPx = ((sizePx * 9f) / 24f).roundToInt().coerceAtLeast(10)
+        currentSideGutterPx = sideGutterPx
+
+        val windowWidth = sizePx + 2 * sideGutterPx
+        val targetX = snapshot.xPx.roundToInt() - sideGutterPx
         val targetY = snapshot.yPx.roundToInt()
         val targetFlags = computeOverlayFlags(touchable = snapshot.touchable)
+
+        val (zoneMinX, zoneMaxX) = petEngine.zoneBoundsX()
+        val emoteOnLeft = (zoneMaxX - snapshot.xPx) < sideGutterPx &&
+            (snapshot.xPx - zoneMinX) >= sideGutterPx
 
         val targetAlpha =
             (currentSettings.opacityPercent.coerceIn(30, 100) / 100f) * snapshot.alphaMultiplier
@@ -467,19 +544,28 @@ class PetOverlayService : Service() {
             view.visibility = targetVisibility
         }
 
-        view.render(snapshot.appearance, snapshot.direction)
+        view.render(snapshot.appearance, snapshot.direction, emoteOnLeft = emoteOnLeft)
+
+        val liveStatus = petEngine.liveStatus(SystemClock.uptimeMillis())
+        if (liveStatus != lastSyncedStatus) {
+            lastSyncedStatus = liveStatus
+            PetWorldState.updateLiveStatus(liveStatus)
+            if (::actionBarController.isInitialized) {
+                actionBarController.updateStatus(liveStatus)
+            }
+        }
 
         // Strict performance rule: invoke updateViewLayout ONLY when coordinates, size, or flags changed
         val layoutChanged = params.x != targetX ||
             params.y != targetY ||
-            params.width != sizePx ||
+            params.width != windowWidth ||
             params.height != sizePx ||
             params.flags != targetFlags
 
         if (layoutChanged) {
             params.x = targetX
             params.y = targetY
-            params.width = sizePx
+            params.width = windowWidth
             params.height = sizePx
             params.flags = targetFlags
             runCatching { windowManager.updateViewLayout(view, params) }

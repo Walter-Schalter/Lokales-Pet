@@ -140,6 +140,7 @@ object TriggerBehaviors {
             cooldownMs = 8_000L,
             weight = 1.2,
             frameIntervalMs = 180L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.EXCLAMATION,
             keyframes = listOf(
                 kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.EXCLAMATION, eyeLook = EyeLookDirection.DOWN, durationMs = 420L),
                 kf(PetPose.IDLE, PetEmotion.NEUTRAL, prop = PetProp.EXCLAMATION, eyeLook = EyeLookDirection.DOWN, durationMs = 500L),
@@ -202,6 +203,7 @@ object TriggerBehaviors {
             cooldownMs = 8_000L,
             weight = 1.3,
             frameIntervalMs = 300L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.MUSIC_NOTE,
             moodBoosts = mapOf(DailyMood.RELAXED to 1.4),
             keyframes = listOf(
                 kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.HEADPHONES, secondaryProp = PetProp.MUSIC_NOTE_A, durationMs = 420L),
@@ -232,6 +234,7 @@ object TriggerBehaviors {
             cooldownMs = 10_000L,
             weight = 1.1,
             frameIntervalMs = 290L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.MUSIC_NOTE,
             keyframes = listOf(
                 kf(PetPose.IDLE, PetEmotion.SINGING, prop = PetProp.MICROPHONE, secondaryProp = PetProp.MUSIC_NOTE_A, durationMs = 360L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.MICROPHONE, secondaryProp = PetProp.MUSIC_NOTE_B, durationMs = 360L)
@@ -385,6 +388,7 @@ object TriggerBehaviors {
             cooldownMs = 60_000L,
             weight = 1.2,
             frameIntervalMs = 200L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.STAR,
             keyframes = listOf(
                 kf(PetPose.JUMPING_JACK_B, PetEmotion.EXCITED, prop = PetProp.CONFETTI_A, offsetYpx = -1, durationMs = 320L),
                 kf(PetPose.IDLE, PetEmotion.BIG_GRIN, prop = PetProp.CONFETTI_B, durationMs = 320L)
@@ -487,6 +491,7 @@ object TriggerBehaviors {
             cooldownMs = 12_000L,
             weight = 1.0,
             frameIntervalMs = 260L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.EXCLAMATION,
             keyframes = listOf(
                 kf(PetPose.READ, PetEmotion.ATTENTIVE, prop = PetProp.BOOK, durationMs = 1_400L),
                 kf(PetPose.IDLE, PetEmotion.SHOCKED, prop = PetProp.BOOK, secondaryProp = PetProp.EXCLAMATION, durationMs = 900L),
@@ -638,6 +643,7 @@ object TriggerBehaviors {
             cooldownMs = 8_000L,
             weight = 1.1,
             frameIntervalMs = 280L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.HEART,
             keyframes = listOf(
                 kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.HEART, durationMs = 520L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.BIG_GRIN, prop = PetProp.THUMBS_UP, durationMs = 520L)
@@ -805,6 +811,7 @@ object TriggerBehaviors {
             cooldownMs = 20_000L,
             weight = 1.0,
             frameIntervalMs = 240L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.QUESTION,
             keyframes = listOf(
                 kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.LEFT, durationMs = 500L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.RIGHT, durationMs = 500L)
@@ -870,6 +877,7 @@ object TriggerBehaviors {
             cooldownMs = 90_000L,
             weight = 1.0,
             frameIntervalMs = 200L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.QUESTION,
             keyframes = listOf(
                 kf(PetPose.KNOCK_GLASS, PetEmotion.CURIOUS, prop = PetProp.KNOCK_RING, durationMs = 280L),
                 kf(PetPose.IDLE, PetEmotion.GREETING, prop = PetProp.QUESTION_MARK, durationMs = 380L),
@@ -885,6 +893,7 @@ object TriggerBehaviors {
             cooldownMs = 45_000L,
             weight = 1.0,
             frameIntervalMs = 280L,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.ZZZ,
             keyframes = listOf(
                 kf(PetPose.SIT, PetEmotion.SLEEPY, prop = PetProp.NIGHT_CAP, isBlinking = true, durationMs = 600L),
                 kf(PetPose.STRETCH, PetEmotion.YAWN, prop = PetProp.NIGHT_CAP, durationMs = 900L),

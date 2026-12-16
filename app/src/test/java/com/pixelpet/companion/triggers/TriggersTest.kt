@@ -144,4 +144,99 @@ class TriggersTest {
 
         assertEquals(AppCategory.GENERAL, AppCategoryClassifier.classify("com.pixelpet.companion"))
     }
+
+    @Test
+    fun sPenHydrationTrackerNextOutfitAndActionBarRegistryWork() {
+        // S-Pen broadcast parsing
+        assertEquals(
+            true,
+            SPenTriggerMonitor.parsePenOut(SPenTriggerMonitor.ACTION_SAMSUNG_PEN_INSERT, hasExtra = true, penInsert = false)
+        )
+        assertEquals(
+            false,
+            SPenTriggerMonitor.parsePenOut(SPenTriggerMonitor.ACTION_SAMSUNG_PEN_INSERT, hasExtra = true, penInsert = true)
+        )
+        assertNull(SPenTriggerMonitor.parsePenOut("other.action", hasExtra = true, penInsert = false))
+
+        // Hydration continuous screen-on stillness (65m threshold, 90m cooldown, movement reset)
+        val tracker = HydrationMovementTracker()
+        val start = 10_000L
+        tracker.onScreenStateChanged(screenOn = true, nowMs = start)
+        tracker.onAccelerometerSample(0f, 9.81f, 0f, start)
+        assertFalse(
+            tracker.checkReminderDue(
+                nowMs = start + 50L * 60_000L,
+                isScreenOn = true,
+                isQuietDnd = false,
+                isNight = false,
+                isNapMode = false,
+                isPaused = false
+            )
+        )
+        // Motion movement resets stillness timer
+        val movedAt = start + 55L * 60_000L
+        tracker.onAccelerometerSample(3.2f, 9.81f, 0f, movedAt)
+        assertFalse(
+            tracker.checkReminderDue(
+                nowMs = movedAt + 60L * 60_000L,
+                isScreenOn = true,
+                isQuietDnd = false,
+                isNight = false,
+                isNapMode = false,
+                isPaused = false
+            )
+        )
+        // Suppressed during DND/night/nap even after 65m
+        val dueAt = movedAt + 66L * 60_000L
+        assertFalse(
+            tracker.checkReminderDue(
+                nowMs = dueAt,
+                isScreenOn = true,
+                isQuietDnd = true,
+                isNight = false,
+                isNapMode = false,
+                isPaused = false
+            )
+        )
+        assertTrue(
+            tracker.checkReminderDue(
+                nowMs = dueAt,
+                isScreenOn = true,
+                isQuietDnd = false,
+                isNight = false,
+                isNapMode = false,
+                isPaused = false
+            )
+        )
+        // 90m cooldown suppresses immediate re-trigger even after another 70m
+        assertFalse(
+            tracker.checkReminderDue(
+                nowMs = dueAt + 70L * 60_000L,
+                isScreenOn = true,
+                isQuietDnd = false,
+                isNight = false,
+                isNapMode = false,
+                isPaused = false
+            )
+        )
+
+        // Manual outfit cycling
+        assertEquals(PetOutfit.BASEBALL_CAP, SeasonAndHolidayResolver.nextOutfit(PetOutfit.NONE))
+        assertEquals(PetOutfit.BEANIE, SeasonAndHolidayResolver.nextOutfit(PetOutfit.BASEBALL_CAP))
+        assertEquals(PetOutfit.BASEBALL_CAP, SeasonAndHolidayResolver.nextOutfit(PetOutfit.PARTY_HAT))
+
+        // Action bar registry contains all 9 actions & formats status header cleanly
+        val actions = com.pixelpet.companion.ui.PetActionBarRegistry.ACTIONS
+        assertEquals(9, actions.size)
+        assertEquals(
+            setOf("nap", "skip", "coin", "dice", "rps", "oracle", "pet_snack", "outfit", "trick"),
+            actions.map { it.id }.toSet()
+        )
+        assertEquals(
+            "Schläft (Nickerchen)",
+            com.pixelpet.companion.ui.PetActionBarRegistry.formatLiveStatusHeader(
+                com.pixelpet.companion.engine.PetLiveStatus(isNapMode = true)
+            )
+        )
+    }
 }
