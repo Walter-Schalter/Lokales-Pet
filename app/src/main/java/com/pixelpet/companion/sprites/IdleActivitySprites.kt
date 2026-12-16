@@ -3,7 +3,7 @@ package com.pixelpet.companion.sprites
 import com.pixelpet.companion.engine.PetProp
 
 /**
- * Prop overlays for the 22+ camera micro-activities (sports, chill/snacks, creative, time-of-day).
+ * Prop overlays for camera micro-activities and seasonal ambient sprites.
  */
 object IdleActivitySprites {
 
@@ -133,6 +133,59 @@ object IdleActivitySprites {
             "#WWW#",
             "#WWW#",
             "#####"
+        ),
+        PetProp.BUTTERFLY_A to prop(
+            1, 17,
+            "#...#.",
+            "#W#W#.",
+            ".###..",
+            "#W#W#.",
+            "#...#."
+        ),
+        PetProp.BUTTERFLY_B to prop(
+            2, 18,
+            ".#.#.",
+            "#W#W#",
+            ".###.",
+            ".#.#."
+        ),
+        PetProp.POPSICLE to prop(
+            11, 18,
+            ".###.",
+            "#WWW#",
+            "#GGG#",
+            "#WWW#",
+            ".###.",
+            "..#..",
+            "..#.."
+        ),
+        PetProp.FALLING_LEAF_A to prop(
+            2, 18,
+            "..##.",
+            ".#WW#",
+            "#GG#.",
+            ".##.."
+        ),
+        PetProp.FALLING_LEAF_B to prop(
+            6, 19,
+            ".##.",
+            "#WW#",
+            ".#G#",
+            "..#."
+        ),
+        PetProp.SNOWFLAKES_A to prop(
+            1, 1,
+            "#..........#..........",
+            "..#...........#.......",
+            ".....#................",
+            "................#....."
+        ),
+        PetProp.SNOWFLAKES_B to prop(
+            3, 1,
+            ".....#............#...",
+            "#..........#..........",
+            "................#.....",
+            "..#..................."
         )
     )
 }

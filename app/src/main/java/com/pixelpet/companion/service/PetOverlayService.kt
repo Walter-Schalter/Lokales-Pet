@@ -35,7 +35,11 @@ import com.pixelpet.companion.state.PetWorldState
 import com.pixelpet.companion.state.WorldSignal
 import com.pixelpet.companion.triggers.AudioAndVolumeTriggerMonitor
 import com.pixelpet.companion.triggers.BatteryAndScreenTriggerMonitor
+import com.pixelpet.companion.triggers.BluetoothAudioTriggerMonitor
+import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
+import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
 import com.pixelpet.companion.triggers.NotificationBurstTracker
+import com.pixelpet.companion.triggers.RingerAndDndTriggerMonitor
 import com.pixelpet.companion.triggers.ScrollTracker
 import com.pixelpet.companion.triggers.ShakeTriggerMonitor
 import com.pixelpet.companion.triggers.TriggerEvent
@@ -51,7 +55,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Foreground overlay service managing WindowManager placement, strict touch pass-through,
- * 60 FPS / low-FPS / 0-FPS lifecycle separation, and decoupled Phase 1 triggers.
+ * 60 FPS / low-FPS / 0-FPS lifecycle separation, and decoupled hardware/system triggers.
  */
 class PetOverlayService : Service() {
 
@@ -69,10 +73,14 @@ class PetOverlayService : Service() {
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
 
-    // Decoupled triggers (Phase 1.4)
+    // Decoupled triggers
     private lateinit var batteryAndScreenMonitor: BatteryAndScreenTriggerMonitor
     private lateinit var audioAndVolumeMonitor: AudioAndVolumeTriggerMonitor
     private lateinit var shakeMonitor: ShakeTriggerMonitor
+    private lateinit var cameraAndTorchMonitor: CameraAndTorchTriggerMonitor
+    private lateinit var bluetoothAudioMonitor: BluetoothAudioTriggerMonitor
+    private lateinit var connectivityMonitor: ConnectivityTriggerMonitor
+    private lateinit var ringerAndDndMonitor: RingerAndDndTriggerMonitor
     private val scrollTracker = ScrollTracker()
     private val notificationBurstTracker = NotificationBurstTracker()
 
@@ -135,6 +143,10 @@ class PetOverlayService : Service() {
         batteryAndScreenMonitor = BatteryAndScreenTriggerMonitor(this, ::handleTriggerEvent)
         audioAndVolumeMonitor = AudioAndVolumeTriggerMonitor(this, ::handleTriggerEvent)
         shakeMonitor = ShakeTriggerMonitor(this, ::handleTriggerEvent)
+        cameraAndTorchMonitor = CameraAndTorchTriggerMonitor(this, ::handleTriggerEvent)
+        bluetoothAudioMonitor = BluetoothAudioTriggerMonitor(this, ::handleTriggerEvent)
+        connectivityMonitor = ConnectivityTriggerMonitor(this, ::handleTriggerEvent)
+        ringerAndDndMonitor = RingerAndDndTriggerMonitor(this, ::handleTriggerEvent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -303,6 +315,10 @@ class PetOverlayService : Service() {
             runCatching { batteryAndScreenMonitor.stop() }
             runCatching { audioAndVolumeMonitor.stop() }
             runCatching { shakeMonitor.stop() }
+            runCatching { cameraAndTorchMonitor.stop() }
+            runCatching { bluetoothAudioMonitor.stop() }
+            runCatching { connectivityMonitor.stop() }
+            runCatching { ringerAndDndMonitor.stop() }
             petView?.let { v ->
                 runCatching { windowManager.removeViewImmediate(v) }
                 v.release()
@@ -408,10 +424,18 @@ class PetOverlayService : Service() {
 
     private fun updateSensorActivation() {
         val activeDisplay = isOverlayAttached && isScreenOn && !PetWorldState.paused.value
-        shakeMonitor.updateActive(activeDisplay && currentSettings.shakeReactionEnabled)
+        val triggersOn = activeDisplay && currentSettings.homebaseTriggersEnabled
+        shakeMonitor.updateActive(
+            listenShake = activeDisplay && currentSettings.shakeReactionEnabled,
+            listenTilt = triggersOn
+        )
         audioAndVolumeMonitor.updateActive(
             activeDisplay && (currentSettings.musicHeadphonesEnabled || currentSettings.homebaseTriggersEnabled)
         )
+        cameraAndTorchMonitor.updateActive(triggersOn)
+        bluetoothAudioMonitor.updateActive(triggersOn)
+        connectivityMonitor.updateActive(triggersOn)
+        ringerAndDndMonitor.updateActive(triggersOn)
     }
 
     private fun refreshRenderNow() {

@@ -25,7 +25,7 @@ object SpritePalette {
 }
 
 /**
- * 24x24 base silhouette layer with facial anchor offsets.
+ * 24x24 base silhouette layer with facial anchor coordinates.
  */
 data class BodyLayer(
     val rows: List<String>,
@@ -42,10 +42,31 @@ data class FaceLayer(
 )
 
 /**
- * Bounding-box overlay composited on top of body + face.
+ * Bounding-box prop overlay composited on top of body + face.
  */
 data class PropOverlay(
     val topRow: Int,
     val leftCol: Int,
     val rows: List<String>
+)
+
+/**
+ * Slot classification for automatic outfit collision suppression with props.
+ */
+enum class OutfitSlot {
+    HEAD,
+    EYES,
+    NECK,
+    BODY
+}
+
+/**
+ * Modular daily / seasonal / holiday outfit overlay rendered over base body + face.
+ */
+data class OutfitOverlay(
+    val slot: OutfitSlot,
+    val topRow: Int,
+    val leftCol: Int,
+    val rows: List<String>,
+    val tracksHeadOffset: Boolean = slot == OutfitSlot.HEAD || slot == OutfitSlot.EYES
 )

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel-Pet</string>
     <string name="dashboard_title">Pixel-Pet</string>
-    <string name="dashboard_subtitle">Phase 4 · Kamera-Homebase · Android 17</string>
+    <string name="dashboard_subtitle">v0.4.0 · Kamera-Homebase · Android 17</string>
 
     <string name="service_badge_running">Aktiv</string>
     <string name="service_badge_paused">Pausiert</string>
@@ -25,7 +25,7 @@
     <string name="btn_battery_grant">Akku-Status öffnen</string>
 
     <string name="step_accessibility_title">4. Eingabehilfe / Accessibility</string>
-    <string name="step_accessibility_desc">Erkennt Tastatur- &amp; Textfeld-Oberkante, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Benachrichtigungs-Impulse und Lese-Apps.</string>
+    <string name="step_accessibility_desc">Erkennt Tastatur- &amp; Textfeld-Oberkante, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Benachrichtigungs-Impulse und App-Kontexte.</string>
     <string name="step_accessibility_hint">Falls ausgegraut: Erst hier antippen, dann in den App-Infos oben rechts über das Drei-Punkte-Menü \'Eingeschränkte Einstellungen zulassen\' aktivieren. Zudem muss unter Android 17 der optionale \'Erweiterte Schutz\' (Advanced Protection) deaktiviert sein.</string>
     <string name="btn_accessibility_open">Eingabehilfe öffnen</string>
     <string name="btn_app_info_open">App-Infos</string>
@@ -48,22 +48,22 @@
     <string name="desc_touch_interaction">Standardmäßig AUS (100 % klickdurchlässig). Im Tastatur-Modus bleibt Klickdurchlässigkeit immer aktiv.</string>
 
     <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
-    <string name="label_homebase_triggers">Kamera-, Lese- &amp; System-Trigger</string>
-    <string name="desc_homebase_triggers">Entsperren-Gruß, Benachrichtigungen, Ladekabel (4 Sek.), Lautstärke &gt; 85 %, Lese-Modus (Browser/Mihon/Reader) &amp; Doomscrolling.</string>
+    <string name="label_homebase_triggers">Kamera-, App- &amp; Hardware-Trigger</string>
+    <string name="desc_homebase_triggers">Kamera-Check, Taschenlampe, Bluetooth-Audio, Flugmodus, Lautlos/DND, Akku 100 %, Entsperren, Benachrichtigungen, Lese- &amp; App-Kontexte, Kippen &amp; Späte-Nacht-Empathie.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (Feste Position &amp; Ausdauer)</string>
-    <string name="desc_keyboard_mode">Ruhiger Platz über der Eingabeleiste (wächst bei Mehrzeilern mit), Erschöpfung nach ~15 Sek. &amp; Passwort-Diskretion.</string>
+    <string name="desc_keyboard_mode">Ruhiger Platz über der Eingabeleiste (wächst bei Mehrzeilern mit), 6 Tipp-Varianten, Erschöpfung nach ~15 Sek. &amp; Passwort-Diskretion.</string>
     <string name="label_music_headphones">Musik-Modus</string>
-    <string name="desc_music_headphones">Entspanntes Wippen mit Kopfhörern, Luftgitarre, Mini-DJ, Dirigent oder Sonnenbrille.</string>
+    <string name="desc_music_headphones">Fest an der Kamera: Kopfhörer, Boombox, Singen, Bongos, Luftgitarre, Mini-DJ, Dirigent &amp; Sonnenbrillen-Vibe.</string>
     <string name="label_shake_reaction">Schüttel-Reaktion</string>
     <string name="desc_shake_reaction">Sparsam nur bei aktivem Display: kräftiges Schütteln sorgt für schwindelige Augen (@_@).</string>
     <string name="label_night_mode">Nachtmodus (Schlafmütze)</string>
-    <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze und schnelleren Nickerchen.</string>
+    <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze, schnelleren Nickerchen &amp; sanfter Nacht-Empathie (01–05 Uhr).</string>
     <string name="label_fullscreen_auto_hide">Vollbild-Auto-Hide</string>
     <string name="desc_fullscreen_auto_hide">Blendet im Querformat-Vollbild komplett aus.</string>
-    <string name="label_portrait_popcorn">Hochformat-Popcorn-Modus</string>
-    <string name="desc_portrait_popcorn">Sitzt in Hochformat-Video-Apps (YouTube/Shorts/TikTok/Reels) mit kleiner Popcorn-Tüte oben in der Ecke.</string>
-    <string name="label_micro_rare_events">20+ Aktivitäten &amp; Ultra-Rare-Events</string>
-    <string name="desc_micro_rare_events">Kamera-Posen, Sport, Snacks, Meditation, Tageszeit-Routinen, Tagesform-Stimmung &amp; extrem seltene Überraschungen.</string>
+    <string name="label_portrait_popcorn">Social-Video- &amp; Popcorn-Modus</string>
+    <string name="desc_portrait_popcorn">Bleibt in TikTok, Reels &amp; Shorts fest neben der Frontkamera mit Popcorn, Drink, 3D-Brille, Kissen &amp; Kichern.</string>
+    <string name="label_micro_rare_events">Outfits, Jahreszeiten &amp; Aktivitäten</string>
+    <string name="desc_micro_rare_events">Tägliche Outfits, Jahreszeiten- &amp; Feiertags-Specials, 25+ Kamera-Aktivitäten &amp; Ultra-Rare-Events.</string>
 
     <string name="controls_title">Steuerung</string>
     <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend auf 0 FPS zu pausieren.</string>

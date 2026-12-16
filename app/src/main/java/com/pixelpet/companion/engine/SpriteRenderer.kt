@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import com.pixelpet.companion.sprites.BaseSprites
 import com.pixelpet.companion.sprites.FaceLayer
 import com.pixelpet.companion.sprites.IdleActivitySprites
+import com.pixelpet.companion.sprites.OutfitOverlay
+import com.pixelpet.companion.sprites.OutfitSlot
+import com.pixelpet.companion.sprites.OutfitSprites
 import com.pixelpet.companion.sprites.PropOverlay
 import com.pixelpet.companion.sprites.PropSprites
 import com.pixelpet.companion.sprites.RareEventSprites
@@ -15,12 +18,15 @@ interface PetSpriteProvider {
 }
 
 /**
- * Slim compositor that combines BaseSprites, PropSprites, IdleActivitySprites,
- * and RareEventSprites onto a crisp 24x24 pixel grid and caches resulting bitmaps.
+ * Slim compositor combining:
+ * 1) Base 24x24 silhouette (`BaseSprites`)
+ * 2) 12x6 friendly face layer (`BaseSprites`)
+ * 3) Modular Outfit overlay (`OutfitSprites`) with automatic prop/pose collision hiding
+ * 4) Primary & secondary Prop overlays (`PropSprites` / `IdleActivitySprites` / `RareEventSprites`)
  */
 class SpriteRenderer : PetSpriteProvider {
 
-    private val bitmapCache = object : LinkedHashMap<PetAppearance, Bitmap>(64, 0.75f, true) {
+    private val bitmapCache = object : LinkedHashMap<PetAppearance, Bitmap>(96, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PetAppearance, Bitmap>): Boolean {
             if (size > MAX_CACHED_BITMAPS) {
                 eldest.value.recycle()
@@ -57,13 +63,55 @@ class SpriteRenderer : PetSpriteProvider {
 
     companion object {
         const val GRID_SIZE = SpritePalette.GRID_SIZE
-        private const val MAX_CACHED_BITMAPS = 96
+        private const val MAX_CACHED_BITMAPS = 128
+
+        private val OUTFIT_SUPPRESSING_POSES = setOf(
+            PetPose.HANDSTAND,
+            PetPose.SLEEP,
+            PetPose.PEEK_BEHIND_CAMERA,
+            PetPose.UPSIDE_DOWN_CAMERA,
+            PetPose.DUCK_DODGE,
+            PetPose.LYING_BELLY,
+            PetPose.LYING_BELLY_KICK
+        )
+
+        private val HEAD_CONFLICTING_PROPS = setOf(
+            PetProp.HEADPHONES,
+            PetProp.NIGHT_CAP,
+            PetProp.WIZARD_CROWN,
+            PetProp.HARD_HAT,
+            PetProp.BALANCE_BALL,
+            PetProp.UFO_BEAM,
+            PetProp.PILOT_GOGGLES
+        )
+
+        private val EYES_CONFLICTING_PROPS = setOf(
+            PetProp.SUNGLASSES,
+            PetProp.READING_GLASSES,
+            PetProp.BINOCULARS,
+            PetProp.CINEMA_3D_GLASSES,
+            PetProp.PILOT_GOGGLES
+        )
 
         fun findPropOverlay(prop: PetProp): PropOverlay? {
             if (prop == PetProp.NONE) return null
             return PropSprites.OVERLAYS[prop]
                 ?: IdleActivitySprites.OVERLAYS[prop]
                 ?: RareEventSprites.OVERLAYS[prop]
+        }
+
+        fun shouldRenderOutfit(appearance: PetAppearance): Boolean {
+            if (appearance.outfit == PetOutfit.NONE || appearance.suppressOutfit) return false
+            if (appearance.pose in OUTFIT_SUPPRESSING_POSES) return false
+            val overlay = OutfitSprites.OVERLAYS[appearance.outfit] ?: return false
+            val p1 = appearance.prop
+            val p2 = appearance.secondaryProp
+            return when (overlay.slot) {
+                OutfitSlot.HEAD -> p1 !in HEAD_CONFLICTING_PROPS && p2 !in HEAD_CONFLICTING_PROPS
+                OutfitSlot.EYES -> p1 !in EYES_CONFLICTING_PROPS && p2 !in EYES_CONFLICTING_PROPS
+                OutfitSlot.BODY -> p1 == PetProp.NONE && p2 == PetProp.NONE
+                OutfitSlot.NECK -> true
+            }
         }
 
         /**
@@ -114,11 +162,21 @@ class SpriteRenderer : PetSpriteProvider {
                 }
             }
 
-            // 3. Primary and secondary prop overlays
+            // 3. Modular outfit overlay (automatically tracks vertical head squish & suppresses on collisions)
+            if (shouldRenderOutfit(appearance)) {
+                val outfitOverlay = OutfitSprites.OVERLAYS[appearance.outfit]
+                if (outfitOverlay != null) {
+                    val headShiftY = if (outfitOverlay.tracksHeadOffset) (body.faceTop - 10).coerceIn(-3, 4) else 0
+                    val shiftX = (body.faceLeft - 6).coerceIn(-2, 2)
+                    applyOutfit(raw, outfitOverlay, shiftX, headShiftY)
+                }
+            }
+
+            // 4. Primary and secondary prop overlays
             applyProp(raw, findPropOverlay(appearance.prop))
             applyProp(raw, findPropOverlay(appearance.secondaryProp))
 
-            // 4. Optional micro-offset inside the 24x24 frame (e.g., 1px vibrate without layout jump)
+            // 5. Optional micro-offset inside the 24x24 frame (e.g., tilt lean / vibrate without layout jump)
             val dx = appearance.offsetXpx
             val dy = appearance.offsetYpx
             if (dx == 0 && dy == 0) {
@@ -135,6 +193,27 @@ class SpriteRenderer : PetSpriteProvider {
                 }
             }
             return shifted
+        }
+
+        private fun applyOutfit(
+            buffer: IntArray,
+            overlay: OutfitOverlay,
+            shiftX: Int,
+            shiftY: Int
+        ) {
+            overlay.rows.forEachIndexed { rIdx, row ->
+                val targetY = overlay.topRow + rIdx + shiftY
+                if (targetY !in 0 until GRID_SIZE) return@forEachIndexed
+                for (cIdx in row.indices) {
+                    val color = SpritePalette.charToColor(row[cIdx])
+                    if (color != SpritePalette.TRANSPARENT) {
+                        val targetX = overlay.leftCol + cIdx + shiftX
+                        if (targetX in 0 until GRID_SIZE) {
+                            buffer[targetY * GRID_SIZE + targetX] = color
+                        }
+                    }
+                }
+            }
         }
 
         private fun applyProp(buffer: IntArray, overlay: PropOverlay?) {

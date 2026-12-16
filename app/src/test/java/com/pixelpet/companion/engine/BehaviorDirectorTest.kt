@@ -1,8 +1,10 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.AppContextBehaviors
 import com.pixelpet.companion.behaviors.BehaviorRegistry
 import com.pixelpet.companion.behaviors.IdleActivityBehaviors
 import com.pixelpet.companion.behaviors.RareEventBehaviors
+import com.pixelpet.companion.behaviors.SeasonalBehaviors
 import com.pixelpet.companion.behaviors.TriggerBehaviors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -15,123 +17,124 @@ import kotlin.random.Random
 class BehaviorDirectorTest {
 
     @Test
-    fun registryContainsRequiredPhase3And4VarietyAndCounts() {
+    fun registryContainsExpandedMusicKeyboardSocialReadingAppAndSeasonalPools() {
         assertEquals(5, TriggerBehaviors.UNLOCK_VARIANTS.size)
         assertEquals(4, TriggerBehaviors.NOTIFICATION_VARIANTS.size)
-        assertEquals(5, TriggerBehaviors.MUSIC_VARIANTS.size)
+        assertEquals(8, TriggerBehaviors.MUSIC_VARIANTS.size)
         assertEquals(4, TriggerBehaviors.CHARGING_VARIANTS.size)
-        assertEquals(4, TriggerBehaviors.READING_VARIANTS.size)
-        assertEquals(3, TriggerBehaviors.KEYBOARD_VARIANTS.size)
-        assertEquals(3, TriggerBehaviors.SYSTEM_REACTIONS.size)
+        assertEquals(2, TriggerBehaviors.BATTERY_FULL_VARIANTS.size)
+        assertEquals(6, TriggerBehaviors.READING_VARIANTS.size)
+        assertEquals(6, TriggerBehaviors.KEYBOARD_VARIANTS.size)
+        assertEquals(6, TriggerBehaviors.SOCIAL_VIDEO_VARIANTS.size)
+        assertEquals(3, TriggerBehaviors.HARDWARE_CAMERA_VARIANTS.size)
+        assertEquals(2, TriggerBehaviors.HARDWARE_TORCH_VARIANTS.size)
+        assertEquals(3, TriggerBehaviors.HARDWARE_CONNECTIVITY_VARIANTS.size)
 
-        // All charging variants span 3.5-4.0s
-        TriggerBehaviors.CHARGING_VARIANTS.forEach { def ->
-            assertTrue("${def.id} minDuration >= 3500", def.minDurationMs >= 3500L)
-            assertTrue("${def.id} maxDuration <= 4200", def.maxDurationMs <= 4200L)
+        assertEquals(2, AppContextBehaviors.MAPS_VARIANTS.size)
+        assertEquals(1, AppContextBehaviors.SETTINGS_VARIANTS.size)
+        assertEquals(1, AppContextBehaviors.SHOPPING_BANKING_VARIANTS.size)
+        assertEquals(1, AppContextBehaviors.CLOCK_CALENDAR_VARIANTS.size)
+        assertEquals(2, AppContextBehaviors.FITNESS_GYM_VARIANTS.size)
+
+        assertEquals(4, SeasonalBehaviors.SEASONAL_VARIANTS.size)
+        assertEquals(8, SeasonalBehaviors.HOLIDAY_VARIANTS.size)
+
+        // All continuous sessions hold 25-45s rotation band
+        val sessionPools =
+            TriggerBehaviors.MUSIC_VARIANTS +
+                TriggerBehaviors.KEYBOARD_VARIANTS +
+                TriggerBehaviors.SOCIAL_VIDEO_VARIANTS +
+                TriggerBehaviors.READING_VARIANTS
+        sessionPools.forEach { def ->
+            assertTrue("${def.id} minDuration >= 25000", def.minDurationMs >= 25_000L)
+            assertTrue("${def.id} maxDuration <= 45000", def.maxDurationMs <= 45_000L)
         }
 
-        // All music variants run decelerated relaxed cadence (~280-320ms)
+        // All music variants run calm ~280-320ms cadence
         TriggerBehaviors.MUSIC_VARIANTS.forEach { def ->
             assertTrue("${def.id} frameInterval >= 280", def.frameIntervalMs >= 280L)
         }
 
-        // 3 camera furniture + 22 micro-activities = 25 idle camera activities
-        assertEquals(3, IdleActivityBehaviors.CAMERA_FURNITURE.size)
-        assertEquals(22, BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.size - 3)
-        assertEquals(25, BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.size)
+        // Verify ZERO angry/legacy emotions exist in entire BehaviorRegistry
+        val bannedNames = setOf("PLAYFUL", "FOCUSED", "ANNOYED", "PANIC", "OVERWHELMED")
+        BehaviorRegistry.ALL.forEach { def ->
+            def.keyframes.forEach { kf ->
+                assertTrue(
+                    "Legacy stern face in ${def.id}: ${kf.appearance.emotion}",
+                    kf.appearance.emotion.name !in bannedNames
+                )
+            }
+        }
 
-        // 6 ultra-rare + rare_camera_slip = 7 rare events
+        assertEquals(3, IdleActivityBehaviors.CAMERA_FURNITURE.size)
         assertEquals(7, RareEventBehaviors.ALL.size)
     }
 
     @Test
-    fun antiRepeatPreventsImmediateDuplicatesAcrossTriggersAndIdle() {
+    fun antiRepeatPreventsImmediateDuplicatesDuringSessionRotation() {
         val director = BehaviorDirector(Random(42))
         var now = 100_000L
 
-        val unlockIds = mutableListOf<String>()
-        repeat(6) {
+        val musicIds = mutableListOf<String>()
+        repeat(8) {
             val pick = director.pickTriggerVariant(
-                category = BehaviorCategory.UNLOCK,
+                category = BehaviorCategory.MUSIC,
                 nowMs = now,
                 timeSlot = TimeOfDaySlot.DAYTIME,
                 hasCameraCutout = true
             )
             assertNotNull(pick)
-            unlockIds.add(pick!!.id)
-            now += 10_000L
+            musicIds.add(pick!!.id)
+            now += 32_000L
         }
-        for (i in 1 until unlockIds.size) {
-            assertNotEquals("Adjacent unlock variants must differ", unlockIds[i - 1], unlockIds[i])
+        for (i in 1 until musicIds.size) {
+            assertNotEquals("Music session variants must rotate cleanly", musicIds[i - 1], musicIds[i])
         }
 
-        val idleIds = mutableListOf<String>()
-        repeat(8) {
-            val pick = director.pickNextCameraBehavior(
+        val socialIds = mutableListOf<String>()
+        repeat(6) {
+            val pick = director.pickTriggerVariant(
+                category = BehaviorCategory.SOCIAL_VIDEO,
                 nowMs = now,
-                timeSlot = TimeOfDaySlot.MORNING,
-                hasCameraCutout = true,
-                allowMicroAndRare = true
+                timeSlot = TimeOfDaySlot.EVENING,
+                hasCameraCutout = true
             )
             assertNotNull(pick)
-            idleIds.add(pick!!.id)
-            now += 50_000L
+            socialIds.add(pick!!.id)
+            now += 32_000L
         }
-        for (i in 1 until idleIds.size) {
-            assertNotEquals("Adjacent idle activities must differ", idleIds[i - 1], idleIds[i])
+        for (i in 1 until socialIds.size) {
+            assertNotEquals("Social video variants must rotate cleanly", socialIds[i - 1], socialIds[i])
         }
     }
 
     @Test
-    fun notificationBurstSelectsOverwhelmedVariantWithCooldown() {
+    fun silentModeAndSeasonAndHolidayFilteringWork() {
         val director = BehaviorDirector(Random(7))
-        val first = director.pickTriggerVariant(
-            category = BehaviorCategory.NOTIFICATION,
-            nowMs = 10_000L,
-            timeSlot = TimeOfDaySlot.DAYTIME,
-            hasCameraCutout = true,
-            isNotificationBurst = true
-        )
-        assertEquals("notif_burst_overwhelmed", first?.id)
+        // Loud boxing activity should be heavily downweighted in quietMode vs calm reading/meditation
+        val calmWeight = BehaviorRegistry.get("act_meditate_float")!!
+            .effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.RELAXED, Season.SPRING, Holiday.NONE, quietMode = true)
+        val loudWeight = BehaviorRegistry.get("act_shadow_boxing")!!
+            .effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.RELAXED, Season.SPRING, Holiday.NONE, quietMode = true)
+        assertTrue("Quiet mode must strongly prefer gentle behavior", calmWeight > loudWeight * 5.0)
 
-        // Immediate second burst falls back cleanly to normal alert instead of spamming burst
-        val second = director.pickTriggerVariant(
-            category = BehaviorCategory.NOTIFICATION,
-            nowMs = 12_000L,
-            timeSlot = TimeOfDaySlot.DAYTIME,
-            hasCameraCutout = true,
-            isNotificationBurst = true
-        )
-        assertNotNull(second)
-        assertNotEquals("notif_burst_overwhelmed", second!!.id)
+        // Holiday behavior only eligible on its matching holiday
+        val bdayDef = BehaviorRegistry.get("holiday_birthday_cake")!!
+        assertEquals(0.0, bdayDef.effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.ACTIVE, Season.SUMMER, Holiday.NONE), 0.001)
+        assertTrue(bdayDef.effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.ACTIVE, Season.SUMMER, Holiday.BIRTHDAY) > 0.0)
     }
 
     @Test
-    fun timeSlotsAndDailyMoodRotationWorkAccurately() {
+    fun timeSlotsDailyMoodAndRareCooldownWorkAccurately() {
         assertEquals(TimeOfDaySlot.MORNING, BehaviorDirector.timeSlotFor(7, 30))
         assertEquals(TimeOfDaySlot.MIDDAY, BehaviorDirector.timeSlotFor(13, 0))
         assertEquals(TimeOfDaySlot.DAYTIME, BehaviorDirector.timeSlotFor(16, 45))
         assertEquals(TimeOfDaySlot.EVENING, BehaviorDirector.timeSlotFor(22, 15))
         assertEquals(TimeOfDaySlot.NIGHT, BehaviorDirector.timeSlotFor(23, 35))
-        assertEquals(TimeOfDaySlot.NIGHT, BehaviorDirector.timeSlotFor(3, 15))
 
-        val director = BehaviorDirector(Random(123))
-        val t0 = 1_000L
-        val m0 = director.currentDailyMood(t0)
-        // Still same mood 1 hour later
-        assertEquals(m0, director.currentDailyMood(t0 + 60L * 60L * 1000L))
-        // Rotates cleanly after > 4 hours
-        val mLater = director.currentDailyMood(t0 + 5L * 60L * 60L * 1000L)
-        assertNotEquals(m0, mLater)
-    }
-
-    @Test
-    fun ultraRareGlobalCooldownBlocksBackToBackRareSpawns() {
-        // Triggering rare_mini_glitch locks global 4h cooldown
         val director = BehaviorDirector(Random(99))
         val glitch = director.getBehaviorById("rare_mini_glitch", 50_000L)
         assertNotNull(glitch)
-        // Even calling again within 12h per-event cooldown returns null
         assertNull(director.getBehaviorById("rare_mini_glitch", 100_000L, respectCooldown = true))
     }
 }

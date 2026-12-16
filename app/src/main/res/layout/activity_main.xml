@@ -600,7 +600,7 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <!-- 1. Free-Roam -->
+            <!-- 1. Kamera- & System-Trigger -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

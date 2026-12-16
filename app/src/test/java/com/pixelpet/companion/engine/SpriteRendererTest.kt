@@ -1,8 +1,10 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.sprites.BaseSprites
+import com.pixelpet.companion.sprites.OutfitSprites
 import com.pixelpet.companion.sprites.SpritePalette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,8 +12,8 @@ import org.junit.Test
 class SpriteRendererTest {
 
     @Test
-    fun all39PosesAre24x24WithValidPaletteAndUnbrokenBlackOutline() {
-        assertEquals(39, PetPose.values().size)
+    fun allPosesAre24x24WithValidPaletteAndUnbrokenBlackOutline() {
+        assertEquals(42, PetPose.values().size)
         val validChars = setOf('.', '#', 'W', 'S', 'G')
         val dirs = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
@@ -41,9 +43,10 @@ class SpriteRendererTest {
     }
 
     @Test
-    fun groundedStandingAndSittingPosesTouchRow23() {
+    fun groundedPosesTouchRow23() {
         val nonBottomAnchored = setOf(
             PetPose.HANG_CAMERA,
+            PetPose.UPSIDE_DOWN_CAMERA,
             PetPose.TYPING_LEFT,
             PetPose.TYPING_RIGHT
         )
@@ -58,8 +61,8 @@ class SpriteRendererTest {
     }
 
     @Test
-    fun all17EmotionsGazeAndBlinkFacesAre12x6() {
-        assertEquals(17, PetEmotion.values().size)
+    fun all18CuteEmotionsGazeAndBlinkAre12x6WithNoAngryBrows() {
+        assertEquals(18, PetEmotion.values().size)
         val validChars = setOf('.', '#', 'W', 'S', 'G')
 
         fun checkFace(label: String, rows: List<String>) {
@@ -83,43 +86,69 @@ class SpriteRendererTest {
             assertNotNull("Missing emotion $emotion", layer)
             checkFace("EMOTION_$emotion", layer!!.rows)
         }
+
+        // DailyMood must exclusively select gentle/happy faces
+        val allowedDailyFaces = setOf(PetEmotion.HAPPY, PetEmotion.NEUTRAL, PetEmotion.RELAXED_CLOSED)
+        DailyMood.values().forEach { mood ->
+            assertTrue("Mood $mood must use friendly face", mood.defaultEmotion in allowedDailyFaces)
+        }
     }
 
     @Test
-    fun allPropsHaveValidOverlaysWithin24x24Canvas() {
+    fun allPropsAndOutfitsFit24x24CanvasAndCollisionSuppressionWorks() {
         val validChars = setOf('.', '#', 'W', 'S', 'G')
         for (prop in PetProp.values()) {
             if (prop == PetProp.NONE) continue
             val overlay = SpriteRenderer.findPropOverlay(prop)
             assertNotNull("Missing PropOverlay for $prop", overlay)
             overlay!!
-            assertTrue("$prop topRow ${overlay.topRow} out of bounds", overlay.topRow >= 0)
-            assertTrue(
-                "$prop extends past bottom (${overlay.topRow + overlay.rows.size})",
-                overlay.topRow + overlay.rows.size <= SpritePalette.GRID_SIZE
-            )
-            assertTrue("$prop leftCol ${overlay.leftCol} out of bounds", overlay.leftCol >= 0)
+            assertTrue("$prop topRow out of bounds", overlay.topRow >= 0)
+            assertTrue("$prop extends past bottom", overlay.topRow + overlay.rows.size <= SpritePalette.GRID_SIZE)
+            assertTrue("$prop leftCol out of bounds", overlay.leftCol >= 0)
             overlay.rows.forEachIndexed { idx, row ->
-                assertTrue(
-                    "$prop row $idx exceeds width 24 (${overlay.leftCol + row.length})",
-                    overlay.leftCol + row.length <= SpritePalette.GRID_SIZE
-                )
-                row.forEach { ch ->
-                    assertTrue("Invalid char '$ch' in prop $prop", ch in validChars)
-                }
+                assertTrue("$prop row $idx exceeds width 24", overlay.leftCol + row.length <= SpritePalette.GRID_SIZE)
+                row.forEach { ch -> assertTrue("Invalid char '$ch' in $prop", ch in validChars) }
             }
         }
-    }
 
-    @Test
-    fun composePixelsProduces576ArgbBufferAndSupportsPropsAndOffsets() {
+        assertEquals(18, OutfitSprites.OVERLAYS.size)
+        for (outfit in PetOutfit.values()) {
+            if (outfit == PetOutfit.NONE) continue
+            val overlay = OutfitSprites.OVERLAYS[outfit]
+            assertNotNull("Missing OutfitOverlay for $outfit", overlay)
+            overlay!!
+            assertTrue("$outfit topRow < 0", overlay.topRow >= 0)
+            assertTrue("$outfit extends past bottom", overlay.topRow + overlay.rows.size <= SpritePalette.GRID_SIZE)
+            assertTrue("$outfit leftCol < 0", overlay.leftCol >= 0)
+            overlay.rows.forEachIndexed { idx, row ->
+                assertTrue("$outfit row $idx exceeds width 24", overlay.leftCol + row.length <= SpritePalette.GRID_SIZE)
+                row.forEach { ch -> assertTrue("Invalid char '$ch' in $outfit", ch in validChars) }
+            }
+        }
+
+        // Head outfits hide when Headphones are worn, Eye outfits hide when Sunglasses worn, Neck scarves stay visible
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.HEADPHONES, outfit = PetOutfit.PARTY_HAT)
+            )
+        )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.SUNGLASSES, outfit = PetOutfit.NERD_GLASSES)
+            )
+        )
+        assertTrue(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.HEADPHONES, outfit = PetOutfit.SCARF)
+            )
+        )
+
         val pixels = SpriteRenderer.composePixels(
             PetAppearance(
                 pose = PetPose.IDLE,
-                emotion = PetEmotion.SINGING,
-                prop = PetProp.HEADPHONES,
-                secondaryProp = PetProp.MUSIC_NOTE_A,
-                offsetYpx = -1
+                emotion = PetEmotion.HAPPY,
+                outfit = PetOutfit.SANTA_HAT,
+                prop = PetProp.CHRISTMAS_GIFT
             )
         )
         assertEquals(24 * 24, pixels.size)

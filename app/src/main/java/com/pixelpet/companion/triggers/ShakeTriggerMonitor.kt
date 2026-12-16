@@ -8,8 +8,8 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 
 /**
- * Battery-conscious accelerometer monitor.
- * Registers ONLY while screen is ON, service is unpaused, and shake reactions are enabled.
+ * Battery-conscious accelerometer monitor for Shake & Portrait Tilt reactions.
+ * Registers ONLY while screen is ON, service is unpaused, and at least one mode is enabled.
  */
 class ShakeTriggerMonitor(
     context: Context,
@@ -18,15 +18,22 @@ class ShakeTriggerMonitor(
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-    private val detector = ShakeDetector()
+    private val shakeDetector = ShakeDetector()
+    private val tiltDetector = TiltDetector()
 
     private var registered = false
+    private var listenShake = false
+    private var listenTilt = false
 
-    fun updateActive(shouldListen: Boolean) {
+    fun updateActive(listenShake: Boolean, listenTilt: Boolean = false) {
+        this.listenShake = listenShake
+        this.listenTilt = listenTilt
+        val shouldListen = listenShake || listenTilt
         if (shouldListen == registered) return
         if (shouldListen) {
             val sensor = accelerometer ?: return
-            detector.reset()
+            shakeDetector.reset()
+            tiltDetector.reset()
             registered = sensorManager?.registerListener(
                 this,
                 sensor,
@@ -41,19 +48,25 @@ class ShakeTriggerMonitor(
         if (!registered) return
         sensorManager?.unregisterListener(this)
         registered = false
-        detector.reset()
+        shakeDetector.reset()
+        tiltDetector.reset()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER || event.values.size < 3) return
-        val triggered = detector.onSample(
-            event.values[0],
-            event.values[1],
-            event.values[2],
-            SystemClock.uptimeMillis()
-        )
-        if (triggered) {
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        val now = SystemClock.uptimeMillis()
+
+        if (listenShake && shakeDetector.onSample(x, y, z, now)) {
             onTrigger(TriggerEvent.ShakeDetected)
+            return
+        }
+        if (listenTilt) {
+            tiltDetector.onSample(x, y, z, now)?.let { dir ->
+                onTrigger(TriggerEvent.TiltDetected(dir))
+            }
         }
     }
 

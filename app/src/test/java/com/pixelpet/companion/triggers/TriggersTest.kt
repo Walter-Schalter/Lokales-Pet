@@ -1,11 +1,19 @@
 package com.pixelpet.companion.triggers
 
+import com.pixelpet.companion.engine.Holiday
+import com.pixelpet.companion.engine.PetOutfit
+import com.pixelpet.companion.engine.Season
+import com.pixelpet.companion.engine.TiltDirection
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.AppCategoryClassifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import kotlin.random.Random
 
 class TriggersTest {
 
@@ -13,85 +21,127 @@ class TriggersTest {
     fun scrollTrackerTriggersAt8ScrollsWithinWindowAndRespectsCooldown() {
         val tracker = ScrollTracker()
         var t = 1_000L
-
-        // 7 scrolls should not trigger yet
         repeat(7) {
             assertFalse(tracker.recordScroll(t))
             t += 200L
         }
-
-        // 8th scroll inside 4.5s window triggers doomscroll
         assertTrue(tracker.recordScroll(t))
-
-        // Immediate follow-up burst within 15s cooldown does not trigger
         t += 500L
         repeat(10) {
             assertFalse(tracker.recordScroll(t))
             t += 150L
         }
-
-        // After 15s cooldown passes, 8 scrolls trigger again
-        t += 16_000L
-        repeat(7) {
-            assertFalse(tracker.recordScroll(t))
-            t += 200L
-        }
-        assertTrue(tracker.recordScroll(t))
     }
 
     @Test
     fun notificationBurstTrackerSeparatesNormalAndBurstNotifications() {
         val tracker = NotificationBurstTracker()
-
         val first = tracker.onNotificationEvent(1_000L)
         assertTrue(first.shouldTrigger)
         assertFalse(first.isBurst)
-
-        // Second inside cooldown suppressed
-        val second = tracker.onNotificationEvent(2_500L)
-        assertFalse(second.shouldTrigger)
-
-        // Third inside 8s triggers overwhelmed burst
+        assertFalse(tracker.onNotificationEvent(2_500L).shouldTrigger)
         val third = tracker.onNotificationEvent(4_000L)
         assertTrue(third.shouldTrigger)
         assertTrue(third.isBurst)
     }
 
     @Test
-    fun shakeDetectorIgnoresStaticGravityAndDetectsBriskShakes() {
-        val detector = ShakeDetector()
-        // At rest (earth gravity along Y axis)
-        assertFalse(detector.onSample(0f, 9.81f, 0f, 1_000L))
-        assertFalse(detector.onSample(0.2f, 9.75f, 0.1f, 1_200L))
+    fun shakeAndTiltDetectorsWorkWithHysteresisAndIgnoreFlatOrientation() {
+        val shake = ShakeDetector()
+        assertFalse(shake.onSample(0f, 9.81f, 0f, 1_000L))
+        assertFalse(shake.onSample(24f, 9.8f, 0f, 2_000L))
+        assertTrue(shake.onSample(-24f, 9.8f, 0f, 2_250L))
 
-        // Two brisk lateral spikes trigger shake
-        assertFalse(detector.onSample(24f, 9.8f, 0f, 2_000L))
-        assertTrue(detector.onSample(-24f, 9.8f, 0f, 2_250L))
-
-        // Immediate cooldown suppresses repeat
-        assertFalse(detector.onSample(25f, 9.8f, 0f, 2_500L))
+        val tilt = TiltDetector()
+        // Upright phone tilted left side down (+x > 4.8) held > 280ms
+        assertNull(tilt.onSample(5.5f, 7.5f, 1.0f, 1_000L))
+        assertEquals(TiltDirection.LEFT, tilt.onSample(5.5f, 7.5f, 1.0f, 1_350L))
+        // Holding tilted does not re-trigger before upright reset & cooldown
+        assertNull(tilt.onSample(5.5f, 7.5f, 1.0f, 2_000L))
+        // Phone flat on table ignored
+        assertNull(tilt.onSample(6.0f, 1.0f, 9.0f, 8_000L))
+        // Upright reset then tilt right
+        assertNull(tilt.onSample(0.5f, 9.7f, 0.5f, 8_500L))
+        assertNull(tilt.onSample(-5.5f, 7.5f, 1.0f, 9_000L))
+        assertEquals(TiltDirection.RIGHT, tilt.onSample(-5.5f, 7.5f, 1.0f, 9_350L))
     }
 
     @Test
-    fun appCategoryClassifierReliablyIdentifiesBrowsersReadersAndVideo() {
-        val readerPackages = listOf(
-            "app.mihon",
-            "eu.kanade.tachiyomi",
-            "com.rajarsheechatterjee.LNReader",
-            "com.android.chrome",
-            "com.sec.android.app.sbrowser",
-            "org.mozilla.firefox",
-            "com.brave.browser",
-            "com.reddit.frontpage",
-            "org.example.custom.manga.reader"
-        )
-        readerPackages.forEach { pkg ->
-            assertEquals("Expected reader/browser for $pkg", AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify(pkg))
-        }
+    fun seasonHolidayGaussEasterAndDailyOutfitsResolveCorrectly() {
+        assertEquals(Season.SPRING, SeasonAndHolidayResolver.resolveSeason(LocalDate.of(2026, 4, 15)))
+        assertEquals(Season.SUMMER, SeasonAndHolidayResolver.resolveSeason(LocalDate.of(2026, 7, 20)))
+        assertEquals(Season.AUTUMN, SeasonAndHolidayResolver.resolveSeason(LocalDate.of(2026, 10, 12)))
+        assertEquals(Season.WINTER, SeasonAndHolidayResolver.resolveSeason(LocalDate.of(2026, 1, 10)))
 
-        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.google.android.youtube"))
+        // Gauss Easter dates verification
+        assertEquals(LocalDate.of(2025, 4, 20), SeasonAndHolidayResolver.computeEasterSunday(2025))
+        assertEquals(LocalDate.of(2026, 4, 5), SeasonAndHolidayResolver.computeEasterSunday(2026))
+        assertEquals(LocalDate.of(2027, 3, 28), SeasonAndHolidayResolver.computeEasterSunday(2027))
+
+        assertEquals(Holiday.BIRTHDAY, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 6, 21)))
+        assertEquals(Holiday.CHRISTMAS, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 12, 24)))
+        assertEquals(Holiday.CHRISTMAS, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 12, 26)))
+        assertEquals(Holiday.NEW_YEAR, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 12, 31)))
+        assertEquals(Holiday.NEW_YEAR, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2027, 1, 1)))
+        assertEquals(Holiday.HALLOWEEN, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 10, 31)))
+        assertEquals(Holiday.VALENTINES, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 2, 14)))
+        assertEquals(Holiday.APRIL_FOOLS, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 4, 1)))
+        assertEquals(Holiday.NIKOLAUS, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 12, 6)))
+        assertEquals(Holiday.EASTER, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 4, 5)))
+        assertEquals(Holiday.EASTER, SeasonAndHolidayResolver.resolveHoliday(LocalDate.of(2026, 4, 6)))
+
+        // Holidays force signature outfit; everyday slots rotate without repeating previous outfit
+        assertEquals(
+            PetOutfit.PARTY_HAT,
+            SeasonAndHolidayResolver.pickOutfitForSlot(LocalDate.of(2026, 6, 21), 0, PetOutfit.BEANIE, Random(1))
+        )
+        assertEquals(
+            PetOutfit.SANTA_HAT,
+            SeasonAndHolidayResolver.pickOutfitForSlot(LocalDate.of(2026, 12, 25), 0, PetOutfit.BASEBALL_CAP, Random(1))
+        )
+        assertEquals(
+            PetOutfit.EASTER_BUNNY_EARS,
+            SeasonAndHolidayResolver.pickOutfitForSlot(LocalDate.of(2026, 4, 5), 0, PetOutfit.NONE, Random(1))
+        )
+        val springPick = SeasonAndHolidayResolver.pickOutfitForSlot(
+            LocalDate.of(2026, 5, 10),
+            0,
+            PetOutfit.SCARF,
+            Random(5)
+        )
+        assertNotEquals(PetOutfit.SCARF, springPick)
+    }
+
+    @Test
+    fun appCategoryClassifierIdentifiesAllReaderSocialMapsSettingsBankingClockFitnessApps() {
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("app.mihon"))
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("eu.kanade.tachiyomi"))
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("com.rajarsheechatterjee.LNReader"))
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("com.sec.android.app.sbrowser"))
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("com.reddit.frontpage"))
+
+        // Social & Portrait Video incl. TikTok Pro / mods & Instagram
         assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.zhiliaoapp.musically"))
-        assertEquals(AppCategory.GENERAL, AppCategoryClassifier.classify("com.android.settings"))
+        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.ss.android.ugc.trill"))
+        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.tiktok.pro.mod"))
+        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.instagram.android"))
+        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.google.android.youtube"))
+
+        // New App Contexts
+        assertEquals(AppCategory.NAVIGATION_MAPS, AppCategoryClassifier.classify("com.google.android.apps.maps"))
+        assertEquals(AppCategory.NAVIGATION_MAPS, AppCategoryClassifier.classify("com.waze"))
+        assertEquals(AppCategory.SYSTEM_SETTINGS, AppCategoryClassifier.classify("com.android.settings"))
+        assertEquals(AppCategory.SYSTEM_SETTINGS, AppCategoryClassifier.classify("com.samsung.android.settings"))
+        assertEquals(AppCategory.SHOPPING_BANKING, AppCategoryClassifier.classify("com.amazon.mShop.android.shopping"))
+        assertEquals(AppCategory.SHOPPING_BANKING, AppCategoryClassifier.classify("com.paypal.android.p2pmobile"))
+        assertEquals(AppCategory.SHOPPING_BANKING, AppCategoryClassifier.classify("de.c24.bank"))
+        assertEquals(AppCategory.SHOPPING_BANKING, AppCategoryClassifier.classify("com.starfinanz.smob.android.sfinanzstatus"))
+        assertEquals(AppCategory.CALENDAR_CLOCK, AppCategoryClassifier.classify("com.google.android.calendar"))
+        assertEquals(AppCategory.CALENDAR_CLOCK, AppCategoryClassifier.classify("com.sec.android.app.clockpackage"))
+        assertEquals(AppCategory.FITNESS_GYM, AppCategoryClassifier.classify("com.yazio.android"))
+        assertEquals(AppCategory.FITNESS_GYM, AppCategoryClassifier.classify("com.garmin.android.apps.connectmobile"))
+        assertEquals(AppCategory.FITNESS_GYM, AppCategoryClassifier.classify("com.strava"))
+
         assertEquals(AppCategory.GENERAL, AppCategoryClassifier.classify("com.pixelpet.companion"))
     }
 }

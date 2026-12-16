@@ -7,8 +7,9 @@ import com.pixelpet.companion.state.ActivityLevel
 import kotlin.random.Random
 
 /**
- * Central behavior selection engine (pure Kotlin, JVM-testable).
- * Uses BehaviorRegistry + category anti-repeat buffers + cooldowns + rotating DailyMood.
+ * Central behavior selection engine backed by BehaviorRegistry.
+ * Handles category anti-repeat history, cooldowns, rotating DailyMood (strictly cute faces),
+ * Silent/DND quiet weighting, Seasons/Holidays, and 25-45s continuous session rotation.
  */
 class BehaviorDirector(
     private val random: Random = Random.Default
@@ -48,7 +49,10 @@ class BehaviorDirector(
         nowMs: Long,
         timeSlot: TimeOfDaySlot,
         hasCameraCutout: Boolean,
-        isNotificationBurst: Boolean = false
+        isNotificationBurst: Boolean = false,
+        season: Season? = null,
+        holiday: Holiday = Holiday.NONE,
+        quietMode: Boolean = false
     ): BehaviorDefinition? {
         val mood = currentDailyMood(nowMs)
         val pool = BehaviorRegistry.byCategory(category)
@@ -65,7 +69,7 @@ class BehaviorDirector(
         val candidates = pool.filter { def ->
             !def.requiresNotificationBurst &&
                 (!def.requiresCameraCutout || hasCameraCutout) &&
-                def.effectiveWeight(timeSlot, mood) > 0.0
+                def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
         }
         val selected = selectWeightedWithHistory(
             category = category,
@@ -73,6 +77,9 @@ class BehaviorDirector(
             nowMs = nowMs,
             timeSlot = timeSlot,
             mood = mood,
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode,
             respectCooldown = false
         ) ?: return null
         markExecuted(selected, nowMs)
@@ -92,17 +99,20 @@ class BehaviorDirector(
         nowMs: Long,
         timeSlot: TimeOfDaySlot,
         hasCameraCutout: Boolean,
-        allowMicroAndRare: Boolean
+        allowMicroAndRare: Boolean,
+        season: Season? = null,
+        holiday: Holiday = Holiday.NONE,
+        quietMode: Boolean = false
     ): BehaviorDefinition? {
         if (!allowMicroAndRare) return null
         val mood = currentDailyMood(nowMs)
 
-        // Low-chance ultra-rare roll respecting global 4h & per-event 12h/6h cooldowns
+        // Low-chance ultra-rare roll respecting global 4h & per-event cooldowns
         val rareEligible = if (nowMs - lastGlobalRareEventMs >= ULTRA_RARE_GLOBAL_COOLDOWN_MS) {
             RareEventBehaviors.ALL.filter { def ->
                 (!def.requiresCameraCutout || hasCameraCutout) &&
                     isOffCooldown(def, nowMs) &&
-                    def.effectiveWeight(timeSlot, mood) > 0.0
+                    def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
             }
         } else {
             emptyList()
@@ -115,6 +125,9 @@ class BehaviorDirector(
                 nowMs = nowMs,
                 timeSlot = timeSlot,
                 mood = mood,
+                season = season,
+                holiday = holiday,
+                quietMode = quietMode,
                 respectCooldown = true
             )
             if (rare != null) {
@@ -126,13 +139,16 @@ class BehaviorDirector(
 
         val microPool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
             (!def.requiresCameraCutout || hasCameraCutout) &&
-                def.effectiveWeight(timeSlot, mood) > 0.0
+                def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
         }
         val selected = selectWeightedFromIdle(
             candidates = microPool,
             nowMs = nowMs,
             timeSlot = timeSlot,
-            mood = mood
+            mood = mood,
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode
         ) ?: return null
         markExecuted(selected, nowMs)
         return selected
@@ -144,13 +160,23 @@ class BehaviorDirector(
         } else {
             def.minDurationMs + random.nextLong(def.maxDurationMs - def.minDurationMs + 1L)
         }
-        // System/trigger fixed-length animations keep exact crisp durations; idle/micro scale subtly
         return when (def.category) {
+            // Fixed reactions & 25-45s continuous session pools hold exact configured spans
             BehaviorCategory.UNLOCK,
             BehaviorCategory.NOTIFICATION,
             BehaviorCategory.CHARGING,
+            BehaviorCategory.BATTERY_FULL,
             BehaviorCategory.SYSTEM_REACTION,
-            BehaviorCategory.RARE_EVENT -> base
+            BehaviorCategory.RARE_EVENT,
+            BehaviorCategory.MUSIC,
+            BehaviorCategory.KEYBOARD,
+            BehaviorCategory.SOCIAL_VIDEO,
+            BehaviorCategory.READING,
+            BehaviorCategory.HARDWARE_BLUETOOTH,
+            BehaviorCategory.HARDWARE_CONNECTIVITY,
+            BehaviorCategory.HARDWARE_QUIET,
+            BehaviorCategory.TILT,
+            BehaviorCategory.ATTENTION -> base
             else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }
@@ -158,13 +184,15 @@ class BehaviorDirector(
     fun idleRestDurationMs(
         activityLevel: ActivityLevel,
         timeSlot: TimeOfDaySlot,
-        nightModeEnabled: Boolean
+        nightModeEnabled: Boolean,
+        quietMode: Boolean = false
     ): Long {
         val baseMin = 4_500L
         val baseMax = 9_500L
         val base = baseMin + random.nextLong(baseMax - baseMin + 1L)
         val nightFactor = if (nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT) 1.5f else 1.0f
-        return (base * activityLevel.pauseScale * nightFactor).toLong().coerceAtLeast(2_200L)
+        val quietFactor = if (quietMode) 1.3f else 1.0f
+        return (base * activityLevel.pauseScale * nightFactor * quietFactor).toLong().coerceAtLeast(2_200L)
     }
 
     fun shouldEnterSleep(
@@ -195,7 +223,10 @@ class BehaviorDirector(
         candidates: List<BehaviorDefinition>,
         nowMs: Long,
         timeSlot: TimeOfDaySlot,
-        mood: DailyMood
+        mood: DailyMood,
+        season: Season?,
+        holiday: Holiday,
+        quietMode: Boolean
     ): BehaviorDefinition? {
         if (candidates.isEmpty()) return null
         val history = recentByCategory.getOrPut(BehaviorCategory.IDLE_SPORT) { ArrayDeque() }
@@ -209,7 +240,7 @@ class BehaviorDirector(
             candidates.any { it.id !in history } -> candidates.filter { it.id !in history }
             else -> candidates
         }
-        val chosen = weightedRandom(pool, timeSlot, mood) ?: return null
+        val chosen = weightedRandom(pool, timeSlot, mood, season, holiday, quietMode) ?: return null
         history.addLast(chosen.id)
         while (history.size > maxHistory) {
             history.removeFirst()
@@ -223,6 +254,9 @@ class BehaviorDirector(
         nowMs: Long,
         timeSlot: TimeOfDaySlot,
         mood: DailyMood,
+        season: Season?,
+        holiday: Holiday,
+        quietMode: Boolean,
         respectCooldown: Boolean
     ): BehaviorDefinition? {
         if (candidates.isEmpty()) return null
@@ -245,7 +279,7 @@ class BehaviorDirector(
             offCooldown.isNotEmpty() -> offCooldown
             else -> candidates
         }
-        val chosen = weightedRandom(pool, timeSlot, mood) ?: return null
+        val chosen = weightedRandom(pool, timeSlot, mood, season, holiday, quietMode) ?: return null
         if (maxHistory > 0) {
             history.addLast(chosen.id)
             while (history.size > maxHistory) {
@@ -258,18 +292,21 @@ class BehaviorDirector(
     private fun weightedRandom(
         pool: List<BehaviorDefinition>,
         timeSlot: TimeOfDaySlot,
-        mood: DailyMood
+        mood: DailyMood,
+        season: Season?,
+        holiday: Holiday,
+        quietMode: Boolean
     ): BehaviorDefinition? {
         if (pool.isEmpty()) return null
         if (pool.size == 1) return pool.first()
 
         var totalWeight = 0.0
         for (def in pool) {
-            totalWeight += def.effectiveWeight(timeSlot, mood).coerceAtLeast(0.01)
+            totalWeight += def.effectiveWeight(timeSlot, mood, season, holiday, quietMode).coerceAtLeast(0.01)
         }
         var roll = random.nextDouble() * totalWeight
         for (def in pool) {
-            roll -= def.effectiveWeight(timeSlot, mood).coerceAtLeast(0.01)
+            roll -= def.effectiveWeight(timeSlot, mood, season, holiday, quietMode).coerceAtLeast(0.01)
             if (roll <= 0.0) return def
         }
         return pool.last()

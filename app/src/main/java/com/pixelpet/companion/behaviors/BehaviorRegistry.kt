@@ -3,13 +3,15 @@ package com.pixelpet.companion.behaviors
 import com.pixelpet.companion.engine.BehaviorCategory
 
 /**
- * Central behavior registry indexed by ID and category.
- * Eliminates scattered behavioral if/else & when trees across engine/services.
+ * Central behavior registry indexed by ID and category across triggers, app contexts,
+ * seasonal/holiday specials, idle micro-activities, and ultra-rare events.
  */
 object BehaviorRegistry {
 
     val ALL: List<BehaviorDefinition> =
         TriggerBehaviors.ALL +
+            AppContextBehaviors.ALL +
+            SeasonalBehaviors.ALL +
             IdleActivityBehaviors.ALL +
             RareEventBehaviors.ALL
 
@@ -27,5 +29,7 @@ object BehaviorRegistry {
             byCategory(BehaviorCategory.IDLE_SPORT) +
             byCategory(BehaviorCategory.IDLE_CHILL) +
             byCategory(BehaviorCategory.IDLE_CREATIVE) +
-            byCategory(BehaviorCategory.IDLE_TIME)
+            byCategory(BehaviorCategory.IDLE_TIME) +
+            byCategory(BehaviorCategory.SEASONAL) +
+            byCategory(BehaviorCategory.HOLIDAY)
 }

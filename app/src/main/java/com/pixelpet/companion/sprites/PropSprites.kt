@@ -3,7 +3,7 @@ package com.pixelpet.companion.sprites
 import com.pixelpet.companion.engine.PetProp
 
 /**
- * Prop overlays for system triggers, music, reading, charging, keyboard, nightcap, and notifications.
+ * Prop overlays for music, keyboard, social video, hardware, system triggers, and app contexts.
  */
 object PropSprites {
 
@@ -41,6 +41,33 @@ object PropSprites {
             "###...",
             "#G#...",
             "###..."
+        ),
+        PetProp.BOOMBOX to prop(
+            16, 15,
+            "..#####.",
+            ".#######",
+            "#W#G#W#.",
+            "#G###G#.",
+            "#W#G#W#.",
+            "#######."
+        ),
+        PetProp.MICROPHONE to prop(
+            11, 17,
+            ".###.",
+            "#GGG#",
+            "#GGG#",
+            ".###.",
+            "..#..",
+            "..#..",
+            "..#.."
+        ),
+        PetProp.BONGOS to prop(
+            17, 2,
+            "######....######",
+            "#WWWW#....#WWWW#",
+            "#GGGG#....#GGGG#",
+            "#WWWW#....#WWWW#",
+            "######....######"
         ),
         PetProp.BOOK to prop(
             15, 5,
@@ -261,6 +288,23 @@ object PropSprites {
             "#GGGGGGGGGGGGGG#",
             "################"
         ),
+        PetProp.QUILL_NOTEPAD to prop(
+            15, 5,
+            "..........##..",
+            ".........#W#..",
+            "#######.#W#...",
+            "#WWWWW###.....",
+            "#WGGGW#.......",
+            "#WWWWW#.......",
+            "#######......."
+        ),
+        PetProp.POMPOMS to prop(
+            12, 1,
+            ".###..............###.",
+            "#W#W#............#W#W#",
+            "#G#G#............#G#G#",
+            ".###..............###."
+        ),
         PetProp.POPCORN_BAG to prop(
             14, 16,
             ".#WW#WW.",
@@ -269,6 +313,199 @@ object PropSprites {
             "#W#GG#W#",
             "#W#GG#W#",
             "########"
+        ),
+        PetProp.SODA_STRAW to prop(
+            12, 17,
+            "....##.",
+            "...#...",
+            ".#####.",
+            "#WWWWW#",
+            "#WGGGW#",
+            "#WWWWW#",
+            ".#####."
+        ),
+        PetProp.CINEMA_3D_GLASSES to prop(
+            10, 5,
+            "..............",
+            "##############",
+            "#GGGG####WWWW#",
+            "#GGGG####WWWW#",
+            ".####....####."
+        ),
+        PetProp.THUMBS_UP to prop(
+            0, 16,
+            "...##..",
+            "..#WW#.",
+            ".#WWW#.",
+            "#####W#",
+            "######."
+        ),
+        PetProp.PIXEL_PILLOW to prop(
+            18, 1,
+            ".####################.",
+            "#WWWWGGGGGGGGGGGGWWWW#",
+            "#WWWWWWWWWWWWWWWWWWWW#",
+            ".####################."
+        ),
+        PetProp.MINI_CAMERA to prop(
+            13, 15,
+            "..####..",
+            "########",
+            "#WW##WW#",
+            "#W#GG#W#",
+            "#WW##WW#",
+            "########"
+        ),
+        PetProp.CAMERA_FLASH to prop(
+            9, 17,
+            "..#..",
+            "#.#.#",
+            ".###.",
+            "#.#.#",
+            "..#.."
+        ),
+        PetProp.LANTERN_A to prop(
+            11, 17,
+            "..###..",
+            ".#...#.",
+            ".#####.",
+            "#WWWWW#",
+            "#WWGWW#",
+            "#WWWWW#",
+            ".#####."
+        ),
+        PetProp.LANTERN_B to prop(
+            10, 15,
+            "...###...",
+            ".#.....#.",
+            "..#####..",
+            ".#WWWWWW#",
+            "#W#WWWW#.",
+            ".#WWWWWW#",
+            "..#####.."
+        ),
+        PetProp.PILOT_GOGGLES to prop(
+            9, 5,
+            ".############.",
+            "#WWWW####WWWW#",
+            "#WGGW####WGGW#",
+            ".####....####."
+        ),
+        PetProp.ANTENNA_SEARCH to prop(
+            2, 17,
+            ".#.#.",
+            "..#..",
+            "..#..",
+            "..#..",
+            "#####",
+            "#WWW#",
+            "#####"
+        ),
+        PetProp.QUESTION_MARK to prop(
+            0, 10,
+            ".###.",
+            "#W#W#",
+            "..#W#",
+            ".#W#.",
+            ".##.."
+        ),
+        PetProp.CONFETTI_A to prop(
+            0, 2,
+            "#...##........##...#",
+            "......#......#......",
+            "..#............#....",
+            "........#..#........",
+            ".#................#."
+        ),
+        PetProp.CONFETTI_B to prop(
+            1, 2,
+            "...#....#..#....#...",
+            "#..................#",
+            "....#..........#....",
+            "..##............##..",
+            "......#......#......"
+        ),
+        PetProp.LIGHTBULB_ON to prop(
+            0, 10,
+            ".###.",
+            "#WWW#",
+            "#WGW#",
+            ".###.",
+            ".#G#."
+        ),
+        PetProp.KNOCK_RING to prop(
+            11, 19,
+            "..#..",
+            "#.#.#",
+            ".###.",
+            "#.#.#",
+            "..#.."
+        ),
+        PetProp.MAP_FOLDED to prop(
+            14, 3,
+            "##################",
+            "#WWW#WGGW#W##WWWW#",
+            "#W#W#WWWW#WW#WGGW#",
+            "#WWW#WGGW#WWWWWWW#",
+            "##################"
+        ),
+        PetProp.COMPASS to prop(
+            14, 16,
+            "..####..",
+            ".#WWWW#.",
+            "#WW##WW#",
+            "#W#GG#W#",
+            ".#WWWW#.",
+            "..####.."
+        ),
+        PetProp.HARD_HAT to prop(
+            2, 4,
+            ".....######.....",
+            "...##WWWWWW##...",
+            "..#WWWW##WWWW#..",
+            ".##############.",
+            "################"
+        ),
+        PetProp.WRENCH to prop(
+            12, 17,
+            ".#..#.",
+            ".####.",
+            "..##..",
+            "..##..",
+            "..##..",
+            ".####."
+        ),
+        PetProp.EMPTY_WALLET to prop(
+            14, 16,
+            ".######.",
+            "#WWWWWW#",
+            "#......#",
+            "#WWWWWW#",
+            ".######."
+        ),
+        PetProp.TINY_FLY to prop(
+            8, 19,
+            ".#..",
+            "#G#.",
+            ".#.."
+        ),
+        PetProp.POCKET_WATCH to prop(
+            13, 17,
+            "..##..",
+            ".#WW#.",
+            "#W#WW#",
+            "#W##W#",
+            ".#WW#.",
+            "..##.."
+        ),
+        PetProp.CHEER_FLAGS to prop(
+            7, 1,
+            "###................###",
+            "#W#................#W#",
+            "#G#................#G#",
+            ".#..................#.",
+            ".#..................#.",
+            ".#..................#."
         )
     )
 }

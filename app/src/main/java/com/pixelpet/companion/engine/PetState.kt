@@ -1,7 +1,10 @@
 package com.pixelpet.companion.engine
 
 /**
- * Top-level state machine modes for the Phase 2/3/4 companion.
+ * Top-level state machine modes for the Pixel-Pet companion.
+ * Legacy free-roam/edge-climbing/sliding/crossing states are completely removed:
+ * the companion lives permanently next to the front camera cutout and only leaves
+ * smoothly downward to sit directly above the keyboard/input bar when open.
  */
 enum class PetState {
     IDLE_CAMERA,
@@ -15,6 +18,7 @@ enum class PetState {
     DOOMSCROLL_SHOCK,
     CHARGING_REACTION,
     BATTERY_LOW,
+    BATTERY_FULL,
     UNLOCK_GREETING,
     NOTIFICATION_REACT,
     VOLUME_SHOCK,
@@ -23,7 +27,19 @@ enum class PetState {
     SLEEPING,
     RARE_EVENT,
     HIDDEN_FULLSCREEN,
-    PORTRAIT_VIDEO_CORNER
+    SOCIAL_VIDEO_MODE,
+    CAMERA_SELFIE_POSE,
+    CAMERA_SNAP,
+    TORCH_REACTION,
+    BLUETOOTH_READY,
+    AIRPLANE_MODE,
+    NETWORK_LOST,
+    QUIET_SHUSH,
+    APP_CONTEXT_REACT,
+    TILT_REACTION,
+    GLASS_KNOCK,
+    LATE_NIGHT_EMPATHY,
+    SEASONAL_EVENT
 }
 
 /**
@@ -44,24 +60,71 @@ enum class CameraSide {
 }
 
 /**
- * Semantic location anchor for the companion.
+ * Astronomical / calendar season for seasonal idle behavior and outfit weighting.
  */
-enum class PetEdge {
-    TOP,
-    LEFT,
-    RIGHT,
-    BOTTOM,
-    UI_LEDGE
+enum class Season {
+    SPRING,
+    SUMMER,
+    AUTUMN,
+    WINTER
 }
 
 /**
- * Subtle rotating mood of the day adjusting default face & weights.
+ * Special calendar occasions & holidays overriding the normal daily outfit.
+ */
+enum class Holiday {
+    NONE,
+    VALENTINES,     // 14.02.
+    APRIL_FOOLS,    // 01.04.
+    EASTER,         // Easter Sunday & Monday (Gauss)
+    BIRTHDAY,       // 21.06.
+    HALLOWEEN,      // 31.10.
+    NIKOLAUS,       // 06.12.
+    CHRISTMAS,      // 24.-26.12.
+    NEW_YEAR        // 31.12. & 01.01.
+}
+
+/**
+ * Modular daily, seasonal, and holiday outfit overlay drawn on top of the pet silhouette.
+ */
+enum class PetOutfit {
+    NONE,
+    BASEBALL_CAP,
+    BEANIE,
+    NERD_GLASSES,
+    BOW_TIE,
+    HEAD_LEAF,
+    BANDANA,
+    SCARF,
+    SPRING_FLOWER,
+    SUMMER_SUN_HAT,
+    SUMMER_SUNGLASSES,
+    WINTER_KNIT_HAT_SCARF,
+    PARTY_HAT,
+    SANTA_HAT,
+    HALLOWEEN_WITCH_HAT,
+    HALLOWEEN_GHOST_SHEET,
+    VALENTINE_HEARTS,
+    APRIL_FOOLS_MUSTACHE,
+    EASTER_BUNNY_EARS
+}
+
+/**
+ * Tilt direction relative to portrait upright orientation.
+ */
+enum class TiltDirection {
+    LEFT,
+    RIGHT
+}
+
+/**
+ * Subtle rotating mood of the day adjusting default face & weights (always friendly/cute).
  */
 enum class DailyMood(val defaultEmotion: PetEmotion) {
     ACTIVE(PetEmotion.HAPPY),
     RELAXED(PetEmotion.NEUTRAL),
     PLAYFUL(PetEmotion.HAPPY),
-    SLEEPY(PetEmotion.ANNOYED)
+    SLEEPY(PetEmotion.RELAXED_CLOSED)
 }
 
 /**
@@ -83,14 +146,30 @@ enum class BehaviorCategory {
     NOTIFICATION,
     MUSIC,
     CHARGING,
+    BATTERY_FULL,
     READING,
     KEYBOARD,
+    SOCIAL_VIDEO,
+    HARDWARE_CAMERA,
+    HARDWARE_TORCH,
+    HARDWARE_BLUETOOTH,
+    HARDWARE_CONNECTIVITY,
+    HARDWARE_QUIET,
+    APP_MAPS,
+    APP_SETTINGS,
+    APP_SHOPPING,
+    APP_CLOCK,
+    APP_FITNESS,
+    TILT,
+    ATTENTION,
     SYSTEM_REACTION,
     CAMERA_FURNITURE,
     IDLE_SPORT,
     IDLE_CHILL,
     IDLE_CREATIVE,
     IDLE_TIME,
+    SEASONAL,
+    HOLIDAY,
     RARE_EVENT,
     SLEEP,
     INTERACTION
@@ -110,16 +189,13 @@ enum class PetDirection {
 }
 
 /**
- * Grounded 24x24 body postures (all grounded poses touch row 23).
+ * Grounded 24x24 body postures (grounded poses touch row 23).
  */
 enum class PetPose {
     IDLE,
     IDLE_SQUISH,
     WALK_A,
     WALK_B,
-    CLIMB_A,
-    CLIMB_B,
-    SLIDE,
     SIT,
     SIT_DANGLE,
     LEAN_CAMERA,
@@ -151,30 +227,37 @@ enum class PetPose {
     CLING_PANIC,
     PET_CAT,
     EXHAUSTED,
-    SLEEP
+    SLEEP,
+    LYING_BELLY,
+    LYING_BELLY_KICK,
+    SELFIE_POSE,
+    SHUSH_FINGER,
+    KNOCK_GLASS,
+    UPSIDE_DOWN_CAMERA
 }
 
 /**
- * Swappable 12x6 eye/mouth face layers.
+ * Swappable 12x6 eye/mouth face layers — strictly friendly, round & cute (zero angry brows).
  */
 enum class PetEmotion {
-    NEUTRAL,
-    HAPPY,
-    BLUSH,
-    ANNOYED,
-    SHOCKED,
-    EXHAUSTED,
-    DIZZY,
-    SLEEPY,
-    PLAYFUL,
-    CURIOUS,
-    COOL,
-    FOCUSED,
-    PANIC,
-    SINGING,
-    GREETING,
-    OVERWHELMED,
-    SHY_AWAY
+    NEUTRAL,        // •_• round button eyes
+    HAPPY,          // ^_^ cheerful arch eyes
+    BLUSH,          // ^w^ + rosy cheeks
+    EXCITED,        // sparkling round eyes + rosy cheeks + big smile
+    ATTENTIVE,      // bright round eyes + small neat mouth
+    CURIOUS,        // round attentive eye + small o
+    SHOCKED,        // cute surprised o_o
+    RELAXED_CLOSED, // soft chill -_-
+    SLEEPY,         // soft drowsy eyes
+    YAWN,           // cute round -o- yawn
+    SINGING,        // happy open singing ^o^
+    GREETING,       // cheerful wink ^_^ / ^_•
+    COOL,           // cool round smile
+    EXHAUSTED,      // soft compact >_< (short exhaustion / loud volume only)
+    DIZZY,          // cute @_@ swirl
+    SHY_AWAY,       // shy side glance + blush
+    SHUSH,          // gentle quiet face
+    BIG_GRIN        // wide cheerful selfie grin
 }
 
 /**
@@ -185,6 +268,9 @@ enum class PetProp {
     HEADPHONES,
     MUSIC_NOTE_A,
     MUSIC_NOTE_B,
+    BOOMBOX,
+    MICROPHONE,
+    BONGOS,
     BOOK,
     NEWSPAPER,
     READING_GLASSES,
@@ -210,6 +296,8 @@ enum class PetProp {
     DJ_DECK,
     BATON,
     LAPTOP,
+    QUILL_NOTEPAD,
+    POMPOMS,
     DUMBBELL,
     YOYO_DOWN,
     GAMEBOY,
@@ -226,22 +314,50 @@ enum class PetProp {
     CANDLE_A,
     CANDLE_B,
     POPCORN_BAG,
+    SODA_STRAW,
+    CINEMA_3D_GLASSES,
+    THUMBS_UP,
+    PIXEL_PILLOW,
+    MINI_CAMERA,
+    CAMERA_FLASH,
+    LANTERN_A,
+    LANTERN_B,
+    PILOT_GOGGLES,
+    ANTENNA_SEARCH,
+    QUESTION_MARK,
+    CONFETTI_A,
+    CONFETTI_B,
+    LIGHTBULB_ON,
+    KNOCK_RING,
+    MAP_FOLDED,
+    COMPASS,
+    HARD_HAT,
+    WRENCH,
+    EMPTY_WALLET,
+    TINY_FLY,
+    POCKET_WATCH,
+    CHEER_FLAGS,
+    BUTTERFLY_A,
+    BUTTERFLY_B,
+    POPSICLE,
+    FALLING_LEAF_A,
+    FALLING_LEAF_B,
+    SNOWFLAKES_A,
+    SNOWFLAKES_B,
+    BIRTHDAY_CAKE,
+    CHRISTMAS_GIFT,
+    MINI_TREE,
+    SPARKLER_A,
+    SPARKLER_B,
+    PUMPKIN,
+    EASTER_EGG,
+    NIKOLAUS_BOOT,
     UFO_BEAM,
     CAMPFIRE_MARSHMALLOW,
     PIXEL_CAT,
     WIZARD_CROWN,
     INCOMING_PLANE,
     GLITCH_OVERLAY
-}
-
-data class PetRect(
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int
-) {
-    val width: Int get() = (right - left).coerceAtLeast(0)
-    val height: Int get() = (bottom - top).coerceAtLeast(0)
 }
 
 /**
@@ -252,6 +368,8 @@ data class PetAppearance(
     val emotion: PetEmotion = PetEmotion.HAPPY,
     val prop: PetProp = PetProp.NONE,
     val secondaryProp: PetProp = PetProp.NONE,
+    val outfit: PetOutfit = PetOutfit.NONE,
+    val suppressOutfit: Boolean = false,
     val eyeLook: EyeLookDirection = EyeLookDirection.CENTER,
     val isBlinking: Boolean = false,
     val offsetXpx: Int = 0,

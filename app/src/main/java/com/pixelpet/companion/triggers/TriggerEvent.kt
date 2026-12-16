@@ -1,7 +1,10 @@
 package com.pixelpet.companion.triggers
 
+import com.pixelpet.companion.engine.TiltDirection
+
 /**
- * Neutral trigger signals sent from decoupled system/UI monitors into BehaviorDirector / PetEngine.
+ * Neutral trigger signals sent from decoupled system/hardware/sensor monitors
+ * into BehaviorDirector / PetEngine.
  */
 sealed interface TriggerEvent {
     data object UnlockPresent : TriggerEvent
@@ -10,9 +13,18 @@ sealed interface TriggerEvent {
     data class HighVolumeDetected(val volumeRatio: Float) : TriggerEvent
     data object PowerConnected : TriggerEvent
     data class BatteryLevelChanged(val percent: Int, val isCharging: Boolean) : TriggerEvent
+    data object BatteryFullReached : TriggerEvent
     data object ShakeDetected : TriggerEvent
+    data class TiltDetected(val direction: TiltDirection) : TriggerEvent
     data object DoomscrollDetected : TriggerEvent
     data object TypingImpulse : TriggerEvent
     data object ScrollActivity : TriggerEvent
     data class ScreenPowerChanged(val isScreenOn: Boolean) : TriggerEvent
+    data class FrontCameraActiveChanged(val active: Boolean) : TriggerEvent
+    data class BackCameraActiveChanged(val active: Boolean) : TriggerEvent
+    data class TorchChanged(val enabled: Boolean) : TriggerEvent
+    data object BluetoothAudioConnected : TriggerEvent
+    data class AirplaneModeChanged(val enabled: Boolean) : TriggerEvent
+    data class ConnectivityChanged(val isOffline: Boolean) : TriggerEvent
+    data class QuietModeChanged(val isQuiet: Boolean, val triggeredNow: Boolean) : TriggerEvent
 }

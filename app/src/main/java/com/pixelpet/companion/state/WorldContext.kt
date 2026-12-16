@@ -16,11 +16,17 @@ data class KeyboardBounds(
 enum class AppCategory {
     GENERAL,
     BROWSER_OR_READER,
-    PORTRAIT_VIDEO
+    PORTRAIT_VIDEO,
+    NAVIGATION_MAPS,
+    SYSTEM_SETTINGS,
+    SHOPPING_BANKING,
+    CALENDAR_CLOCK,
+    FITNESS_GYM
 }
 
 /**
- * Classifies foreground application package names for Reading Mode & Portrait Video Popcorn Mode.
+ * Classifies foreground application package names for Reading, Social Video,
+ * and everyday App-Context reactions (never accesses UI text).
  */
 object AppCategoryClassifier {
 
@@ -85,11 +91,89 @@ object AppCategoryClassifier {
 
     private val PORTRAIT_VIDEO_KEYWORDS = listOf(
         "tiktok",
+        "musically",
         "youtube",
         "reels",
         "shorts",
         "twitch",
-        "netflix"
+        "netflix",
+        "insta"
+    )
+
+    private val MAPS_EXACT = setOf(
+        "com.google.android.apps.maps",
+        "com.waze",
+        "net.osmand",
+        "net.osmand.plus",
+        "com.here.app.maps"
+    )
+
+    private val MAPS_KEYWORDS = listOf(
+        "maps",
+        "waze",
+        "osmand",
+        "navigation"
+    )
+
+    private val SETTINGS_EXACT = setOf(
+        "com.android.settings",
+        "com.samsung.android.settings"
+    )
+
+    private val SHOPPING_BANKING_EXACT = setOf(
+        "com.amazon.mShop.android.shopping",
+        "de.amazon.mShop.android.shopping",
+        "com.paypal.android.p2pmobile",
+        "de.c24.bank",
+        "com.starfinanz.smob.android.sfinanzstatus",
+        "com.ebay.mobile",
+        "com.myklarnamobile",
+        "com.google.android.apps.walletnfcrel"
+    )
+
+    private val SHOPPING_BANKING_KEYWORDS = listOf(
+        "amazon",
+        "paypal",
+        "sparkasse",
+        "bank",
+        "shop",
+        "ebay",
+        "klarna",
+        "wallet",
+        "trade"
+    )
+
+    private val CALENDAR_CLOCK_EXACT = setOf(
+        "com.google.android.calendar",
+        "com.google.android.deskclock",
+        "com.samsung.android.calendar",
+        "com.sec.android.app.clockpackage"
+    )
+
+    private val CALENDAR_CLOCK_KEYWORDS = listOf(
+        "calendar",
+        "clock",
+        "alarm",
+        "timer"
+    )
+
+    private val FITNESS_EXACT = setOf(
+        "com.yazio.android",
+        "com.garmin.android.apps.connectmobile",
+        "com.strava",
+        "com.sec.android.app.shealth",
+        "com.google.android.apps.fitness"
+    )
+
+    private val FITNESS_KEYWORDS = listOf(
+        "yazio",
+        "garmin",
+        "strava",
+        "fitness",
+        "gym",
+        "health",
+        "tracker",
+        "workout"
     )
 
     fun classify(packageName: String?): AppCategory {
@@ -107,6 +191,30 @@ object AppCategoryClassifier {
             PORTRAIT_VIDEO_KEYWORDS.any { lower.contains(it) }
         ) {
             return AppCategory.PORTRAIT_VIDEO
+        }
+
+        if (lower in MAPS_EXACT || MAPS_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.NAVIGATION_MAPS
+        }
+
+        if (lower in SETTINGS_EXACT || lower.endsWith(".settings") || lower.contains(".settings.")) {
+            return AppCategory.SYSTEM_SETTINGS
+        }
+
+        if (lower in SHOPPING_BANKING_EXACT ||
+            SHOPPING_BANKING_KEYWORDS.any { lower.contains(it) }
+        ) {
+            return AppCategory.SHOPPING_BANKING
+        }
+
+        if (lower in CALENDAR_CLOCK_EXACT ||
+            CALENDAR_CLOCK_KEYWORDS.any { lower.contains(it) }
+        ) {
+            return AppCategory.CALENDAR_CLOCK
+        }
+
+        if (lower in FITNESS_EXACT || FITNESS_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.FITNESS_GYM
         }
 
         return AppCategory.GENERAL
