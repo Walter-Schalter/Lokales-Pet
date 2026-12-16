@@ -17,9 +17,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -45,8 +45,9 @@ import kotlin.math.roundToInt
 
 /**
  * Foreground overlay service hosting the floating Micro-Companion [PetView] (default 30dp).
- * Supports live size/opacity adjustments, Auto-Ghost on typing, specialUse foreground promotion
- * for Android 14-17, and 0% CPU standby stop on ACTION_SCREEN_OFF or Quick Settings pause.
+ * Uses [Choreographer.FrameCallback] for display-synced 60 FPS movement decoupled from retro
+ * sprite-frame cadence, drops to 0 FPS / 0% CPU when resting, paused, or on ACTION_SCREEN_OFF,
+ * and exposes an interactive Pause/Enable toggle directly in its ongoing notification.
  */
 class PetOverlayService : Service() {
 
@@ -57,6 +58,7 @@ class PetOverlayService : Service() {
     private lateinit var engine: PetEngine
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val choreographer: Choreographer by lazy { Choreographer.getInstance() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var density: Float = 1f
@@ -67,10 +69,10 @@ class PetOverlayService : Service() {
     private var isScreenOn: Boolean = true
     private var isPaused: Boolean = false
     private var isGhostActive: Boolean = false
-    private var isFrameLoopScheduled: Boolean = false
+    private var isFrameCallbackRegistered: Boolean = false
     private var isEventScheduled: Boolean = false
     private var isGhostRestoreScheduled: Boolean = false
-    private var lastFrameUptimeMs: Long = 0L
+    private var lastFrameNanos: Long = 0L
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -88,18 +90,20 @@ class PetOverlayService : Service() {
         }
     }
 
-    private val frameRunnable = object : Runnable {
-        override fun run() {
-            isFrameLoopScheduled = false
-            if (!isScreenOn || isPaused || !isOverlayAttached) return
-
-            val now = SystemClock.uptimeMillis()
-            val dtSec = if (lastFrameUptimeMs == 0L) {
-                FRAME_INTERVAL_MS / 1000f
-            } else {
-                (now - lastFrameUptimeMs) / 1000f
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            isFrameCallbackRegistered = false
+            if (!isScreenOn || isPaused || !isOverlayAttached) {
+                lastFrameNanos = 0L
+                return
             }
-            lastFrameUptimeMs = now
+
+            val dtSec = if (lastFrameNanos == 0L) {
+                DEFAULT_DT_SEC
+            } else {
+                ((frameTimeNanos - lastFrameNanos) / NANOS_PER_SECOND).toFloat()
+            }
+            lastFrameNanos = frameTimeNanos
 
             engine.step(dtSec)
             applySnapshotAndSchedule()
@@ -110,7 +114,7 @@ class PetOverlayService : Service() {
         isEventScheduled = false
         if (!isScreenOn || isPaused || !isOverlayAttached) return@Runnable
         engine.onScheduledEventFired()
-        lastFrameUptimeMs = SystemClock.uptimeMillis()
+        lastFrameNanos = 0L
         applySnapshotAndSchedule()
     }
 
@@ -174,7 +178,7 @@ class PetOverlayService : Service() {
                 override fun onDragEnded(throwVxPxPerSec: Float, throwVyPxPerSec: Float) {
                     cancelEventTimer()
                     engine.onDragEnd(throwVxPxPerSec, throwVyPxPerSec)
-                    lastFrameUptimeMs = SystemClock.uptimeMillis()
+                    lastFrameNanos = 0L
                     applySnapshotAndSchedule()
                 }
 
@@ -192,9 +196,18 @@ class PetOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            ACTION_TOGGLE_PET -> {
+                if (PetWorldState.isServiceRunning.value) {
+                    PetWorldState.togglePaused()
+                    return START_STICKY
+                }
+            }
         }
 
         promoteToForeground()
@@ -295,7 +308,7 @@ class PetOverlayService : Service() {
                 cancelEventTimer()
                 engine.updateActiveLedge(ledge)
                 if (isOverlayAttached && isScreenOn && !isPaused) {
-                    lastFrameUptimeMs = SystemClock.uptimeMillis()
+                    lastFrameNanos = 0L
                     applySnapshotAndSchedule()
                 }
             }
@@ -399,7 +412,7 @@ class PetOverlayService : Service() {
             petView.visibility = View.VISIBLE
         }
         petView.alpha = effectiveTargetAlpha()
-        lastFrameUptimeMs = SystemClock.uptimeMillis()
+        lastFrameNanos = 0L
         applySnapshotAndSchedule()
     }
 
@@ -414,9 +427,9 @@ class PetOverlayService : Service() {
 
         if (engine.isAnimating) {
             cancelEventTimer()
-            if (!isFrameLoopScheduled) {
-                isFrameLoopScheduled = true
-                mainHandler.postDelayed(frameRunnable, FRAME_INTERVAL_MS)
+            if (!isFrameCallbackRegistered) {
+                isFrameCallbackRegistered = true
+                choreographer.postFrameCallback(frameCallback)
             }
         } else {
             cancelFrameLoop()
@@ -465,11 +478,11 @@ class PetOverlayService : Service() {
     }
 
     private fun cancelFrameLoop() {
-        if (isFrameLoopScheduled) {
-            mainHandler.removeCallbacks(frameRunnable)
-            isFrameLoopScheduled = false
+        if (isFrameCallbackRegistered) {
+            choreographer.removeFrameCallback(frameCallback)
+            isFrameCallbackRegistered = false
         }
-        lastFrameUptimeMs = 0L
+        lastFrameNanos = 0L
     }
 
     private fun cancelEventTimer() {
@@ -565,11 +578,12 @@ class PetOverlayService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_MIN,
+            NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = getString(R.string.notification_channel_desc)
             setShowBadge(false)
             setSound(null, null)
+            enableVibration(false)
         }
         notificationManager.createNotificationChannel(channel)
     }
@@ -580,8 +594,16 @@ class PetOverlayService : Service() {
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
-            0,
+            REQUEST_CODE_OPEN_DASHBOARD,
             openDashboardIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val toggleIntent = Intent(this, PetOverlayService::class.java).setAction(ACTION_TOGGLE_PET)
+        val togglePendingIntent = PendingIntent.getService(
+            this,
+            REQUEST_CODE_TOGGLE_PET,
+            toggleIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -595,6 +617,11 @@ class PetOverlayService : Service() {
         } else {
             getString(R.string.notification_text_active)
         }
+        val actionLabel = if (paused) {
+            getString(R.string.notification_action_enable)
+        } else {
+            getString(R.string.notification_action_pause)
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pet_notification)
@@ -603,19 +630,24 @@ class PetOverlayService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentPendingIntent)
+            .addAction(0, actionLabel, togglePendingIntent)
             .build()
     }
 
     companion object {
         const val ACTION_START = "com.pixelpet.companion.action.START_OVERLAY"
         const val ACTION_STOP = "com.pixelpet.companion.action.STOP_OVERLAY"
+        const val ACTION_TOGGLE_PET = "com.pixelpet.companion.action.TOGGLE_PET"
 
-        private const val CHANNEL_ID = "pixel_pet_overlay_channel"
+        private const val CHANNEL_ID = "pixel_pet_overlay_control_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val FRAME_INTERVAL_MS = 70L // ~14.3 FPS max during motion
+        private const val REQUEST_CODE_OPEN_DASHBOARD = 0
+        private const val REQUEST_CODE_TOGGLE_PET = 1
+        private const val DEFAULT_DT_SEC = 1f / 60f
+        private const val NANOS_PER_SECOND = 1_000_000_000.0
         private const val GHOST_FADE_OUT_MS = 160L
         private const val GHOST_FADE_IN_MS = 450L
 

@@ -49,11 +49,13 @@
     <string name="toast_settings_unavailable">Einstellungsseite konnte nicht direkt geöffnet werden.</string>
 
     <string name="notification_channel_name">Pixel-Pet Hintergrunddienst</string>
-    <string name="notification_channel_desc">Zeigt an, dass dein Pixel-Begleiter aktiv oder pausiert ist.</string>
-    <string name="notification_title_active">Pixel-Pet ist aktiv</string>
-    <string name="notification_text_active">Schwebt akkuschonend über deinen Apps. Über Quick Settings pausierbar.</string>
-    <string name="notification_title_paused">Pixel-Pet ist pausiert</string>
-    <string name="notification_text_paused">0 % CPU-Last aktiv. Tippe auf die Quick-Settings-Kachel zum Fortsetzen.</string>
+    <string name="notification_channel_desc">Zeigt an, dass dein Pixel-Begleiter aktiv oder pausiert ist, mit direktem An/Aus-Schalter.</string>
+    <string name="notification_title_active">Pixel-Pet</string>
+    <string name="notification_text_active">Companion ist aktiv</string>
+    <string name="notification_title_paused">Pixel-Pet</string>
+    <string name="notification_text_paused">Companion pausiert</string>
+    <string name="notification_action_pause">Pausieren</string>
+    <string name="notification_action_enable">Aktivieren</string>
 
     <string name="accessibility_service_label">Pixel-Pet Kanten-Erkennung</string>
     <string name="accessibility_service_description">Erkennt Text-Eingabefelder in unterstützten Apps (WhatsApp, Gemini, Google, Chrome), damit sich das Pixel-Pet darauf setzen kann. Es werden keine Texte gespeichert oder übertragen.</string>

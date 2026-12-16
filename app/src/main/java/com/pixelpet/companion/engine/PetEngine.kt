@@ -682,7 +682,7 @@ class PetEngine(
         private const val AIR_DRAG_PER_SEC = 0.35f
         private const val LEDGE_LAND_TOLERANCE_DP = 14f
         private const val HOP_CLEARANCE_DP = 36f
-        private const val WALK_FRAME_INTERVAL_SEC = 0.16f
+        private const val WALK_FRAME_INTERVAL_SEC = 0.115f // ~8.7 FPS retro sprite cadence
 
         private const val BLINK_DURATION_MS = 140L
         private const val TAP_SURPRISE_DURATION_MS = 500L
