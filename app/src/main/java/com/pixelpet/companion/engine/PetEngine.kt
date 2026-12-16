@@ -3,29 +3,34 @@ package com.pixelpet.companion.engine
 import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
 import com.pixelpet.companion.behaviors.BehaviorDefinition
 import com.pixelpet.companion.behaviors.BehaviorKeyframe
+import com.pixelpet.companion.behaviors.MiniVisitorController
+import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
+import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
 import com.pixelpet.companion.triggers.SeasonAndHolidayResolver
 import com.pixelpet.companion.triggers.TriggerEvent
 import java.time.LocalDate
 import java.util.Calendar
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure-Kotlin state machine & status-bar zone motion engine for the Pixel-Pet companion (v0.5.0).
+ * Pure-Kotlin state machine & status-bar zone motion engine for the Pixel-Pet companion (v0.6.0).
  *
  * Guarantees:
  * - Companion lives permanently inside the upper status-bar zone strictly between
- *   [minStatusBarZoneX = cameraCutoutRight + 4dp] and [maxStatusBarZoneX = screenWidth * 0.68 - petSize],
+ *   [minStatusBarZoneX = cameraCutoutRight + 4dp] and [maxStatusBarZoneX = screenWidth * rightZoneLimitPercent - petSize],
  *   never descending onto the keyboard and never overlapping status icons or cutout.
  * - Keyboard animations play inside this upper status-bar zone with 100% click-through & 100% alpha.
- * - Supports status-bar living-room horizontal patrols/spots, reusable 1-bit side emotes,
- *   Quick-Action Bar commands (Nap, Skip, Coin, Dice, RPS, Oracle, Pet/Snack, Outfit, Trick),
- *   S-Pen interactions, low-battery empty-icon warnings, hydration reminders, and bedtime charging.
+ * - Supports Camera Portal outfit transitions & ultra-rare portal events, Open-Meteo live weather reactions,
+ *   genuine Reunion Joy, once-daily Gifts, cute Clumsy moments, rare Chick/Kitten Mini-Visitors,
+ *   2-frame natural eye blinking every 3-5s, Quick-Action Bar commands, S-Pen, and rituals.
  */
 class PetEngine(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -36,11 +41,13 @@ class PetEngine(
     private val dateProvider: () -> LocalDate = { LocalDate.now() },
     private val director: BehaviorDirector = BehaviorDirector(),
     private val random: Random = Random.Default,
-    private val hydrationTracker: HydrationMovementTracker = HydrationMovementTracker()
+    private val hydrationTracker: HydrationMovementTracker = HydrationMovementTracker(),
+    private val epochClockMs: () -> Long = { System.currentTimeMillis() },
+    private val dailyEventTracker: DailyEventTracker = DailyEventTracker()
 ) {
     private var settings = PetSettings()
     private var screen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
-    private var petSizePx = 108
+    private var petSizePx = 105
 
     // World & trigger states
     private var paused = false
@@ -64,14 +71,28 @@ class PetEngine(
     private var isQuietMode = false
     private var isSPenOut = false
     private var lastSPenAmbientAtMs = Long.MIN_VALUE / 2
+    private var currentWeather: WeatherCondition = WeatherCondition.NEUTRAL
 
     // Nap mode toggled from Pixel-Pet Action Bar
     private var isNapMode = false
 
-    // Outfits (daily + seasonal + holiday override + manual cycle)
+    // Outfits (daily + seasonal + holiday override + manual cycle + camera portal transitions)
     private var currentOutfit: PetOutfit = PetOutfit.NONE
     private var outfitDate: LocalDate? = null
     private var outfitSlotIndex: Int = -1
+
+    private enum class OutfitPortalPhase {
+        NONE,
+        WALKING_TO_LENS,
+        ENTERING,
+        INSIDE,
+        EXITING,
+        CHEER
+    }
+
+    private var portalPhase = OutfitPortalPhase.NONE
+    private var portalPhaseStartedMs = 0L
+    private var portalOldOutfit = PetOutfit.NONE
 
     // Position & movement (strictly clamped to horizontal status-bar zone)
     private var initializedPosition = false
@@ -95,6 +116,20 @@ class PetEngine(
     private var idleRestUntilMs = 0L
     private var quietAtCameraSinceMs = 0L
     private var idleStrollCounter = 0
+
+    // Portal mystery pull / gift portal prep
+    private var activeMysteryProp: PetProp = PetProp.PORTAL_MYSTERY_DUCK
+    private var giftPortalPrepEndsAtMs = 0L
+
+    // Rare Mini-Visitor
+    private val miniVisitor = MiniVisitorController(random)
+    private var activeUsageSinceMs = 0L
+    private var nextGiftEligibleAtMs = 0L
+    private var nextVisitorEligibleAtMs = 0L
+
+    // 2-frame natural eye blink (every 3-5s)
+    private var nextBlinkAtMs = 0L
+    private var blinkStartedAtMs = 0L
 
     // Transient speech bubble override (for Quick Actions, Nap, Outfit Cycle)
     private var transientEmote: PetEmote = PetEmote.NONE
@@ -144,7 +179,7 @@ class PetEngine(
 
         val (homeX, homeY, homeDir) = computeCameraHomebase()
         val now = clockMs()
-        refreshOutfitIfNeeded(forceNewDayOrSlot = firstInit)
+        refreshOutfitIfNeeded(forceNewDayOrSlot = firstInit, nowMs = now)
 
         if (firstInit) {
             currentX = homeX
@@ -154,6 +189,9 @@ class PetEngine(
             quietAtCameraSinceMs = now
             lastUserActivityAtMs = now
             lastLateNightEmpathyMs = now
+            activeUsageSinceMs = now
+            scheduleDailyBudgets(now)
+            scheduleNextBlink(now)
             idleRestUntilMs = now + 2_500L
             hydrationTracker.onScreenStateChanged(screenOn, now)
         } else {
@@ -168,6 +206,10 @@ class PetEngine(
         settings = newSettings
         petSizePx = dpToPx(newSettings.sizeDp, screen.density).coerceAtLeast(24)
 
+        if (!newSettings.liveWeatherEnabled) {
+            currentWeather = WeatherCondition.NEUTRAL
+        }
+
         if (initializedPosition) {
             currentX = clampZoneX(currentX)
             currentY = statusBarAnchorY()
@@ -180,14 +222,19 @@ class PetEngine(
 
     fun setPaused(paused: Boolean) {
         this.paused = paused
+        val now = clockMs()
         if (paused) {
             waypoints.clear()
             pendingArrivalBehavior = null
             activeReaction = null
+            cancelPortalTransition()
+            miniVisitor.abort()
         } else {
-            lastFrameTickMs = clockMs()
+            lastFrameTickMs = now
+            activeUsageSinceMs = now
+            scheduleDailyBudgets(now)
         }
-        evaluateState(clockMs())
+        evaluateState(now)
     }
 
     fun updateAccessibilityWorld(
@@ -229,6 +276,8 @@ class PetEngine(
             activeBehavior = null
             pendingArrivalBehavior = null
             waypoints.clear()
+            cancelPortalTransition()
+            miniVisitor.abort()
             lastStaminaSampleMs = now
             recordUserActivity(now)
         } else if (hadKeyboard && !hasKeyboardNow) {
@@ -237,6 +286,11 @@ class PetEngine(
             if (state == PetState.KEYBOARD_ACTIVE || state == PetState.KEYBOARD_EXHAUSTED) {
                 activeBehavior = null
             }
+        }
+
+        if (isPasswordFocused || isFullscreenHiddenNow()) {
+            cancelPortalTransition()
+            miniVisitor.abort()
         }
 
         if (packageChanged && canRunHomebaseTrigger(now)) {
@@ -256,9 +310,15 @@ class PetEngine(
                     pendingArrivalBehavior = null
                     activeReaction = null
                     interactionKind = null
+                    cancelPortalTransition()
+                    miniVisitor.abort()
+                    blinkStartedAtMs = 0L
                 } else {
                     lastFrameTickMs = now
                     quietAtCameraSinceMs = now
+                    activeUsageSinceMs = now
+                    scheduleDailyBudgets(now)
+                    scheduleNextBlink(now)
                     recordUserActivity(now)
                 }
             }
@@ -269,9 +329,20 @@ class PetEngine(
 
             TriggerEvent.UnlockPresent -> {
                 recordUserActivity(now)
-                refreshOutfitIfNeeded(forceNewDayOrSlot = false)
-                if (canRunHomebaseTrigger(now)) {
+                refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
+                if (canRunHomebaseTrigger(now) && portalPhase == OutfitPortalPhase.NONE) {
                     pickAndStartReaction(BehaviorCategory.UNLOCK, now, isNotificationBurst = false)
+                }
+            }
+
+            TriggerEvent.ReunionUnlock -> {
+                recordUserActivity(now)
+                refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
+                if (canRunHomebaseTrigger(now)) {
+                    cancelPortalTransition()
+                    director.getBehaviorById("reunion_joy", now, respectCooldown = false)?.let {
+                        startReaction(it, now)
+                    }
                 }
             }
 
@@ -396,6 +467,9 @@ class PetEngine(
 
             is TriggerEvent.QuietModeChanged -> {
                 isQuietMode = event.isQuiet
+                if (isQuietMode) {
+                    miniVisitor.abort()
+                }
                 if (event.triggeredNow && canRunHomebaseTrigger(now) && !isNapMode) {
                     director.getBehaviorById("sys_shush_quiet", now, respectCooldown = true)?.let {
                         startReaction(it, now)
@@ -436,9 +510,19 @@ class PetEngine(
             TriggerEvent.ScrollActivity -> {
                 recordUserActivity(now)
             }
+
+            is TriggerEvent.WeatherChanged -> {
+                currentWeather = if (settings.liveWeatherEnabled) event.condition else WeatherCondition.NEUTRAL
+            }
         }
         evaluateState(now)
     }
+
+    fun updateWeatherCondition(condition: WeatherCondition) {
+        currentWeather = if (settings.liveWeatherEnabled) condition else WeatherCondition.NEUTRAL
+    }
+
+    fun activeWeatherCondition(): WeatherCondition = currentWeather
 
     /**
      * Executes an instant interactive action from the floating Pixel-Pet Action Bar.
@@ -450,6 +534,8 @@ class PetEngine(
 
         when (command) {
             PetQuickCommand.ToggleNap -> {
+                cancelPortalTransition()
+                miniVisitor.abort()
                 isNapMode = !isNapMode
                 pendingArrivalBehavior = null
                 activeReaction = null
@@ -473,6 +559,7 @@ class PetEngine(
             }
 
             PetQuickCommand.SkipNextActivity -> {
+                cancelPortalTransition()
                 isNapMode = false
                 activeReaction = null
                 transientEmote = PetEmote.NONE
@@ -535,9 +622,14 @@ class PetEngine(
             }
 
             PetQuickCommand.CycleOutfit -> {
+                val oldOutfit = currentOutfit
                 currentOutfit = SeasonAndHolidayResolver.nextOutfit(currentOutfit)
                 outfitDate = dateProvider()
-                triggerEmote(PetEmote.STAR, now, 1_800L)
+                if (oldOutfit != currentOutfit && canStartPortalTransition()) {
+                    startOutfitPortalTransition(oldOutfit, now)
+                } else {
+                    triggerEmote(PetEmote.STAR, now, 1_800L)
+                }
             }
 
             PetQuickCommand.TriggerTrick -> {
@@ -550,7 +642,80 @@ class PetEngine(
         evaluateState(now)
     }
 
+    /**
+     * Triggers today's daily gift if the daily budget has not yet been used and state permits.
+     */
+    fun triggerDailyGiftIfAvailable(nowMs: Long = clockMs(), fromPortal: Boolean = false): Boolean {
+        val today = dateProvider()
+        val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
+        if (!settings.microAndRareEventsEnabled ||
+            !canRunHomebaseTrigger(nowMs) ||
+            isNightActiveBlocked(nightActive) ||
+            isQuietMode ||
+            miniVisitor.isActive ||
+            !dailyEventTracker.canGiveGiftToday(today)
+        ) {
+            return false
+        }
+        val giftDef = director.pickDailyGift(nowMs) ?: return false
+        dailyEventTracker.markGiftGivenToday(today)
+        cancelPortalTransition()
+        activeReaction = null
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+
+        if (fromPortal && screen.hasCameraCutout && kotlin.math.abs(currentX - minStatusBarZoneX()) <= 30f * screen.density) {
+            giftPortalPrepEndsAtMs = nowMs + 700L
+            currentX = minStatusBarZoneX()
+            direction = PetDirection.LEFT
+            pendingArrivalBehavior = giftDef
+            pendingArrivalDurationMs = director.computeDurationMs(giftDef, settings.activityLevel)
+        } else {
+            giftPortalPrepEndsAtMs = 0L
+            startAmbientBehavior(giftDef, nowMs)
+        }
+        evaluateState(nowMs)
+        return true
+    }
+
+    /**
+     * Spawns the rare Chick/Kitten mini-visitor if today's budget is unused and environment is quiet/active.
+     */
+    fun triggerMiniVisitorIfAvailable(
+        nowMs: Long = clockMs(),
+        durationMsOverride: Long? = null
+    ): Boolean {
+        val today = dateProvider()
+        val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
+        if (!settings.microAndRareEventsEnabled ||
+            !canRunHomebaseTrigger(nowMs) ||
+            nightActive ||
+            isQuietMode ||
+            miniVisitor.isActive ||
+            !dailyEventTracker.canSpawnVisitorToday(today)
+        ) {
+            return false
+        }
+        val kind = dailyEventTracker.nextVisitorKind()
+        dailyEventTracker.markVisitorSpawnedToday(today, kind)
+        miniVisitor.start(
+            kind = kind,
+            nowMs = nowMs,
+            cameraMinX = minStatusBarZoneX(),
+            durationMsOverride = durationMsOverride
+        )
+        quietAtCameraSinceMs = nowMs
+        evaluateState(nowMs)
+        return true
+    }
+
+    fun isMiniVisitorActive(): Boolean = miniVisitor.isActive
+
+    fun activeMiniVisitorKind(): VisitorKind? = if (miniVisitor.isActive) miniVisitor.kind else null
+
     private fun wakeAndRunActionBarReaction(behaviorId: String, nowMs: Long) {
+        cancelPortalTransition()
         isNapMode = false
         activeBehavior = null
         pendingArrivalBehavior = null
@@ -605,6 +770,7 @@ class PetEngine(
         if (!isTouchAllowedNow()) return
         isDragging = true
         waypoints.clear()
+        cancelPortalTransition()
         state = PetState.CAMERA_INTERACTION
     }
 
@@ -626,7 +792,8 @@ class PetEngine(
     }
 
     /**
-     * Advances animation frames, zone patrol/spot walking, keyboard stamina, and silent rituals.
+     * Advances animation frames, zone patrol/spot walking, portal transitions, mini-visitor,
+     * 2-frame blinking, keyboard stamina, and silent rituals.
      */
     fun tick(nowMs: Long = clockMs()): PetRenderSnapshot {
         if (lastFrameTickMs == 0L) lastFrameTickMs = nowMs
@@ -634,13 +801,55 @@ class PetEngine(
         lastFrameTickMs = nowMs
 
         if (initializedPosition && screenOn && !paused && !isDragging) {
-            refreshOutfitIfNeeded(forceNewDayOrSlot = false)
+            refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = nowMs)
+            advancePortalTransition(nowMs)
+            advanceGiftPortalPrep(nowMs)
             advanceMovement(dtSec, nowMs)
+            updateMiniVisitor(dtSec, nowMs)
+            updateBlink(nowMs)
             updateKeyboardStamina(nowMs)
             maybeCheckHydrationReminder(nowMs)
             evaluateState(nowMs)
         }
         return currentSnapshot(nowMs)
+    }
+
+    private fun updateMiniVisitor(dtSec: Float, nowMs: Long) {
+        if (!miniVisitor.isActive) return
+        if (isNapMode || isQuietMode || isFullscreenHiddenNow() || isPasswordFocused || isKeyboardModeActive()) {
+            miniVisitor.abort()
+            return
+        }
+        miniVisitor.update(
+            nowMs = nowMs,
+            dtSec = dtSec,
+            companionX = currentX,
+            minZoneX = minStatusBarZoneX(),
+            maxZoneX = maxStatusBarZoneX(),
+            petSizePx = petSizePx,
+            density = screen.density
+        )
+    }
+
+    private fun advanceGiftPortalPrep(nowMs: Long) {
+        if (giftPortalPrepEndsAtMs == 0L) return
+        if (nowMs >= giftPortalPrepEndsAtMs) {
+            giftPortalPrepEndsAtMs = 0L
+            val arriving = pendingArrivalBehavior
+            if (arriving != null) {
+                val centerX = centerStatusBarZoneX()
+                val endDir = if (centerX >= currentX) PetDirection.RIGHT else PetDirection.LEFT
+                if (abs(currentX - centerX) > 6f) {
+                    scheduleSmoothPathTo(centerX, statusBarAnchorY(), endDir)
+                } else {
+                    pendingArrivalBehavior = null
+                    activeBehavior = arriving
+                    behaviorStartedMs = nowMs
+                    behaviorEndsAtMs = nowMs + pendingArrivalDurationMs
+                    direction = endDir
+                }
+            }
+        }
     }
 
     private fun maybeCheckHydrationReminder(nowMs: Long) {
@@ -655,6 +864,7 @@ class PetEngine(
             isPaused = paused
         )
         if (due && !isFullscreenHiddenNow() && !isPasswordFocused && !isKeyboardModeActive()) {
+            cancelPortalTransition()
             director.pickHydrationReminder(nowMs)?.let { hydrationDef ->
                 startReaction(hydrationDef, nowMs, resetQuietTimer = false)
             }
@@ -679,7 +889,9 @@ class PetEngine(
                 state = PetState.HIDDEN_FULLSCREEN,
                 activeBehaviorId = null,
                 dailyMood = currentMood,
-                isNapMode = isNapMode
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = ZoneOverlaySnapshot()
             )
         }
 
@@ -687,6 +899,7 @@ class PetEngine(
         val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
         val touchableNow = isTouchAllowedNow()
         val activeTransientEmote = if (nowMs < transientEmoteEndsAtMs) transientEmote else PetEmote.NONE
+        val baseZoneOverlay = buildZoneOverlaySnapshot(nowMs)
 
         if (isDragging) {
             return PetRenderSnapshot(
@@ -708,13 +921,85 @@ class PetEngine(
                 state = PetState.CAMERA_INTERACTION,
                 activeBehaviorId = "drag",
                 dailyMood = currentMood,
-                isNapMode = isNapMode
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = baseZoneOverlay
+            )
+        }
+
+        // Camera Outfit Portal Choreography
+        if (portalPhase != OutfitPortalPhase.NONE && state == PetState.PORTAL_EVENT) {
+            return buildPortalSnapshot(nowMs, currentMood, touchableNow, baseZoneOverlay)
+        }
+
+        // Gift Portal Prep (briefly peeking into lens before walking to center)
+        if (giftPortalPrepEndsAtMs > nowMs && state == PetState.DAILY_GIFT) {
+            return PetRenderSnapshot(
+                xPx = currentX,
+                yPx = currentY,
+                alphaMultiplier = 1f,
+                visible = true,
+                touchable = touchableNow,
+                loopMode = LoopMode.STATIONARY_LOW_FPS,
+                frameIntervalMs = 150L,
+                direction = PetDirection.LEFT,
+                appearance = withActiveOutfit(
+                    PetAppearance(
+                        pose = PetPose.PEEK_PORTAL,
+                        emotion = PetEmotion.CURIOUS,
+                        prop = PetProp.PORTAL_FLASH
+                    )
+                ),
+                state = PetState.DAILY_GIFT,
+                activeBehaviorId = pendingArrivalBehavior?.id ?: "gift_portal_prep",
+                dailyMood = currentMood,
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = baseZoneOverlay.copy(portalFlashAtCamera = true)
+            )
+        }
+
+        val visitorLoopOverride = miniVisitor.isVisitorMoving()
+        val visitorAppearanceOverride = if (
+            state == PetState.IDLE_CAMERA ||
+            state == PetState.MICRO_ACTIVITY ||
+            state == PetState.LIVING_ROOM_ACTIVITY
+        ) {
+            miniVisitor.companionAppearanceOverride(nowMs)
+        } else {
+            null
+        }
+
+        if (visitorAppearanceOverride != null) {
+            val visFrameMs = if (visitorLoopOverride) 16L else 220L
+            val visLoopMode = if (visitorLoopOverride) LoopMode.MOVING_60_FPS else LoopMode.STATIONARY_LOW_FPS
+            return PetRenderSnapshot(
+                xPx = currentX,
+                yPx = currentY,
+                alphaMultiplier = 1f,
+                visible = true,
+                touchable = touchableNow,
+                loopMode = visLoopMode,
+                frameIntervalMs = visFrameMs,
+                direction = direction,
+                appearance = withActiveOutfit(visitorAppearanceOverride),
+                state = PetState.IDLE_CAMERA,
+                activeBehaviorId = "mini_visitor_${miniVisitor.kind.name.lowercase()}",
+                dailyMood = currentMood,
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = baseZoneOverlay
             )
         }
 
         return when (state) {
             PetState.MOVING_TO_TARGET -> {
                 val (pose, moveDir) = computeMovementPose(nowMs)
+                val renderOutfit = if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
+                    portalOldOutfit
+                } else {
+                    currentOutfit
+                }
                 PetRenderSnapshot(
                     xPx = currentX,
                     yPx = currentY,
@@ -724,18 +1009,19 @@ class PetEngine(
                     loopMode = LoopMode.MOVING_60_FPS,
                     frameIntervalMs = 16L,
                     direction = moveDir,
-                    appearance = withActiveOutfit(
-                        PetAppearance(
-                            pose = pose,
-                            emotion = if (isPasswordFocused) PetEmotion.SHY_AWAY else currentMood.defaultEmotion,
-                            prop = if (nightActive && !isKeyboardModeActive()) PetProp.NIGHT_CAP else PetProp.NONE,
-                            emote = activeTransientEmote
-                        )
+                    appearance = PetAppearance(
+                        pose = pose,
+                        emotion = if (isPasswordFocused) PetEmotion.SHY_AWAY else currentMood.defaultEmotion,
+                        prop = if (nightActive && !isKeyboardModeActive()) PetProp.NIGHT_CAP else PetProp.NONE,
+                        outfit = renderOutfit,
+                        emote = activeTransientEmote
                     ),
                     state = PetState.MOVING_TO_TARGET,
-                    activeBehaviorId = pendingArrivalBehavior?.id,
+                    activeBehaviorId = pendingArrivalBehavior?.id ?: if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) "portal_outfit_walk" else null,
                     dailyMood = currentMood,
-                    isNapMode = isNapMode
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
                 )
             }
 
@@ -754,7 +1040,9 @@ class PetEngine(
                 state = PetState.PASSWORD_HIDE,
                 activeBehaviorId = "password_hide",
                 dailyMood = currentMood,
-                isNapMode = isNapMode
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = ZoneOverlaySnapshot()
             )
 
             PetState.NAP_SLEEPING -> PetRenderSnapshot(
@@ -778,7 +1066,9 @@ class PetEngine(
                 state = PetState.NAP_SLEEPING,
                 activeBehaviorId = "nap_sleeping",
                 dailyMood = currentMood,
-                isNapMode = true
+                isNapMode = true,
+                weatherCondition = currentWeather,
+                zoneOverlay = ZoneOverlaySnapshot()
             )
 
             PetState.KEYBOARD_EXHAUSTED -> {
@@ -803,7 +1093,9 @@ class PetEngine(
                     state = PetState.KEYBOARD_EXHAUSTED,
                     activeBehaviorId = "keyboard_exhausted",
                     dailyMood = currentMood,
-                    isNapMode = isNapMode
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
                 )
             }
 
@@ -830,7 +1122,9 @@ class PetEngine(
                     state = PetState.BATTERY_LOW,
                     activeBehaviorId = "battery_low",
                     dailyMood = currentMood,
-                    isNapMode = isNapMode
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
                 )
             }
 
@@ -850,7 +1144,9 @@ class PetEngine(
                     state = PetState.CAMERA_INTERACTION,
                     activeBehaviorId = interactionKind?.name?.lowercase(),
                     dailyMood = currentMood,
-                    isNapMode = isNapMode
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
                 )
             }
 
@@ -881,32 +1177,53 @@ class PetEngine(
                     state = PetState.SLEEPING,
                     activeBehaviorId = "sleeping",
                     dailyMood = currentMood,
-                    isNapMode = isNapMode
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
                 )
             }
 
-            PetState.IDLE_CAMERA -> PetRenderSnapshot(
-                xPx = currentX,
-                yPx = currentY,
-                alphaMultiplier = 1f,
-                visible = true,
-                touchable = touchableNow,
-                loopMode = LoopMode.STOPPED_0_FPS,
-                frameIntervalMs = 400L,
-                direction = direction,
-                appearance = withActiveOutfit(
-                    PetAppearance(
-                        pose = PetPose.IDLE,
-                        emotion = if (nightActive) PetEmotion.SLEEPY else currentMood.defaultEmotion,
-                        prop = if (nightActive) PetProp.NIGHT_CAP else PetProp.NONE,
-                        emote = activeTransientEmote
-                    )
-                ),
-                state = PetState.IDLE_CAMERA,
-                activeBehaviorId = null,
-                dailyMood = currentMood,
-                isNapMode = isNapMode
-            )
+            PetState.IDLE_CAMERA -> {
+                val idleEmotion = if (nightActive) PetEmotion.SLEEPY else currentMood.defaultEmotion
+                val activeBlink = currentBlinkPhase(nowMs, idleEmotion)
+                val loopMode = when {
+                    visitorLoopOverride -> LoopMode.MOVING_60_FPS
+                    activeBlink != BlinkPhase.NONE -> LoopMode.STATIONARY_LOW_FPS
+                    miniVisitor.isActive -> LoopMode.STATIONARY_LOW_FPS
+                    else -> LoopMode.STOPPED_0_FPS
+                }
+                val frameMs = when {
+                    visitorLoopOverride -> 16L
+                    activeBlink != BlinkPhase.NONE -> 70L
+                    miniVisitor.isActive -> 220L
+                    else -> 400L
+                }
+                PetRenderSnapshot(
+                    xPx = currentX,
+                    yPx = currentY,
+                    alphaMultiplier = 1f,
+                    visible = true,
+                    touchable = touchableNow,
+                    loopMode = loopMode,
+                    frameIntervalMs = frameMs,
+                    direction = direction,
+                    appearance = withActiveOutfit(
+                        PetAppearance(
+                            pose = PetPose.IDLE,
+                            emotion = idleEmotion,
+                            prop = if (nightActive) PetProp.NIGHT_CAP else PetProp.NONE,
+                            emote = activeTransientEmote,
+                            blinkPhase = activeBlink
+                        )
+                    ),
+                    state = PetState.IDLE_CAMERA,
+                    activeBehaviorId = null,
+                    dailyMood = currentMood,
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay
+                )
+            }
 
             else -> {
                 val def = activeReaction ?: activeBehavior
@@ -917,8 +1234,8 @@ class PetEngine(
                         alphaMultiplier = 1f,
                         visible = true,
                         touchable = touchableNow,
-                        loopMode = LoopMode.STOPPED_0_FPS,
-                        frameIntervalMs = 240L,
+                        loopMode = if (visitorLoopOverride) LoopMode.MOVING_60_FPS else LoopMode.STOPPED_0_FPS,
+                        frameIntervalMs = if (visitorLoopOverride) 16L else 240L,
                         direction = direction,
                         appearance = withActiveOutfit(
                             PetAppearance(
@@ -929,12 +1246,21 @@ class PetEngine(
                         ),
                         state = PetState.IDLE_CAMERA,
                         dailyMood = currentMood,
-                        isNapMode = isNapMode
+                        isNapMode = isNapMode,
+                        weatherCondition = currentWeather,
+                        zoneOverlay = baseZoneOverlay
                     )
                 } else {
                     val elapsed = (nowMs - behaviorStartedMs).coerceAtLeast(0L)
                     val frame = selectKeyframe(def, elapsed)
                     var resolvedAppearance = frame.appearance
+
+                    if (def.id == "portal_curiosity_pull" &&
+                        resolvedAppearance.prop == PetProp.PORTAL_MYSTERY_DUCK
+                    ) {
+                        resolvedAppearance = resolvedAppearance.copy(prop = activeMysteryProp)
+                    }
+
                     val recentlyTyped = (nowMs - lastTypingImpulseMs) <= 1_800L
                     if (def.targetState == PetState.KEYBOARD_ACTIVE &&
                         recentlyTyped &&
@@ -958,6 +1284,14 @@ class PetEngine(
                             prop = if (def.id == "kb_mini_laptop") PetProp.LAPTOP else PetProp.NONE
                         )
                     }
+
+                    if (resolvedAppearance.blinkPhase == BlinkPhase.NONE && !resolvedAppearance.isBlinking) {
+                        val activeBlink = currentBlinkPhase(nowMs, resolvedAppearance.emotion)
+                        if (activeBlink != BlinkPhase.NONE) {
+                            resolvedAppearance = resolvedAppearance.copy(blinkPhase = activeBlink)
+                        }
+                    }
+
                     val resolvedEmote = resolveEmote(
                         def = def,
                         frameAppearance = resolvedAppearance,
@@ -968,9 +1302,17 @@ class PetEngine(
 
                     val isPatrolling = def.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL &&
                         hasHorizontalPatrolRoom()
-                    val loopMode = if (isPatrolling) LoopMode.MOVING_60_FPS else LoopMode.STATIONARY_LOW_FPS
+                    val isZoneSmooth = def.id == "lr_paper_plane" ||
+                        def.id == "lr_soap_bubbles" ||
+                        def.id == "lr_butterfly_chase" ||
+                        def.id == "idle_ladybug_encounter"
+                    val loopMode = if (isPatrolling || isZoneSmooth || visitorLoopOverride) {
+                        LoopMode.MOVING_60_FPS
+                    } else {
+                        LoopMode.STATIONARY_LOW_FPS
+                    }
                     val frameRateMs = when {
-                        isPatrolling -> 16L
+                        loopMode == LoopMode.MOVING_60_FPS -> 16L
                         def.targetState == PetState.KEYBOARD_ACTIVE &&
                             recentlyTyped &&
                             typingStaminaUsedMs >= 5_000L ->
@@ -990,11 +1332,229 @@ class PetEngine(
                         state = def.targetState,
                         activeBehaviorId = def.id,
                         dailyMood = currentMood,
-                        isNapMode = isNapMode
+                        isNapMode = isNapMode,
+                        weatherCondition = currentWeather,
+                        zoneOverlay = baseZoneOverlay
                     )
                 }
             }
         }
+    }
+
+    private fun buildPortalSnapshot(
+        nowMs: Long,
+        currentMood: DailyMood,
+        touchableNow: Boolean,
+        baseZoneOverlay: ZoneOverlaySnapshot
+    ): PetRenderSnapshot {
+        val elapsed = (nowMs - portalPhaseStartedMs).coerceAtLeast(0L)
+        var appearance = PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY, outfit = currentOutfit)
+        var flash = false
+        var dir = PetDirection.LEFT
+
+        when (portalPhase) {
+            OutfitPortalPhase.ENTERING -> {
+                val hopEnd = PortalBehavior.ENTER_HOP_MS
+                val shrinkAEnd = hopEnd + PortalBehavior.ENTER_SHRINK_A_MS
+                val shrinkBEnd = shrinkAEnd + PortalBehavior.ENTER_SHRINK_B_MS
+                appearance = when {
+                    elapsed < hopEnd -> PetAppearance(
+                        pose = PetPose.HOP_STRETCH,
+                        emotion = PetEmotion.CURIOUS,
+                        outfit = portalOldOutfit,
+                        offsetXpx = -1
+                    )
+                    elapsed < shrinkAEnd -> PetAppearance(
+                        pose = PetPose.PORTAL_SHRINK_A,
+                        emotion = PetEmotion.CURIOUS,
+                        outfit = portalOldOutfit,
+                        offsetXpx = -2
+                    )
+                    elapsed < shrinkBEnd -> PetAppearance(
+                        pose = PetPose.PORTAL_SHRINK_B,
+                        emotion = PetEmotion.CURIOUS,
+                        outfit = portalOldOutfit,
+                        offsetXpx = -3
+                    )
+                    else -> {
+                        flash = true
+                        PetAppearance(
+                            pose = PetPose.PORTAL_EMPTY,
+                            emotion = PetEmotion.NEUTRAL,
+                            prop = PetProp.PORTAL_FLASH,
+                            outfit = portalOldOutfit
+                        )
+                    }
+                }
+            }
+
+            OutfitPortalPhase.INSIDE -> {
+                appearance = PetAppearance(
+                    pose = PetPose.PORTAL_EMPTY,
+                    emotion = PetEmotion.NEUTRAL,
+                    outfit = currentOutfit
+                )
+            }
+
+            OutfitPortalPhase.EXITING -> {
+                val flashEnd = PortalBehavior.EXIT_FLASH_MS
+                val growBEnd = flashEnd + PortalBehavior.EXIT_GROW_B_MS
+                appearance = when {
+                    elapsed < flashEnd -> {
+                        flash = true
+                        PetAppearance(
+                            pose = PetPose.PORTAL_EMPTY,
+                            emotion = PetEmotion.NEUTRAL,
+                            prop = PetProp.PORTAL_FLASH,
+                            outfit = currentOutfit
+                        )
+                    }
+                    elapsed < growBEnd -> PetAppearance(
+                        pose = PetPose.PORTAL_SHRINK_B,
+                        emotion = PetEmotion.HAPPY,
+                        outfit = currentOutfit
+                    )
+                    else -> PetAppearance(
+                        pose = PetPose.PORTAL_SHRINK_A,
+                        emotion = PetEmotion.HAPPY,
+                        outfit = currentOutfit
+                    )
+                }
+            }
+
+            OutfitPortalPhase.CHEER -> {
+                dir = PetDirection.RIGHT
+                appearance = PetAppearance(
+                    pose = PetPose.WAVE_BOTH,
+                    emotion = PetEmotion.HAPPY,
+                    outfit = currentOutfit,
+                    emote = PetEmote.STAR
+                )
+            }
+
+            else -> Unit
+        }
+
+        return PetRenderSnapshot(
+            xPx = currentX,
+            yPx = currentY,
+            alphaMultiplier = 1f,
+            visible = true,
+            touchable = touchableNow,
+            loopMode = LoopMode.STATIONARY_LOW_FPS,
+            frameIntervalMs = 100L,
+            direction = dir,
+            appearance = appearance,
+            state = PetState.PORTAL_EVENT,
+            activeBehaviorId = "portal_outfit_${portalPhase.name.lowercase()}",
+            dailyMood = currentMood,
+            isNapMode = isNapMode,
+            weatherCondition = currentWeather,
+            zoneOverlay = baseZoneOverlay.copy(portalFlashAtCamera = baseZoneOverlay.portalFlashAtCamera || flash)
+        )
+    }
+
+    private fun buildZoneOverlaySnapshot(nowMs: Long): ZoneOverlaySnapshot {
+        val def = activeReaction ?: activeBehavior
+        val elapsed = if (def != null) (nowMs - behaviorStartedMs).coerceAtLeast(0L) else 0L
+        val floorY = statusBarFloorY()
+        val topY = statusBarAnchorY()
+        val minX = minStatusBarZoneX()
+        val maxX = maxStatusBarZoneX()
+
+        val weatherEffect = when (def?.id) {
+            "weather_rain_umbrella_blue", "weather_rain_umbrella_red" -> ZoneWeatherEffect.RAIN
+            "weather_strong_wind" -> ZoneWeatherEffect.WIND_LEAVES
+            "weather_thunderstorm" -> if (elapsed < 1_400L) ZoneWeatherEffect.THUNDER_FLASH else ZoneWeatherEffect.NONE
+            "weather_snow_snowman" -> ZoneWeatherEffect.SNOW
+            else -> ZoneWeatherEffect.NONE
+        }
+
+        val paperPlane = if (def?.id == "lr_paper_plane" && elapsed in 2_100L..5_700L) {
+            val t = ((elapsed - 2_100f) / 3_600f).coerceIn(0f, 1f)
+            val startX = minX + petSizePx * 0.9f
+            val endX = (maxX + petSizePx * 0.7f).coerceAtLeast(startX + 4f)
+            val px = startX + (endX - startX) * t
+            val py = topY + petSizePx * 0.28f - sin(t * PI.toFloat()) * (petSizePx * 0.14f)
+            ZonePlane(xPx = px, yPx = py, facingRight = true)
+        } else {
+            null
+        }
+
+        val bubbles = if (def?.id == "lr_soap_bubbles") {
+            val startX = currentX + petSizePx * 0.95f
+            val endX = (maxX + petSizePx * 0.8f).coerceAtLeast(startX + 6f)
+            val pxUnit = (petSizePx / 24f).coerceAtLeast(1.5f)
+            (0 until 3).mapNotNull { idx ->
+                val cycle = (elapsed + idx * 1_200L) % 3_600L
+                val t = (cycle / 3_600f).coerceIn(0f, 1f)
+                val x = startX + (endX - startX) * t
+                val y = topY + petSizePx * (0.28f + idx * 0.12f) - sin(t * PI.toFloat() * 2f) * (2.5f * pxUnit)
+                ZoneBubble(
+                    xPx = x,
+                    yPx = y,
+                    radiusPx = (1.6f + (idx % 2) * 0.7f) * pxUnit,
+                    popped = t >= 0.88f
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val ladybug = if (def?.id == "idle_ladybug_encounter") {
+            val nearX = (currentX + petSizePx * 0.95f).coerceAtMost(maxX + petSizePx * 0.6f)
+            val farX = (maxX + petSizePx * 0.7f).coerceAtLeast(nearX + 4f)
+            val pxUnit = (petSizePx / 24f).coerceAtLeast(1.5f)
+            when {
+                elapsed < 2_900L -> {
+                    val t = (elapsed / 2_900f).coerceIn(0f, 1f)
+                    val x = farX + (nearX - farX) * t
+                    ZoneLadybug(xPx = x, yPx = floorY - pxUnit, hopping = false)
+                }
+                elapsed < 4_200L -> {
+                    val t = ((elapsed - 2_900f) / 1_300f).coerceIn(0f, 1f)
+                    val x = nearX + (farX - nearX) * (t * 0.45f)
+                    val y = floorY - pxUnit - sin(t * PI.toFloat()) * (6f * pxUnit)
+                    ZoneLadybug(xPx = x, yPx = y, hopping = true)
+                }
+                elapsed < 6_500L -> {
+                    val t = ((elapsed - 4_200f) / 2_300f).coerceIn(0f, 1f)
+                    val midX = nearX + (farX - nearX) * 0.45f
+                    val x = midX + (farX - midX) * t
+                    ZoneLadybug(xPx = x, yPx = floorY - pxUnit, hopping = false)
+                }
+                else -> null
+            }
+        } else {
+            null
+        }
+
+        val butterfly = if (def?.id == "lr_butterfly_chase" && elapsed < 4_000L) {
+            val t = (elapsed / 4_000f).coerceIn(0f, 1f)
+            val startX = minX + petSizePx * 0.5f
+            val endX = (maxX + petSizePx * 0.5f).coerceAtLeast(startX + 6f)
+            val x = startX + (endX - startX) * sin(t * PI.toFloat())
+            val y = topY + petSizePx * 0.25f + sin(t * PI.toFloat() * 4f) * (petSizePx * 0.12f)
+            ZoneButterfly(xPx = x, yPx = y, flapFrame = ((nowMs / 140L) % 2L).toInt())
+        } else {
+            null
+        }
+
+        val frameProp = if (def != null) selectKeyframe(def, elapsed).appearance.prop else PetProp.NONE
+        val portalFlash = miniVisitor.shouldPortalFlash(nowMs) ||
+            frameProp == PetProp.PORTAL_FLASH ||
+            giftPortalPrepEndsAtMs > nowMs
+
+        return ZoneOverlaySnapshot(
+            weatherEffect = weatherEffect,
+            weatherTick = ((nowMs / 160L) % 10_000L).toInt(),
+            visitor = miniVisitor.buildOverlaySnapshot(nowMs, floorY),
+            paperPlane = paperPlane,
+            bubbles = bubbles,
+            ladybug = ladybug,
+            butterfly = butterfly,
+            portalFlashAtCamera = portalFlash
+        )
     }
 
     /**
@@ -1028,6 +1588,9 @@ class PetEngine(
         }
 
         if (state == PetState.IDLE_CAMERA) {
+            if (nextBlinkAtMs > nowMs) {
+                delays.add((nextBlinkAtMs - nowMs).coerceAtLeast(100L))
+            }
             if (idleRestUntilMs > nowMs) {
                 delays.add((idleRestUntilMs - nowMs).coerceAtLeast(100L))
             }
@@ -1099,6 +1662,7 @@ class PetEngine(
             activeBehavior = null
             pendingArrivalBehavior = null
             waypoints.clear()
+            cancelPortalTransition()
             state = PetState.PASSWORD_HIDE
             return
         }
@@ -1109,6 +1673,7 @@ class PetEngine(
 
         // Priority 2: Voluntary Nap mode on pixel pillow (ignores restless triggers until woken)
         if (isNapMode) {
+            cancelPortalTransition()
             if (waypoints.isNotEmpty()) {
                 state = PetState.MOVING_TO_TARGET
                 return
@@ -1137,9 +1702,10 @@ class PetEngine(
             interactionKind = null
         }
 
-        // Priority 4: Transient high-priority camera / Action-Bar / S-Pen / Ritual reactions
+        // Priority 4: Transient high-priority camera / Reunion / Action-Bar / S-Pen / Ritual reactions
         val reaction = activeReaction
         if (reaction != null && nowMs < reactionEndsAtMs) {
+            cancelPortalTransition()
             if (reaction.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA &&
                 abs(currentX - minStatusBarZoneX()) > 6f &&
                 waypoints.isEmpty()
@@ -1158,6 +1724,7 @@ class PetEngine(
 
         // Priority 5: Keyboard typing animations directly inside upper status-bar zone (zero descent!)
         if (isKeyboardModeActive()) {
+            cancelPortalTransition()
             waypoints.clear()
             pendingArrivalBehavior = null
             if (nowMs < keyboardExhaustedUntilMs) {
@@ -1182,6 +1749,28 @@ class PetEngine(
                 }
             }
             state = PetState.KEYBOARD_ACTIVE
+            return
+        }
+
+        // Priority 5b: Outfit Camera Portal Choreography
+        if (portalPhase != OutfitPortalPhase.NONE) {
+            if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
+                if (waypoints.isNotEmpty()) {
+                    state = PetState.MOVING_TO_TARGET
+                    return
+                }
+                portalPhase = OutfitPortalPhase.ENTERING
+                portalPhaseStartedMs = nowMs
+            }
+            if (portalPhase != OutfitPortalPhase.NONE) {
+                state = PetState.PORTAL_EVENT
+                return
+            }
+        }
+
+        // Priority 5c: Gift Portal Prep beside camera
+        if (giftPortalPrepEndsAtMs > nowMs) {
+            state = PetState.DAILY_GIFT
             return
         }
 
@@ -1351,12 +1940,15 @@ class PetEngine(
             return
         }
 
-        // Priority 8: Active Living-Room / Micro-Activity / Seasonal / Holiday / Rare Event / App Context
+        // Priority 8: Active Living-Room / Micro / Seasonal / Holiday / Weather / Portal / Gift / Rare / App Context
         val ongoing = activeBehavior
         if (ongoing != null &&
             (ongoing.targetState == PetState.MICRO_ACTIVITY ||
                 ongoing.targetState == PetState.LIVING_ROOM_ACTIVITY ||
                 ongoing.targetState == PetState.RARE_EVENT ||
+                ongoing.targetState == PetState.PORTAL_EVENT ||
+                ongoing.targetState == PetState.WEATHER_REACTION ||
+                ongoing.targetState == PetState.DAILY_GIFT ||
                 ongoing.targetState == PetState.SEASONAL_EVENT ||
                 ongoing.targetState == PetState.APP_CONTEXT_REACT)
         ) {
@@ -1376,6 +1968,7 @@ class PetEngine(
 
         // Priority 9a: Inactivity Glass Knock (after 2-3 min without typing/scroll/touch)
         if (settings.homebaseTriggersEnabled &&
+            !miniVisitor.isActive &&
             !knockedThisIdlePeriod &&
             (nowMs - lastUserActivityAtMs) >= INACTIVITY_KNOCK_DELAY_MS
         ) {
@@ -1390,8 +1983,9 @@ class PetEngine(
         // Priority 9b: Sleep & Late-Night Empathy (01:00 - 05:00 while screen stays ON)
         val quietDuration = (nowMs - quietAtCameraSinceMs).coerceAtLeast(0L)
         val afterInactivityKnock = knockedThisIdlePeriod && (nowMs - lastUserActivityAtMs) >= INACTIVITY_KNOCK_DELAY_MS
-        if (afterInactivityKnock ||
-            director.shouldEnterSleep(quietDuration, timeSlot, settings.nightModeEnabled, settings.activityLevel)
+        if (!miniVisitor.isActive &&
+            (afterInactivityKnock ||
+                director.shouldEnterSleep(quietDuration, timeSlot, settings.nightModeEnabled, settings.activityLevel))
         ) {
             if (!ensureAtCameraCutoutForState()) return
             if (isLateNightWindow() &&
@@ -1410,8 +2004,39 @@ class PetEngine(
             return
         }
 
-        // Priority 9c: Next Living-Room / Micro-Activity / Seasonal / Holiday / Rare Event in status-bar zone
+        // Priority 9c: Daily Gift / Rare Mini-Visitor / Next Living-Room & Ambient Activity
         if (nowMs >= idleRestUntilMs && settings.microAndRareEventsEnabled) {
+            val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
+
+            // Occasional once-daily gift
+            if (canRunHomebaseTrigger(nowMs) &&
+                !nightActive &&
+                !isQuietMode &&
+                !miniVisitor.isActive &&
+                nowMs >= nextGiftEligibleAtMs &&
+                dailyEventTracker.canGiveGiftToday(today) &&
+                random.nextDouble() < DAILY_GIFT_TRIGGER_CHANCE
+            ) {
+                if (triggerDailyGiftIfAvailable(nowMs, fromPortal = random.nextBoolean())) {
+                    return
+                }
+            }
+
+            // Very rare once-daily Chick/Kitten Mini-Visitor
+            if (canRunHomebaseTrigger(nowMs) &&
+                !nightActive &&
+                !isQuietMode &&
+                !miniVisitor.isActive &&
+                nowMs >= nextVisitorEligibleAtMs &&
+                dailyEventTracker.canSpawnVisitorToday(today) &&
+                random.nextDouble() < MINI_VISITOR_TRIGGER_CHANCE
+            ) {
+                if (triggerMiniVisitorIfAvailable(nowMs)) {
+                    idleRestUntilMs = nowMs + 3_000L
+                    return
+                }
+            }
+
             idleStrollCounter++
             if (idleStrollCounter % 4 == 0 && hasHorizontalPatrolRoom()) {
                 val targetX = pickRandomZoneX()
@@ -1428,6 +2053,7 @@ class PetEngine(
                     }
                 }
             }
+
             val nextBehavior = director.pickNextCameraBehavior(
                 nowMs = nowMs,
                 timeSlot = timeSlot,
@@ -1435,7 +2061,8 @@ class PetEngine(
                 allowMicroAndRare = settings.microAndRareEventsEnabled,
                 season = currentSeason,
                 holiday = currentHoliday,
-                quietMode = isQuietMode
+                quietMode = isQuietMode,
+                weatherCondition = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL
             )
             if (nextBehavior != null) {
                 startAmbientBehavior(nextBehavior, nowMs)
@@ -1450,6 +2077,121 @@ class PetEngine(
 
         state = PetState.IDLE_CAMERA
     }
+
+    private fun startOutfitPortalTransition(oldOutfit: PetOutfit, nowMs: Long) {
+        activeReaction = null
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+        portalOldOutfit = oldOutfit
+        quietAtCameraSinceMs = nowMs
+
+        val minX = minStatusBarZoneX()
+        if (abs(currentX - minX) > 6f) {
+            portalPhase = OutfitPortalPhase.WALKING_TO_LENS
+            portalPhaseStartedMs = nowMs
+            scheduleSmoothPathTo(minX, statusBarAnchorY(), PetDirection.LEFT)
+        } else {
+            currentX = minX
+            direction = PetDirection.LEFT
+            portalPhase = OutfitPortalPhase.ENTERING
+            portalPhaseStartedMs = nowMs
+        }
+    }
+
+    private fun advancePortalTransition(nowMs: Long) {
+        if (portalPhase == OutfitPortalPhase.NONE || portalPhase == OutfitPortalPhase.WALKING_TO_LENS) return
+        val elapsed = (nowMs - portalPhaseStartedMs).coerceAtLeast(0L)
+        when (portalPhase) {
+            OutfitPortalPhase.ENTERING -> {
+                val totalEnter = PortalBehavior.ENTER_HOP_MS +
+                    PortalBehavior.ENTER_SHRINK_A_MS +
+                    PortalBehavior.ENTER_SHRINK_B_MS +
+                    PortalBehavior.ENTER_FLASH_MS
+                if (elapsed >= totalEnter) {
+                    portalPhase = OutfitPortalPhase.INSIDE
+                    portalPhaseStartedMs = nowMs
+                }
+            }
+            OutfitPortalPhase.INSIDE -> {
+                if (elapsed >= PortalBehavior.INSIDE_WAIT_MS) {
+                    portalPhase = OutfitPortalPhase.EXITING
+                    portalPhaseStartedMs = nowMs
+                }
+            }
+            OutfitPortalPhase.EXITING -> {
+                val totalExit = PortalBehavior.EXIT_FLASH_MS +
+                    PortalBehavior.EXIT_GROW_B_MS +
+                    PortalBehavior.EXIT_GROW_A_MS
+                if (elapsed >= totalExit) {
+                    portalPhase = OutfitPortalPhase.CHEER
+                    portalPhaseStartedMs = nowMs
+                    direction = PetDirection.RIGHT
+                }
+            }
+            OutfitPortalPhase.CHEER -> {
+                if (elapsed >= PortalBehavior.CHEER_MS) {
+                    portalPhase = OutfitPortalPhase.NONE
+                    idleRestUntilMs = nowMs + 1_800L
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun cancelPortalTransition() {
+        portalPhase = OutfitPortalPhase.NONE
+        giftPortalPrepEndsAtMs = 0L
+    }
+
+    private fun canStartPortalTransition(): Boolean =
+        initializedPosition &&
+            !paused &&
+            screenOn &&
+            !isFullscreenHiddenNow() &&
+            !isPasswordFocused &&
+            !isNapMode &&
+            !isKeyboardModeActive()
+
+    private fun updateBlink(nowMs: Long) {
+        if (nextBlinkAtMs == 0L) {
+            scheduleNextBlink(nowMs)
+            return
+        }
+        if (blinkStartedAtMs == 0L) {
+            if (nowMs >= nextBlinkAtMs) {
+                blinkStartedAtMs = nowMs
+            }
+        } else {
+            val elapsed = nowMs - blinkStartedAtMs
+            if (elapsed >= BLINK_TOTAL_MS) {
+                blinkStartedAtMs = 0L
+                scheduleNextBlink(nowMs)
+            }
+        }
+    }
+
+    private fun scheduleNextBlink(nowMs: Long) {
+        nextBlinkAtMs = nowMs + BLINK_MIN_INTERVAL_MS + random.nextLong(BLINK_MAX_INTERVAL_MS - BLINK_MIN_INTERVAL_MS + 1L)
+    }
+
+    private fun currentBlinkPhase(nowMs: Long, emotion: PetEmotion): BlinkPhase {
+        if (blinkStartedAtMs == 0L || emotion !in BLINKABLE_EMOTIONS) return BlinkPhase.NONE
+        val elapsed = nowMs - blinkStartedAtMs
+        return when {
+            elapsed < 0L -> BlinkPhase.NONE
+            elapsed < BLINK_HALF_MS -> BlinkPhase.HALF
+            elapsed < BLINK_TOTAL_MS -> BlinkPhase.CLOSED
+            else -> BlinkPhase.NONE
+        }
+    }
+
+    private fun scheduleDailyBudgets(nowMs: Long) {
+        nextGiftEligibleAtMs = nowMs + 90_000L + random.nextLong(180_000L)
+        nextVisitorEligibleAtMs = nowMs + 180_000L + random.nextLong(300_000L)
+    }
+
+    private fun isNightActiveBlocked(nightActive: Boolean): Boolean = nightActive
 
     private fun ensureAtCameraCutoutForState(): Boolean {
         val (homeX, homeY, homeDir) = computeCameraHomebase()
@@ -1491,7 +2233,7 @@ class PetEngine(
         startReaction(def, nowMs)
     }
 
-    private fun refreshOutfitIfNeeded(forceNewDayOrSlot: Boolean) {
+    private fun refreshOutfitIfNeeded(forceNewDayOrSlot: Boolean, nowMs: Long) {
         val today = dateProvider()
         val (hour, _) = timeOfDayProvider()
         val slot = if (hour < 14) 0 else 1
@@ -1505,6 +2247,9 @@ class PetEngine(
             )
             outfitDate = today
             outfitSlotIndex = slot
+            if (!forceNewDayOrSlot && previous != currentOutfit && canStartPortalTransition()) {
+                startOutfitPortalTransition(previous, nowMs)
+            }
         }
     }
 
@@ -1537,6 +2282,11 @@ class PetEngine(
         waypoints.clear()
         pendingArrivalBehavior = null
 
+        if (def.id == "portal_curiosity_pull") {
+            val pool = PortalBehavior.RANDOM_MYSTERY_PROPS
+            activeMysteryProp = pool[random.nextInt(pool.size)]
+        }
+
         val needsCameraEdge = def.requiresCameraCutout ||
             def.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA
         if (needsCameraEdge && abs(currentX - minStatusBarZoneX()) > 6f) {
@@ -1544,6 +2294,17 @@ class PetEngine(
             pendingArrivalDurationMs = durationMs
             scheduleSmoothPathTo(minStatusBarZoneX(), statusBarAnchorY(), PetDirection.LEFT)
             return
+        }
+
+        if (def.zoneMotion == ZoneMotionMode.CENTER_OF_ZONE && hasHorizontalPatrolRoom()) {
+            val centerX = centerStatusBarZoneX()
+            if (abs(currentX - centerX) > 6f) {
+                pendingArrivalBehavior = def
+                pendingArrivalDurationMs = durationMs
+                val endDir = if (centerX >= currentX) PetDirection.RIGHT else PetDirection.LEFT
+                scheduleSmoothPathTo(centerX, statusBarAnchorY(), endDir)
+                return
+            }
         }
 
         if (def.zoneMotion == ZoneMotionMode.RANDOM_SPOT_IN_ZONE && hasHorizontalPatrolRoom()) {
@@ -1669,38 +2430,65 @@ class PetEngine(
             return
         }
 
-        // Calm horizontal bounce patrol inside status-bar zone (Skateboard, Jogging, Vacuum)
         val ongoing = activeBehavior
         if (state == PetState.LIVING_ROOM_ACTIVITY &&
             ongoing != null &&
-            ongoing.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL &&
             hasHorizontalPatrolRoom()
         ) {
-            val minX = minStatusBarZoneX()
-            val maxX = maxStatusBarZoneX()
-            val patrolStep = PATROL_SPEED_DP_SEC * screen.density * dtSec
-            if (patrolRight) {
-                val nextX = currentX + patrolStep
-                if (nextX >= maxX) {
-                    currentX = maxX
-                    patrolRight = false
-                    direction = PetDirection.LEFT
-                } else {
-                    currentX = nextX
-                    direction = PetDirection.RIGHT
+            // Retrieve paper plane from near maxX near end of lr_paper_plane
+            if (ongoing.id == "lr_paper_plane") {
+                val elapsed = (nowMs - behaviorStartedMs).coerceAtLeast(0L)
+                if (elapsed in 5_600L..7_500L) {
+                    val targetX = maxStatusBarZoneX()
+                    val dx = targetX - currentX
+                    val step = HORIZONTAL_SPEED_DP_SEC * screen.density * dtSec
+                    if (abs(dx) > 2f) {
+                        direction = if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
+                        currentX = clampZoneX(currentX + if (dx > 0f) minOf(step, dx) else maxOf(-step, dx))
+                        currentY = statusBarAnchorY()
+                    }
                 }
-            } else {
-                val nextX = currentX - patrolStep
-                if (nextX <= minX) {
-                    currentX = minX
-                    patrolRight = true
-                    direction = PetDirection.RIGHT
-                } else {
-                    currentX = nextX
-                    direction = PetDirection.LEFT
-                }
+                return
             }
-            currentY = statusBarAnchorY()
+
+            if (ongoing.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL) {
+                val elapsed = (nowMs - behaviorStartedMs).coerceAtLeast(0L)
+                val totalSpan = (behaviorEndsAtMs - behaviorStartedMs).coerceAtLeast(1L)
+                // Clumsy skateboard stops rolling for final 3.0s stumble + get-up
+                if (ongoing.id == "lr_skateboard_clumsy" && elapsed >= (totalSpan - 3_000L)) {
+                    return
+                }
+                // Butterfly chase stops patrolling once butterfly lands on head at 4.0s
+                if (ongoing.id == "lr_butterfly_chase" && elapsed >= 4_000L) {
+                    return
+                }
+
+                val minX = minStatusBarZoneX()
+                val maxX = maxStatusBarZoneX()
+                val patrolStep = PATROL_SPEED_DP_SEC * screen.density * dtSec
+                if (patrolRight) {
+                    val nextX = currentX + patrolStep
+                    if (nextX >= maxX) {
+                        currentX = maxX
+                        patrolRight = false
+                        direction = PetDirection.LEFT
+                    } else {
+                        currentX = nextX
+                        direction = PetDirection.RIGHT
+                    }
+                } else {
+                    val nextX = currentX - patrolStep
+                    if (nextX <= minX) {
+                        currentX = minX
+                        patrolRight = true
+                        direction = PetDirection.RIGHT
+                    } else {
+                        currentX = nextX
+                        direction = PetDirection.LEFT
+                    }
+                }
+                currentY = statusBarAnchorY()
+            }
         }
     }
 
@@ -1738,7 +2526,10 @@ class PetEngine(
             val allowContinuous = def.category == BehaviorCategory.ACTION_BAR ||
                 def.category == BehaviorCategory.SPEN ||
                 def.category == BehaviorCategory.RITUAL ||
-                elapsedMs <= 4_000L
+                def.category == BehaviorCategory.REUNION ||
+                def.category == BehaviorCategory.DAILY_GIFT ||
+                def.category == BehaviorCategory.PORTAL ||
+                elapsedMs <= 4_500L
             return if (allowContinuous) frameAppearance.emote else PetEmote.NONE
         }
         if (def.defaultEmote != PetEmote.NONE && elapsedMs <= DEFAULT_EMOTE_MS) {
@@ -1861,11 +2652,23 @@ class PetEngine(
     }
 
     fun maxStatusBarZoneX(): Float {
-        val statusIconSafeEdge = (screen.widthPx * 0.68f) - petSizePx
+        val limit = settings.rightZoneLimitPercent.coerceIn(
+            PetSettings.MIN_RIGHT_ZONE_LIMIT,
+            PetSettings.MAX_RIGHT_ZONE_LIMIT
+        )
+        val statusIconSafeEdge = (screen.widthPx * limit) - petSizePx
         return statusIconSafeEdge
             .coerceAtLeast(minStatusBarZoneX())
             .coerceAtMost(maxVisibleX())
     }
+
+    fun centerStatusBarZoneX(): Float =
+        (minStatusBarZoneX() + maxStatusBarZoneX()) * 0.5f
+
+    fun rightZoneBoundaryLineX(): Float =
+        (maxStatusBarZoneX() + petSizePx).coerceAtMost(screen.widthPx.toFloat() - 2f * screen.density)
+
+    fun statusBarFloorY(): Float = statusBarAnchorY() + petSizePx
 
     private fun statusBarAnchorY(): Float =
         if (screen.hasCameraCutout && screen.cameraCutoutBottomPx > 0) {
@@ -1917,6 +2720,21 @@ class PetEngine(
         const val DEFAULT_EMOTE_MS = 2_200L
         const val HORIZONTAL_SPEED_DP_SEC = 140f
         const val PATROL_SPEED_DP_SEC = 42f
+
+        const val BLINK_MIN_INTERVAL_MS = 3_000L
+        const val BLINK_MAX_INTERVAL_MS = 5_000L
+        const val BLINK_HALF_MS = 70L
+        const val BLINK_TOTAL_MS = 170L
+
+        const val DAILY_GIFT_TRIGGER_CHANCE = 0.22
+        const val MINI_VISITOR_TRIGGER_CHANCE = 0.04
+
+        private val BLINKABLE_EMOTIONS = setOf(
+            PetEmotion.NEUTRAL,
+            PetEmotion.ATTENTIVE,
+            PetEmotion.COOL,
+            PetEmotion.SHY_AWAY
+        )
 
         private val SNACK_POOL = listOf(
             "act_ramen_slurp",

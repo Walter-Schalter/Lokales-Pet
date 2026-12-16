@@ -10,9 +10,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,8 +46,11 @@ import com.pixelpet.companion.state.ActivityLevel
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
+import com.pixelpet.companion.triggers.OpenMeteoClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -60,9 +66,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvSizeValue: TextView
     private lateinit var tvOpacityValue: TextView
+    private lateinit var tvRightZoneLimitValue: TextView
+    private lateinit var tvWeatherStatus: TextView
 
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
+    private lateinit var sliderRightZoneLimit: Slider
     private lateinit var toggleCameraSide: MaterialButtonToggleGroup
     private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
 
@@ -75,7 +84,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchFullscreenAutoHide: MaterialSwitch
     private lateinit var switchPortraitPopcorn: MaterialSwitch
     private lateinit var switchMicroAndRareEvents: MaterialSwitch
+    private lateinit var switchLiveWeather: MaterialSwitch
 
+    private lateinit var etWeatherCity: EditText
+    private lateinit var btnSaveWeatherCity: MaterialButton
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
 
@@ -123,6 +135,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    override fun onPause() {
+        super.onPause()
+        PetWorldState.updateZoneCalibration(
+            isDragging = false,
+            rightLimitPercent = currentSettings.rightZoneLimitPercent,
+            uptimeMs = SystemClock.uptimeMillis()
+        )
+    }
+
     override fun onDestroy() {
         previewSpriteRenderer?.release()
         previewSpriteRenderer = null
@@ -137,9 +158,11 @@ class MainActivity : AppCompatActivity() {
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvSizeValue = findViewById(R.id.tvSizeValue)
         tvOpacityValue = findViewById(R.id.tvOpacityValue)
+        tvRightZoneLimitValue = findViewById(R.id.tvRightZoneLimitValue)
 
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
+        sliderRightZoneLimit = findViewById(R.id.sliderRightZoneLimit)
         toggleCameraSide = findViewById(R.id.toggleCameraSide)
         toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
 
@@ -152,6 +175,10 @@ class MainActivity : AppCompatActivity() {
         switchFullscreenAutoHide = findViewById(R.id.switchFullscreenAutoHide)
         switchPortraitPopcorn = findViewById(R.id.switchPortraitPopcorn)
         switchMicroAndRareEvents = findViewById(R.id.switchMicroAndRareEvents)
+        switchLiveWeather = findViewById(R.id.switchLiveWeather)
+        etWeatherCity = findViewById(R.id.etWeatherCity)
+        btnSaveWeatherCity = findViewById(R.id.btnSaveWeatherCity)
+        tvWeatherStatus = findViewById(R.id.tvWeatherStatus)
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
@@ -223,6 +250,48 @@ class MainActivity : AppCompatActivity() {
             persistUpdatedSettings(currentSettings.copy(opacityPercent = pct))
         }
 
+        sliderRightZoneLimit.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: Slider) {
+                val pctFloat = (slider.value / 100f).coerceIn(
+                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
+                    PetSettings.MAX_RIGHT_ZONE_LIMIT
+                )
+                PetWorldState.updateZoneCalibration(
+                    isDragging = true,
+                    rightLimitPercent = pctFloat,
+                    uptimeMs = SystemClock.uptimeMillis()
+                )
+            }
+
+            override fun onStopTrackingTouch(slider: Slider) {
+                val pctFloat = (slider.value / 100f).coerceIn(
+                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
+                    PetSettings.MAX_RIGHT_ZONE_LIMIT
+                )
+                PetWorldState.updateZoneCalibration(
+                    isDragging = false,
+                    rightLimitPercent = pctFloat,
+                    uptimeMs = SystemClock.uptimeMillis()
+                )
+            }
+        })
+
+        sliderRightZoneLimit.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
+            val pctInt = value.toInt().coerceIn(50, 85)
+            val pctFloat = (pctInt / 100f).coerceIn(
+                PetSettings.MIN_RIGHT_ZONE_LIMIT,
+                PetSettings.MAX_RIGHT_ZONE_LIMIT
+            )
+            tvRightZoneLimitValue.text = getString(R.string.format_right_zone_limit_percent, pctInt)
+            persistUpdatedSettings(currentSettings.copy(rightZoneLimitPercent = pctFloat))
+            PetWorldState.updateZoneCalibration(
+                isDragging = true,
+                rightLimitPercent = pctFloat,
+                uptimeMs = SystemClock.uptimeMillis()
+            )
+        }
+
         toggleCameraSide.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked || isUpdatingUiFromState) return@addOnButtonCheckedListener
             val side = when (checkedId) {
@@ -287,6 +356,73 @@ class MainActivity : AppCompatActivity() {
                 persistUpdatedSettings(currentSettings.copy(microAndRareEventsEnabled = isChecked))
             }
         }
+        switchLiveWeather.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                val updated = currentSettings.copy(liveWeatherEnabled = isChecked)
+                persistUpdatedSettings(updated)
+                updateWeatherStatusText(updated)
+            }
+        }
+        btnSaveWeatherCity.setOnClickListener {
+            saveAndResolveWeatherCity()
+        }
+        etWeatherCity.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                saveAndResolveWeatherCity()
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun saveAndResolveWeatherCity() {
+        val city = etWeatherCity.text?.toString()?.trim().orEmpty()
+        if (city.isBlank()) {
+            val cleared = currentSettings.copy(
+                weatherCity = "",
+                weatherLat = null,
+                weatherLon = null,
+                weatherResolvedLabel = "",
+                liveWeatherEnabled = false
+            )
+            persistUpdatedSettings(cleared)
+            applySettingsToUi(cleared)
+            return
+        }
+        btnSaveWeatherCity.isEnabled = false
+        tvWeatherStatus.text = getString(R.string.weather_status_searching)
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                OpenMeteoClient.geocodeCity(city)
+            }
+            btnSaveWeatherCity.isEnabled = true
+            if (resolved != null) {
+                val updated = currentSettings.copy(
+                    weatherCity = resolved.name,
+                    weatherLat = resolved.latitude,
+                    weatherLon = resolved.longitude,
+                    weatherResolvedLabel = resolved.displayLabel(),
+                    liveWeatherEnabled = true
+                )
+                persistUpdatedSettings(updated)
+                applySettingsToUi(updated)
+            } else {
+                tvWeatherStatus.text = getString(R.string.weather_status_not_found)
+            }
+        }
+    }
+
+    private fun updateWeatherStatusText(settings: PetSettings) {
+        val label = settings.weatherResolvedLabel.ifBlank { settings.weatherCity }
+        tvWeatherStatus.text = when {
+            settings.weatherLat == null || settings.weatherLon == null || label.isBlank() ->
+                getString(R.string.weather_status_none)
+            settings.liveWeatherEnabled ->
+                getString(R.string.weather_status_active, label)
+            else ->
+                getString(R.string.weather_status_saved, label)
+        }
     }
 
     private fun bindServiceControls() {
@@ -347,6 +483,16 @@ class MainActivity : AppCompatActivity() {
             tvOpacityValue.text =
                 getString(R.string.format_pet_opacity_percent, settings.opacityPercent)
 
+            val rightLimitPctInt = kotlin.math.round(
+                settings.rightZoneLimitPercent.coerceIn(
+                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
+                    PetSettings.MAX_RIGHT_ZONE_LIMIT
+                ) * 100f
+            ).toInt().coerceIn(50, 85)
+            sliderRightZoneLimit.value = rightLimitPctInt.toFloat()
+            tvRightZoneLimitValue.text =
+                getString(R.string.format_right_zone_limit_percent, rightLimitPctInt)
+
             val cameraBtnId = when (settings.cameraSide) {
                 CameraSide.LEFT -> R.id.btnCameraLeft
                 CameraSide.RIGHT -> R.id.btnCameraRight
@@ -373,6 +519,11 @@ class MainActivity : AppCompatActivity() {
             switchFullscreenAutoHide.isChecked = settings.fullscreenAutoHideEnabled
             switchPortraitPopcorn.isChecked = settings.portraitVideoPopcornEnabled
             switchMicroAndRareEvents.isChecked = settings.microAndRareEventsEnabled
+            switchLiveWeather.isChecked = settings.liveWeatherEnabled
+            if (etWeatherCity.text?.toString().orEmpty() != settings.weatherCity) {
+                etWeatherCity.setText(settings.weatherCity)
+            }
+            updateWeatherStatusText(settings)
         } finally {
             isUpdatingUiFromState = false
         }

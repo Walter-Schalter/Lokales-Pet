@@ -3,8 +3,9 @@ package com.pixelpet.companion.sprites
 import com.pixelpet.companion.engine.PetOutfit
 
 /**
- * Modular daily, seasonal, and holiday outfit overlays drawn above the base silhouette & face.
- * Every overlay stays strictly inside 24x24 bounds and uses the monochrome outline style.
+ * Modular daily, seasonal, and holiday outfit overlays drawn in cozy PetPalette colors.
+ * Headwear sits strictly 1-2+ pixels above eyes (clean forehead clearance); neckwear sits
+ * cleanly on the neck transition (rows 17-20) without covering mouth or blush.
  */
 object OutfitSprites {
 
@@ -13,83 +14,84 @@ object OutfitSprites {
         topRow: Int,
         leftCol: Int,
         vararg rows: String,
-        tracksHeadOffset: Boolean = (slot == OutfitSlot.HEAD || slot == OutfitSlot.EYES)
+        tracksHeadOffset: Boolean = (slot == OutfitSlot.HEAD || slot == OutfitSlot.EYES || slot == OutfitSlot.NECK)
     ): OutfitOverlay = OutfitOverlay(slot, topRow, leftCol, rows.toList(), tracksHeadOffset)
 
     val OVERLAYS: Map<PetOutfit, OutfitOverlay> = mapOf(
         PetOutfit.BASEBALL_CAP to outfit(
             OutfitSlot.HEAD,
-            3, 5,
-            "...#######....",
-            "..#WWWWWWW#...",
-            ".#WWWWWWWWW##.",
-            ".#############"
+            4, 4,
+            "...########.....",
+            "..#BBBBBBBB#....",
+            ".#BBIIBBBBBB#...",
+            ".##############."
         ),
         PetOutfit.BEANIE to outfit(
             OutfitSlot.HEAD,
             2, 6,
             ".....##.....",
             "...######...",
-            "..#GGGGGG#..",
-            ".#WWWWWWWW#.",
+            "..#BBBBBB#..",
+            ".#BBBBBBBB#.",
+            ".#IIIIIIII#.",
             ".##########."
         ),
         PetOutfit.NERD_GLASSES to outfit(
             OutfitSlot.EYES,
             10, 5,
-            "..............",
             ".####....####.",
-            ".#..######..#.",
-            ".#..#....#..#.",
+            "#I...####I...#",
+            "#....#..#....#",
             ".####....####."
         ),
         PetOutfit.BOW_TIE to outfit(
             OutfitSlot.NECK,
-            17, 7,
+            17, 8,
             "##....##",
-            "#W####W#",
+            "#R####R#",
             "##....##"
         ),
         PetOutfit.HEAD_LEAF to outfit(
             OutfitSlot.HEAD,
-            2, 9,
+            1, 9,
             "...###",
-            "..#WW#",
-            ".#WW#.",
-            "..#...",
-            "..#..."
+            "..#LL#",
+            ".#LL#.",
+            "..##..",
+            "...#..",
+            "...#.."
         ),
         PetOutfit.BANDANA to outfit(
             OutfitSlot.HEAD,
-            7, 4,
-            ".##############.",
-            "###GGGGGGGGGG###",
+            6, 4,
+            "..############..",
+            ".#RRRRRRRRRRRR#.",
             "################"
         ),
         PetOutfit.SCARF to outfit(
             OutfitSlot.NECK,
-            16, 4,
+            17, 4,
             ".##############.",
-            "#GGGGGGGGGGGGGG#",
-            ".########WWWW##.",
-            ".........#GG#...",
-            ".........####..."
+            "#BBBBIBBBBIBBBB#",
+            ".#########BBBB#.",
+            ".........#BIIB#.",
+            ".........######."
         ),
         PetOutfit.SPRING_FLOWER to outfit(
             OutfitSlot.HEAD,
-            2, 14,
+            2, 13,
             "..##...",
-            ".#WW#..",
-            "##GG##.",
-            ".#WW#..",
+            ".#CC#..",
+            "##YY##.",
+            ".#CC#..",
             "..##..."
         ),
         PetOutfit.SUMMER_SUN_HAT to outfit(
             OutfitSlot.HEAD,
-            2, 2,
+            3, 2,
             "......########......",
-            ".....#WWWWWWWW#.....",
-            ".....#GGGGGGGG#.....",
+            ".....#YYYYYYYY#.....",
+            ".....#RRRRRRRR#.....",
             ".##################.",
             "####################"
         ),
@@ -98,17 +100,16 @@ object OutfitSprites {
             10, 5,
             "..............",
             "##############",
-            ".#####..#####.",
-            "..###....###..",
-            ".............."
+            ".#BI##..##BI#.",
+            "..###....###.."
         ),
         PetOutfit.WINTER_KNIT_HAT_SCARF to outfit(
             OutfitSlot.HEAD,
             2, 4,
             ".......##.......",
             ".....######.....",
-            "....#WWWWWW#....",
-            "...#GGGGGGGG#...",
+            "....#BBBBBB#....",
+            "...#BIIIIIIB#...",
             "...##########...",
             "................",
             "................",
@@ -119,77 +120,80 @@ object OutfitSprites {
             "................",
             "................",
             "................",
+            "................",
             ".##############.",
-            "#GGGGGGGGGGGGGG#",
-            ".########WW####.",
-            ".........##....."
+            "#BBBBIBBBBIBBBB#",
+            ".#########BBBB#.",
+            ".........#BIIB#.",
+            ".........######."
         ),
         PetOutfit.PARTY_HAT to outfit(
             OutfitSlot.HEAD,
             0, 8,
             "...##...",
-            "..#WW#..",
-            "..#GG#..",
-            ".#WWWW#.",
-            ".#GGGG#.",
-            "#WWWWWW#",
+            "..#YY#..",
+            "..#RR#..",
+            ".#YYYY#.",
+            ".#RRRR#.",
+            "#YYYYYY#",
             "########"
         ),
         PetOutfit.SANTA_HAT to outfit(
             OutfitSlot.HEAD,
-            0, 5,
-            "......######..",
-            ".....#GGGGGG#.",
-            "....#GGGGGG##.",
-            "...#GGGGGGG#..",
+            1, 5,
+            "......#####...",
+            ".....#RRRRR##.",
+            "....#RRRRRR#W#",
+            "...#RRRRRRR##.",
             "..#WWWWWWWW#..",
-            ".###########.."
+            "..##########.."
         ),
         PetOutfit.HALLOWEEN_WITCH_HAT to outfit(
             OutfitSlot.HEAD,
-            0, 3,
+            1, 3,
             "........###.......",
             ".......#GGG#......",
             "......#GGGGG#.....",
-            ".....#WWWWWWW#....",
+            ".....#GGGGGGG#....",
+            ".....#OOOOOOO#....",
             ".################.",
             "##################"
         ),
         PetOutfit.HALLOWEEN_GHOST_SHEET to outfit(
             OutfitSlot.BODY,
-            5, 3,
-            "...##........##...",
-            "..#WW#......#WW#..",
-            "..#WWW######WWW#..",
-            ".#WWWWWWWWWWWWWW#.",
-            ".#WWWWWWWWWWWWWW#.",
-            ".#W............W#.",
-            ".#W............W#.",
-            ".#W............W#.",
-            ".#W............W#.",
-            ".#W............W#.",
-            ".#W............W#.",
-            ".#SWWWWWWWWWWWWS#.",
-            ".#WWWWWWWWWWWWWW#.",
-            ".#WWWWWWWWWWWWWW#.",
-            ".#WWWWWWWWWWWWWW#.",
-            ".#WW#WWWWWWWW#WW#.",
-            ".#WW##WW##WW##WW#.",
-            ".###..##..##..###."
+            6, 2,
+            "....############....",
+            "..##WWWWWWWWWWWW##..",
+            ".#WWWWWWWWWWWWWWWW#.",
+            "#WWWWWWWWWWWWWWWWWW#",
+            "#WW..............WW#",
+            "#WW..............WW#",
+            "#WW..............WW#",
+            "#WW..............WW#",
+            "#WW..............WW#",
+            "#WW..............WW#",
+            ".#SWWWWWWWWWWWWWWS#.",
+            "..#WWWWWWWWWWWWWW#..",
+            "..#WWWWWWWWWWWWWW#..",
+            "..#WWWWWWWWWWWWWW#..",
+            "..#SSWWWWWWWWWWSS#..",
+            "..#WW#WWWWWWWW#WW#..",
+            "..#WW##WW##WW##WW#..",
+            "..###..##..##..###.."
         ),
         PetOutfit.VALENTINE_HEARTS to outfit(
             OutfitSlot.HEAD,
-            0, 4,
+            1, 4,
             ".##.##....##.##.",
-            "#WW#WW#..#WW#WW#",
-            ".#WWW#....#WWW#.",
+            "#RR#RR#..#RR#RR#",
+            ".#RRR#....#RRR#.",
             "..###......###.."
         ),
         PetOutfit.APRIL_FOOLS_MUSTACHE to outfit(
             OutfitSlot.EYES,
             13, 6,
             "..###..###..",
-            ".#WW####WW#.",
+            ".#DD####DD#.",
             "####....####"
         ),
         PetOutfit.EASTER_BUNNY_EARS to outfit(
@@ -197,8 +201,8 @@ object OutfitSprites {
             0, 5,
             ".###......###.",
             "#WWW#....#WWW#",
-            "#WGW#....#WGW#",
-            "#WGW#....#WGW#",
+            "#WCW#....#WCW#",
+            "#WCW#....#WCW#",
             "#WWW#....#WWW#",
             ".###......###."
         )

@@ -171,8 +171,9 @@ object IdleActivityBehaviors {
             frameIntervalMs = 180L,
             moodBoosts = mapOf(DailyMood.PLAYFUL to 1.6),
             keyframes = listOf(
-                kf(PetPose.YOYO, PetEmotion.HAPPY, prop = PetProp.YOYO_DOWN, durationMs = 320L),
-                kf(PetPose.YOYO, PetEmotion.EXCITED, prop = PetProp.NONE, durationMs = 280L)
+                kf(PetPose.YOYO, PetEmotion.HAPPY, prop = PetProp.YOYO_MID, durationMs = 260L),
+                kf(PetPose.YOYO, PetEmotion.EXCITED, prop = PetProp.YOYO_DOWN, durationMs = 280L),
+                kf(PetPose.YOYO, PetEmotion.HAPPY, prop = PetProp.YOYO_MID, durationMs = 260L)
             )
         )
     )

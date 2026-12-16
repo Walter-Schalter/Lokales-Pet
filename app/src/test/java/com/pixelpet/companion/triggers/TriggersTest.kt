@@ -4,15 +4,19 @@ import com.pixelpet.companion.engine.Holiday
 import com.pixelpet.companion.engine.PetOutfit
 import com.pixelpet.companion.engine.Season
 import com.pixelpet.companion.engine.TiltDirection
+import com.pixelpet.companion.engine.VisitorKind
+import com.pixelpet.companion.engine.WeatherCondition
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.AppCategoryClassifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.random.Random
 
 class TriggersTest {
@@ -238,5 +242,105 @@ class TriggersTest {
                 com.pixelpet.companion.engine.PetLiveStatus(isNapMode = true)
             )
         )
+    }
+
+    @Test
+    fun weatherClassifierAndOpenMeteoParserWorkWithoutAndroidDependencies() {
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherClassifier.classify(95, 10f))
+        assertEquals(WeatherCondition.SNOW, WeatherClassifier.classify(71, 5f))
+        assertEquals(WeatherCondition.SNOW, WeatherClassifier.classify(85, 5f))
+        assertEquals(WeatherCondition.RAIN, WeatherClassifier.classify(51, 8f))
+        assertEquals(WeatherCondition.RAIN, WeatherClassifier.classify(61, 12f))
+        assertEquals(WeatherCondition.RAIN, WeatherClassifier.classify(80, 12f))
+        assertEquals(WeatherCondition.STRONG_WIND, WeatherClassifier.classify(3, 35f))
+        assertEquals(WeatherCondition.CLEAR_SUN, WeatherClassifier.classify(0, 5f))
+        assertEquals(WeatherCondition.CLEAR_SUN, WeatherClassifier.classify(1, 5f))
+        assertEquals(WeatherCondition.NEUTRAL, WeatherClassifier.classify(3, 8f))
+
+        val geocodingJson = """{"results":[{"id":2867714,"name":"M\u00fcnchen","latitude":48.1374,"longitude":11.5755,"country":"Germany"}]}"""
+        val geo = OpenMeteoParser.parseGeocodingResponse(geocodingJson)
+        assertNotNull(geo)
+        assertEquals("München", geo!!.name)
+        assertEquals("Germany", geo.country)
+        assertEquals(48.1374, geo.latitude, 0.0001)
+        assertEquals(11.5755, geo.longitude, 0.0001)
+
+        val forecastJson = """{"current":{"time":"2026-12-16T12:00","weather_code":61,"wind_speed_10m":14.2}}"""
+        val forecast = OpenMeteoParser.parseForecastResponse(forecastJson)
+        assertNotNull(forecast)
+        assertEquals(61, forecast!!.weatherCode)
+        assertEquals(14.2f, forecast.windSpeedKmh, 0.01f)
+
+        assertNull(OpenMeteoParser.parseGeocodingResponse("{}"))
+        assertNull(OpenMeteoParser.parseForecastResponse("invalid json"))
+    }
+
+    @Test
+    fun reunionTriggerAndDailyEventTrackersRespectThresholdsAndDailyLimits() {
+        val zone = ZoneId.of("UTC")
+        var storedOffEpoch = 0L
+        var storedOffDate = ""
+        var storedMorningDate = ""
+        val reunion = ReunionTriggerTracker(
+            loadLastScreenOffEpochMs = { storedOffEpoch },
+            saveLastScreenOffEpochMs = { storedOffEpoch = it },
+            loadLastScreenOffDateIso = { storedOffDate },
+            saveLastScreenOffDateIso = { storedOffDate = it },
+            loadLastMorningReunionDateIso = { storedMorningDate },
+            saveLastMorningReunionDateIso = { storedMorningDate = it }
+        )
+
+        val day1Afternoon = 1_765_890_000_000L // arbitrary epoch in Dec 2025/2026
+        val d1Date = java.time.Instant.ofEpochMilli(day1Afternoon).atZone(zone).toLocalDate()
+        reunion.onScreenOff(day1Afternoon, zone)
+        // < 2h same day -> false
+        assertFalse(reunion.onUnlock(day1Afternoon + 45L * 60_000L, d1Date, localHour = 15))
+        // >= 2h -> true, immediate duplicate broadcast -> false
+        assertTrue(reunion.onUnlock(day1Afternoon + 125L * 60_000L, d1Date, localHour = 17))
+        assertFalse(reunion.onUnlock(day1Afternoon + 125L * 60_000L + 500L, d1Date, localHour = 17))
+
+        // Overnight screen-off -> first morning unlock -> true, second morning unlock same day -> false
+        val nightOff = day1Afternoon + 6L * 3_600_000L
+        val nextDay = java.time.Instant.ofEpochMilli(nightOff + 45L * 60_000L).atZone(zone).toLocalDate().let {
+            if (it == d1Date) d1Date.plusDays(1) else it
+        }
+        reunion.onScreenOff(nightOff, zone)
+        assertTrue(reunion.onUnlock(nightOff + 45L * 60_000L, nextDay, localHour = 7))
+        reunion.onScreenOff(nightOff + 50L * 60_000L, zone)
+        assertFalse(reunion.onUnlock(nightOff + 95L * 60_000L, nextDay, localHour = 8))
+
+        // DailyEventTracker: 1 gift/day + alternating Chick/Kitten mini-visitor 1x/day
+        var lastGiftDate = ""
+        var lastVisitorDate = ""
+        var lastVisitorKind: VisitorKind? = null
+        val daily = DailyEventTracker(
+            loadLastGiftDateIso = { lastGiftDate },
+            saveLastGiftDateIso = { lastGiftDate = it },
+            loadLastVisitorDateIso = { lastVisitorDate },
+            saveLastVisitorDateIso = { lastVisitorDate = it },
+            loadLastVisitorKind = { lastVisitorKind },
+            saveLastVisitorKind = { lastVisitorKind = it }
+        )
+
+        val dayA = LocalDate.of(2026, 12, 16)
+        val dayB = LocalDate.of(2026, 12, 17)
+        val dayC = LocalDate.of(2026, 12, 18)
+
+        assertTrue(daily.canGiveGiftToday(dayA))
+        daily.markGiftGivenToday(dayA)
+        assertFalse(daily.canGiveGiftToday(dayA))
+        assertTrue(daily.canGiveGiftToday(dayB))
+
+        assertTrue(daily.canSpawnVisitorToday(dayA))
+        val firstKind = daily.nextVisitorKind()
+        assertEquals(VisitorKind.CHICK, firstKind)
+        daily.markVisitorSpawnedToday(dayA, firstKind)
+        assertFalse(daily.canSpawnVisitorToday(dayA))
+        assertTrue(daily.canSpawnVisitorToday(dayB))
+        val secondKind = daily.nextVisitorKind()
+        assertEquals(VisitorKind.KITTEN, secondKind)
+        daily.markVisitorSpawnedToday(dayB, secondKind)
+        assertEquals(VisitorKind.CHICK, daily.nextVisitorKind())
+        assertTrue(daily.canSpawnVisitorToday(dayC))
     }
 }

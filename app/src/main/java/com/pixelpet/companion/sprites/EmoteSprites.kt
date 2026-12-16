@@ -3,7 +3,8 @@ package com.pixelpet.companion.sprites
 import com.pixelpet.companion.engine.PetEmote
 
 /**
- * Modular 9x9 monochrome 1-bit pixel speech bubbles displayed beside the companion's head.
+ * Modular 9x9 pixel speech bubbles displayed beside the companion's head.
+ * Uses PetPalette cozy colors on warm cream fill (#FFFDF7) with #141414 outline.
  * Provides explicit left-tail and right-tail variants so inner glyphs never mirror when flipped.
  */
 object EmoteSprites {
@@ -31,50 +32,50 @@ object EmoteSprites {
     private val TEMPLATES: Map<PetEmote, EmoteTemplate> = mapOf(
         PetEmote.HEART to bubble(
             "#WW#W#WW#",
-            "#W#####W#",
-            "#W#####W#",
-            "#WW###WW#",
-            "#WWW#WWW#"
+            "#WRRWRRW#",
+            "#WRRRRRW#",
+            "#WWRRRWW#",
+            "#WWWRWWW#"
         ),
         PetEmote.EXCLAMATION to bubble(
-            "#WWW#WWW#",
-            "#WWW#WWW#",
-            "#WWW#WWW#",
+            "#WWWRWWW#",
+            "#WWWRWWW#",
+            "#WWWRWWW#",
             "#WWWWWWW#",
-            "#WWW#WWW#"
+            "#WWWRWWW#"
         ),
         PetEmote.QUESTION to bubble(
-            "#WW###WW#",
-            "#W#WWW#W#",
-            "#WWWW##W#",
+            "#WWBBBWW#",
+            "#WBWWWBW#",
+            "#WWWWBBW#",
             "#WWWWWWW#",
-            "#WWW#WWW#"
+            "#WWWBWWW#"
         ),
         PetEmote.MUSIC_NOTE to bubble(
-            "#WWW###W#",
-            "#WWW#W#W#",
-            "#WWW#WWW#",
-            "#W###WWW#",
-            "#WW##WWW#"
+            "#WWWBBBW#",
+            "#WWWBWBW#",
+            "#WWWBWWW#",
+            "#WBBBWWW#",
+            "#WWBBWWW#"
         ),
         PetEmote.ZZZ to bubble(
-            "#W#####W#",
-            "#WWWW#WW#",
-            "#WWW#WWW#",
-            "#WW#WWWW#",
-            "#W#####W#"
+            "#WBBBBBW#",
+            "#WWWWBWW#",
+            "#WWWBWWW#",
+            "#WWBWWWW#",
+            "#WBBBBBW#"
         ),
         PetEmote.STAR to bubble(
-            "#WWW#WWW#",
-            "#W#####W#",
-            "#WW###WW#",
-            "#W##W##W#",
-            "#W#WWW#W#"
+            "#WWWYWWW#",
+            "#WYYYYYW#",
+            "#WWYYYWW#",
+            "#WYYWYYW#",
+            "#WYWWWYW#"
         ),
         PetEmote.DOTS to bubble(
             "#WWWWWWW#",
             "#WWWWWWW#",
-            "#W#W#W#W#",
+            "#WGWGWGW#",
             "#WWWWWWW#",
             "#WWWWWWW#"
         )
@@ -86,16 +87,15 @@ object EmoteSprites {
     }
 
     fun composeEmotePixels(emote: PetEmote, tailOnRight: Boolean): IntArray {
-        val pixels = IntArray(EMOTE_SIZE * EMOTE_SIZE) { SpritePalette.TRANSPARENT }
+        val pixels = IntArray(EMOTE_SIZE * EMOTE_SIZE) { PetPalette.TRANSPARENT }
         val rows = rowsFor(emote, tailOnRight)
         for (y in 0 until EMOTE_SIZE) {
             val row = rows.getOrNull(y) ?: continue
             for (x in 0 until EMOTE_SIZE) {
                 val ch = row.getOrNull(x) ?: continue
-                pixels[y * EMOTE_SIZE + x] = when (ch) {
-                    '#' -> SpritePalette.BLACK
-                    'W' -> SpritePalette.WHITE
-                    else -> SpritePalette.TRANSPARENT
+                val color = PetPalette.charToColor(ch)
+                if (color != PetPalette.TRANSPARENT) {
+                    pixels[y * EMOTE_SIZE + x] = color
                 }
             }
         }

@@ -1,6 +1,7 @@
 package com.pixelpet.companion.triggers
 
 import com.pixelpet.companion.engine.TiltDirection
+import com.pixelpet.companion.engine.WeatherCondition
 
 /**
  * Neutral trigger signals sent from decoupled system/hardware/sensor monitors
@@ -8,6 +9,7 @@ import com.pixelpet.companion.engine.TiltDirection
  */
 sealed interface TriggerEvent {
     data object UnlockPresent : TriggerEvent
+    data object ReunionUnlock : TriggerEvent
     data class NotificationArrived(val isBurst: Boolean) : TriggerEvent
     data class MusicPlaybackChanged(val isPlaying: Boolean) : TriggerEvent
     data class HighVolumeDetected(val volumeRatio: Float) : TriggerEvent
@@ -29,4 +31,5 @@ sealed interface TriggerEvent {
     data class QuietModeChanged(val isQuiet: Boolean, val triggeredNow: Boolean) : TriggerEvent
     data class SPenStateChanged(val isOut: Boolean, val changedNow: Boolean = true) : TriggerEvent
     data object DeviceMotionDetected : TriggerEvent
+    data class WeatherChanged(val condition: WeatherCondition) : TriggerEvent
 }

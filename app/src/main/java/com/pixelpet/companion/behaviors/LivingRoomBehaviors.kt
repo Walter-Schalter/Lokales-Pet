@@ -325,6 +325,199 @@ object LivingRoomBehaviors {
                 kf(PetPose.WALK_A, PetEmotion.CURIOUS, prop = PetProp.DOMINO_FALLING, durationMs = 420L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.DOMINO_FALLEN, emote = PetEmote.STAR, durationMs = 950L)
             )
+        ),
+        // v0.6.0 New Living Room & Daily Activities (10 additions)
+        BehaviorDefinition(
+            id = "lr_mini_easel",
+            category = BehaviorCategory.LIVING_ROOM_CHILL,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 8_500L,
+            maxDurationMs = 12_000L,
+            cooldownMs = 30_000L,
+            weight = 1.1,
+            frameIntervalMs = 240L,
+            loopKeyframes = false,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            moodBoosts = mapOf(DailyMood.RELAXED to 1.5, DailyMood.PLAYFUL to 1.4),
+            keyframes = listOf(
+                kf(PetPose.PAINTING, PetEmotion.ATTENTIVE, prop = PetProp.MINI_EASEL_BLANK, secondaryProp = PetProp.PAINT_BRUSH, durationMs = 1_800L),
+                kf(PetPose.PAINTING, PetEmotion.CURIOUS, prop = PetProp.MINI_EASEL_PAINTING, secondaryProp = PetProp.PAINT_BRUSH, durationMs = 2_400L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.MINI_EASEL_DONE, secondaryProp = PetProp.PAINT_BRUSH, durationMs = 1_600L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.HAPPY, prop = PetProp.MINI_EASEL_DONE, emote = PetEmote.STAR, durationMs = 2_700L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_paper_plane",
+            category = BehaviorCategory.LIVING_ROOM_PLAY,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 8_200L,
+            maxDurationMs = 10_000L,
+            cooldownMs = 28_000L,
+            weight = 1.1,
+            frameIntervalMs = 180L,
+            loopKeyframes = false,
+            zoneMotion = ZoneMotionMode.NEXT_TO_CAMERA,
+            moodBoosts = mapOf(DailyMood.PLAYFUL to 1.7),
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.PAPER_PLANE_FOLD, durationMs = 1_500L),
+                kf(PetPose.SHADOW_BOX_B, PetEmotion.EXCITED, prop = PetProp.PAPER_PLANE_OUT, emote = PetEmote.EXCLAMATION, durationMs = 600L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, eyeLook = EyeLookDirection.RIGHT, durationMs = 3_600L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.PAPER_PLANE_FOLD, emote = PetEmote.STAR, durationMs = 2_500L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_campfire_marshmallow",
+            category = BehaviorCategory.LIVING_ROOM_CHILL,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 9_500L,
+            maxDurationMs = 14_500L,
+            cooldownMs = 32_000L,
+            weight = 1.1,
+            frameIntervalMs = 240L,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            timeBoosts = mapOf(TimeOfDaySlot.EVENING to 3.0, TimeOfDaySlot.NIGHT to 2.2, TimeOfDaySlot.DAYTIME to 0.45),
+            moodBoosts = mapOf(DailyMood.RELAXED to 1.7, DailyMood.SLEEPY to 1.4),
+            keyframes = listOf(
+                kf(PetPose.SIT, PetEmotion.RELAXED_CLOSED, prop = PetProp.CAMPFIRE_MARSHMALLOW, secondaryProp = PetProp.CAMPFIRE_FLAME_A, durationMs = 520L),
+                kf(PetPose.SIT, PetEmotion.HAPPY, prop = PetProp.CAMPFIRE_MARSHMALLOW, secondaryProp = PetProp.CAMPFIRE_FLAME_B, emote = PetEmote.HEART, durationMs = 520L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_rubiks_cube_solve",
+            category = BehaviorCategory.LIVING_ROOM_PLAY,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 7_500L,
+            maxDurationMs = 9_500L,
+            cooldownMs = 28_000L,
+            weight = 1.05,
+            frameIntervalMs = 220L,
+            loopKeyframes = false,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            moodBoosts = mapOf(DailyMood.ACTIVE to 1.4, DailyMood.PLAYFUL to 1.5),
+            keyframes = listOf(
+                kf(PetPose.RUBIKS_CUBE, PetEmotion.ATTENTIVE, prop = PetProp.RUBIKS_CUBE, durationMs = 1_100L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.CURIOUS, prop = PetProp.RUBIKS_CUBE_B, durationMs = 1_100L),
+                kf(PetPose.RUBIKS_CUBE, PetEmotion.ATTENTIVE, prop = PetProp.RUBIKS_CUBE, durationMs = 1_100L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.CURIOUS, prop = PetProp.RUBIKS_CUBE_B, durationMs = 1_000L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.STAR_EYES, prop = PetProp.RUBIKS_CUBE, emote = PetEmote.STAR, offsetYpx = -2, durationMs = 1_200L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.HAPPY, prop = PetProp.RUBIKS_CUBE, emote = PetEmote.STAR, durationMs = 2_200L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_soap_bubbles",
+            category = BehaviorCategory.LIVING_ROOM_PLAY,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 8_000L,
+            maxDurationMs = 10_500L,
+            cooldownMs = 28_000L,
+            weight = 1.1,
+            frameIntervalMs = 200L,
+            zoneMotion = ZoneMotionMode.NEXT_TO_CAMERA,
+            moodBoosts = mapOf(DailyMood.PLAYFUL to 1.6, DailyMood.RELAXED to 1.3),
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.CURIOUS, prop = PetProp.BUBBLE_WAND, durationMs = 520L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.BUBBLE_WAND, emote = PetEmote.STAR, durationMs = 680L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_mini_trampoline",
+            category = BehaviorCategory.LIVING_ROOM_SPORT,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 6_800L,
+            maxDurationMs = 9_500L,
+            cooldownMs = 28_000L,
+            weight = 1.1,
+            frameIntervalMs = 180L,
+            quietFriendly = false,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            moodBoosts = mapOf(DailyMood.ACTIVE to 1.7, DailyMood.PLAYFUL to 1.6),
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.MINI_TRAMPOLINE_DIP, durationMs = 260L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.HAPPY, prop = PetProp.MINI_TRAMPOLINE_FLAT, offsetYpx = -2, durationMs = 300L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.MINI_TRAMPOLINE_DIP, durationMs = 260L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.EXCITED, prop = PetProp.MINI_TRAMPOLINE_FLAT, emote = PetEmote.STAR, offsetYpx = -2, durationMs = 320L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_yoyo_blue",
+            category = BehaviorCategory.LIVING_ROOM_PLAY,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 7_000L,
+            maxDurationMs = 10_000L,
+            cooldownMs = 26_000L,
+            weight = 1.0,
+            frameIntervalMs = 190L,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            moodBoosts = mapOf(DailyMood.PLAYFUL to 1.6),
+            keyframes = listOf(
+                kf(PetPose.YOYO, PetEmotion.HAPPY, prop = PetProp.YOYO_BLUE_MID, durationMs = 250L),
+                kf(PetPose.YOYO, PetEmotion.COOL, prop = PetProp.YOYO_BLUE_DOWN, durationMs = 270L),
+                kf(PetPose.YOYO, PetEmotion.HAPPY, prop = PetProp.YOYO_BLUE_MID, durationMs = 250L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_butterfly_chase",
+            category = BehaviorCategory.LIVING_ROOM_PLAY,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 8_500L,
+            maxDurationMs = 10_500L,
+            cooldownMs = 32_000L,
+            weight = 1.05,
+            frameIntervalMs = 190L,
+            loopKeyframes = false,
+            zoneMotion = ZoneMotionMode.PATROL_HORIZONTAL,
+            timeBoosts = mapOf(TimeOfDaySlot.DAYTIME to 1.5, TimeOfDaySlot.MORNING to 1.3, TimeOfDaySlot.NIGHT to 0.2),
+            moodBoosts = mapOf(DailyMood.PLAYFUL to 1.7),
+            keyframes = listOf(
+                kf(PetPose.WALK_A, PetEmotion.EXCITED, prop = PetProp.BUTTERFLY_NET, durationMs = 1_400L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.HAPPY, prop = PetProp.BUTTERFLY_NET, offsetYpx = -1, durationMs = 1_200L),
+                kf(PetPose.WALK_B, PetEmotion.CURIOUS, prop = PetProp.BUTTERFLY_NET, durationMs = 1_400L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, prop = PetProp.BUTTERFLY_ON_HEAD, emote = PetEmote.HEART, durationMs = 2_400L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.BUTTERFLY_ON_HEAD, durationMs = 2_100L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_hula_hoop",
+            category = BehaviorCategory.LIVING_ROOM_SPORT,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 7_000L,
+            maxDurationMs = 10_500L,
+            cooldownMs = 28_000L,
+            weight = 1.05,
+            frameIntervalMs = 190L,
+            quietFriendly = false,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            moodBoosts = mapOf(DailyMood.ACTIVE to 1.5, DailyMood.PLAYFUL to 1.6),
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.HULA_HOOP_LEFT, offsetXpx = -1, durationMs = 240L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.COOL, prop = PetProp.HULA_HOOP_RIGHT, offsetXpx = 1, durationMs = 240L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "lr_pushups_and_stretch",
+            category = BehaviorCategory.LIVING_ROOM_SPORT,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 7_500L,
+            maxDurationMs = 9_500L,
+            cooldownMs = 30_000L,
+            weight = 1.05,
+            frameIntervalMs = 220L,
+            loopKeyframes = false,
+            quietFriendly = false,
+            zoneMotion = ZoneMotionMode.RANDOM_SPOT_IN_ZONE,
+            timeBoosts = mapOf(TimeOfDaySlot.MORNING to 1.7, TimeOfDaySlot.DAYTIME to 1.3),
+            moodBoosts = mapOf(DailyMood.ACTIVE to 1.7),
+            keyframes = listOf(
+                kf(PetPose.STRETCH, PetEmotion.RELAXED_CLOSED, durationMs = 1_100L),
+                kf(PetPose.PUSHUP_UP, PetEmotion.ATTENTIVE, durationMs = 450L),
+                kf(PetPose.PUSHUP_DOWN, PetEmotion.ATTENTIVE, durationMs = 450L),
+                kf(PetPose.PUSHUP_UP, PetEmotion.ATTENTIVE, durationMs = 450L),
+                kf(PetPose.PUSHUP_DOWN, PetEmotion.EXHAUSTED, durationMs = 450L),
+                kf(PetPose.PUSHUP_UP, PetEmotion.ATTENTIVE, durationMs = 450L),
+                kf(PetPose.PUSHUP_DOWN, PetEmotion.EXHAUSTED, durationMs = 450L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.EXHAUSTED, prop = PetProp.SWEAT_DROP_A, durationMs = 1_200L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.HAPPY, emote = PetEmote.STAR, durationMs = 2_400L)
+            )
         )
     )
 }

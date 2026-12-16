@@ -26,6 +26,15 @@ data class AccessibilityWorldSnapshot(
 )
 
 /**
+ * Live state for the right status-bar boundary calibration helper line.
+ */
+data class ZoneCalibrationState(
+    val isDragging: Boolean = false,
+    val rightLimitPercent: Float = PetSettings.DEFAULT_RIGHT_ZONE_LIMIT,
+    val lastInteractionUptimeMs: Long = 0L
+)
+
+/**
  * Neutral signal pulses emitted from AccessibilityService or sensors.
  */
 sealed interface WorldSignal {
@@ -54,6 +63,9 @@ object PetWorldState {
     private val _accessibilityWorld = MutableStateFlow(AccessibilityWorldSnapshot())
     val accessibilityWorld: StateFlow<AccessibilityWorldSnapshot> = _accessibilityWorld.asStateFlow()
 
+    private val _zoneCalibration = MutableStateFlow(ZoneCalibrationState())
+    val zoneCalibration: StateFlow<ZoneCalibrationState> = _zoneCalibration.asStateFlow()
+
     private val _signals = MutableSharedFlow<WorldSignal>(extraBufferCapacity = 64)
     val signals: SharedFlow<WorldSignal> = _signals.asSharedFlow()
 
@@ -68,6 +80,18 @@ object PetWorldState {
 
     private val _openActionBarRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val openActionBarRequests: SharedFlow<Unit> = _openActionBarRequests.asSharedFlow()
+
+    fun updateZoneCalibration(
+        isDragging: Boolean,
+        rightLimitPercent: Float,
+        uptimeMs: Long
+    ) {
+        _zoneCalibration.value = ZoneCalibrationState(
+            isDragging = isDragging,
+            rightLimitPercent = rightLimitPercent,
+            lastInteractionUptimeMs = uptimeMs
+        )
+    }
 
     fun updateLiveStatus(status: com.pixelpet.companion.engine.PetLiveStatus) {
         _liveStatus.value = status

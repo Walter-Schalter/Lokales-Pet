@@ -2,14 +2,16 @@ package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.BehaviorDefinition
 import com.pixelpet.companion.behaviors.BehaviorRegistry
-import com.pixelpet.companion.behaviors.RareEventBehaviors
+import com.pixelpet.companion.behaviors.ReunionAndGiftBehaviors
+import com.pixelpet.companion.behaviors.WeatherBehaviors
 import com.pixelpet.companion.state.ActivityLevel
 import kotlin.random.Random
 
 /**
  * Central behavior selection engine backed by BehaviorRegistry.
  * Handles category anti-repeat history, cooldowns, rotating DailyMood (strictly cute faces),
- * Silent/DND quiet weighting, Seasons/Holidays, and 25-45s continuous session rotation.
+ * Silent/DND quiet weighting, Seasons/Holidays, Weather reactions, Ultra-Rare Portal/Rare events,
+ * Clumsy activity twists (~11%), Daily Gifts, and 25-45s continuous session rotation.
  */
 class BehaviorDirector(
     private val random: Random = Random.Default
@@ -102,14 +104,15 @@ class BehaviorDirector(
         allowMicroAndRare: Boolean,
         season: Season? = null,
         holiday: Holiday = Holiday.NONE,
-        quietMode: Boolean = false
+        quietMode: Boolean = false,
+        weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL
     ): BehaviorDefinition? {
         if (!allowMicroAndRare) return null
         val mood = currentDailyMood(nowMs)
 
-        // Low-chance ultra-rare roll respecting global 4h & per-event cooldowns
+        // Low-chance ultra-rare roll respecting global 4h & per-event cooldowns (includes Portal events)
         val rareEligible = if (nowMs - lastGlobalRareEventMs >= ULTRA_RARE_GLOBAL_COOLDOWN_MS) {
-            RareEventBehaviors.ALL.filter { def ->
+            BehaviorRegistry.ALL_ULTRA_RARE_EVENTS.filter { def ->
                 (!def.requiresCameraCutout || hasCameraCutout) &&
                     isOffCooldown(def, nowMs) &&
                     def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
@@ -137,6 +140,31 @@ class BehaviorDirector(
             }
         }
 
+        // Occasional live weather reaction when weather condition is active
+        if (weatherCondition != WeatherCondition.NEUTRAL) {
+            val weatherEligible = WeatherBehaviors.forCondition(weatherCondition).filter { def ->
+                isOffCooldown(def, nowMs) &&
+                    def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
+            }
+            if (weatherEligible.isNotEmpty() && random.nextDouble() < WEATHER_TRIGGER_CHANCE) {
+                val weatherDef = selectWeightedWithHistory(
+                    category = BehaviorCategory.WEATHER,
+                    candidates = weatherEligible,
+                    nowMs = nowMs,
+                    timeSlot = timeSlot,
+                    mood = mood,
+                    season = season,
+                    holiday = holiday,
+                    quietMode = quietMode,
+                    respectCooldown = true
+                )
+                if (weatherDef != null) {
+                    markExecuted(weatherDef, nowMs)
+                    return weatherDef
+                }
+            }
+        }
+
         val microPool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
             (!def.requiresCameraCutout || hasCameraCutout) &&
                 def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
@@ -150,8 +178,10 @@ class BehaviorDirector(
             holiday = holiday,
             quietMode = quietMode
         ) ?: return null
-        markExecuted(selected, nowMs)
-        return selected
+
+        val finalChoice = maybeSubstituteClumsy(selected, nowMs)
+        markExecuted(finalChoice, nowMs)
+        return finalChoice
     }
 
     fun pickNextAfterSkip(
@@ -190,6 +220,14 @@ class BehaviorDirector(
             holiday = holiday,
             quietMode = quietMode
         ) ?: return null
+        markExecuted(chosen, nowMs)
+        return chosen
+    }
+
+    fun pickDailyGift(nowMs: Long): BehaviorDefinition? {
+        val pool = ReunionAndGiftBehaviors.DAILY_GIFTS
+        if (pool.isEmpty()) return null
+        val chosen = pool[random.nextInt(pool.size)]
         markExecuted(chosen, nowMs)
         return chosen
     }
@@ -247,11 +285,15 @@ class BehaviorDirector(
         return when (def.category) {
             // Fixed reactions & 25-45s continuous session pools hold exact configured spans
             BehaviorCategory.UNLOCK,
+            BehaviorCategory.REUNION,
+            BehaviorCategory.DAILY_GIFT,
             BehaviorCategory.NOTIFICATION,
             BehaviorCategory.CHARGING,
             BehaviorCategory.BATTERY_FULL,
             BehaviorCategory.SYSTEM_REACTION,
             BehaviorCategory.RARE_EVENT,
+            BehaviorCategory.PORTAL,
+            BehaviorCategory.WEATHER,
             BehaviorCategory.MUSIC,
             BehaviorCategory.KEYBOARD,
             BehaviorCategory.SOCIAL_VIDEO,
@@ -304,6 +346,13 @@ class BehaviorDirector(
         lastExecutedMs.clear()
         recentByCategory.clear()
         lastGlobalRareEventMs = Long.MIN_VALUE / 2
+    }
+
+    private fun maybeSubstituteClumsy(selected: BehaviorDefinition, nowMs: Long): BehaviorDefinition {
+        val clumsyId = ReunionAndGiftBehaviors.clumsySubstituteId(selected.id) ?: return selected
+        if (random.nextDouble() >= ReunionAndGiftBehaviors.CLUMSY_CHANCE) return selected
+        val clumsyDef = BehaviorRegistry.get(clumsyId) ?: return selected
+        return if (isOffCooldown(clumsyDef, nowMs)) clumsyDef else selected
     }
 
     private fun selectWeightedFromIdle(
@@ -411,6 +460,7 @@ class BehaviorDirector(
     companion object {
         const val ULTRA_RARE_GLOBAL_COOLDOWN_MS = 4L * 60L * 60L * 1000L
         const val ULTRA_RARE_TRIGGER_CHANCE = 0.035
+        const val WEATHER_TRIGGER_CHANCE = 0.26
         const val MOOD_ROTATION_MIN_MS = 2L * 60L * 60L * 1000L
         const val MOOD_ROTATION_MAX_MS = 4L * 60L * 60L * 1000L
         const val NIGHT_SLEEP_THRESHOLD_MS = 18_000L

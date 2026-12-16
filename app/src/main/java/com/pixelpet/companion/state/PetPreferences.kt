@@ -3,6 +3,7 @@ package com.pixelpet.companion.state
 import android.content.Context
 import android.content.SharedPreferences
 import com.pixelpet.companion.engine.CameraSide
+import com.pixelpet.companion.engine.VisitorKind
 
 /**
  * Controls average pauses between idle activities and subtle micro-motions.
@@ -14,13 +15,14 @@ enum class ActivityLevel(val pauseScale: Float) {
 }
 
 /**
- * Persistent user settings for the Phase 2/3/4 companion.
+ * Persistent user settings for the v0.6.0 companion.
  * Note: Opacity never drops automatically on scroll/typing; user controls base opacity here.
  * Touch interaction defaults strictly to OFF (FLAG_NOT_TOUCHABLE active).
  */
 data class PetSettings(
     val sizeDp: Int = DEFAULT_SIZE_DP,
     val opacityPercent: Int = MAX_OPACITY_PERCENT,
+    val rightZoneLimitPercent: Float = DEFAULT_RIGHT_ZONE_LIMIT,
     val cameraSide: CameraSide = CameraSide.RIGHT,
     val activityLevel: ActivityLevel = ActivityLevel.NORMAL,
     val touchInteractionEnabled: Boolean = false,
@@ -31,16 +33,30 @@ data class PetSettings(
     val fullscreenAutoHideEnabled: Boolean = true,
     val portraitVideoPopcornEnabled: Boolean = true,
     val microAndRareEventsEnabled: Boolean = true,
-    val homebaseTriggersEnabled: Boolean = true
+    val homebaseTriggersEnabled: Boolean = true,
+    val liveWeatherEnabled: Boolean = false,
+    val weatherCity: String = "",
+    val weatherLat: Double? = null,
+    val weatherLon: Double? = null,
+    val weatherResolvedLabel: String = ""
 ) {
     companion object {
         const val MIN_SIZE_DP = 24
-        const val DEFAULT_SIZE_DP = 36
+        const val DEFAULT_SIZE_DP = 35
         const val MAX_SIZE_DP = 56
         const val MIN_OPACITY_PERCENT = 30
         const val MAX_OPACITY_PERCENT = 100
+        const val MIN_RIGHT_ZONE_LIMIT = 0.50f
+        const val DEFAULT_RIGHT_ZONE_LIMIT = 0.72f
+        const val MAX_RIGHT_ZONE_LIMIT = 0.85f
     }
 }
+
+data class CachedWeatherSnapshot(
+    val fetchedAtEpochMs: Long,
+    val weatherCode: Int,
+    val windSpeedKmh: Float
+)
 
 class PetPreferences(context: Context) {
 
@@ -52,6 +68,8 @@ class PetPreferences(context: Context) {
             .coerceIn(PetSettings.MIN_SIZE_DP, PetSettings.MAX_SIZE_DP)
         val opacityPercent = prefs.getInt(KEY_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
             .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
+        val rightZoneLimit = prefs.getFloat(KEY_RIGHT_ZONE_LIMIT, PetSettings.DEFAULT_RIGHT_ZONE_LIMIT)
+            .coerceIn(PetSettings.MIN_RIGHT_ZONE_LIMIT, PetSettings.MAX_RIGHT_ZONE_LIMIT)
         val cameraSideName = prefs.getString(KEY_CAMERA_SIDE, CameraSide.RIGHT.name)
         val cameraSide = runCatching { CameraSide.valueOf(cameraSideName ?: CameraSide.RIGHT.name) }
             .getOrDefault(CameraSide.RIGHT)
@@ -60,9 +78,14 @@ class PetPreferences(context: Context) {
             ActivityLevel.valueOf(activityLevelName ?: ActivityLevel.NORMAL.name)
         }.getOrDefault(ActivityLevel.NORMAL)
 
+        val hasLatLon = prefs.contains(KEY_WEATHER_LAT) && prefs.contains(KEY_WEATHER_LON)
+        val lat = if (hasLatLon) Double.fromBits(prefs.getLong(KEY_WEATHER_LAT, 0L)) else null
+        val lon = if (hasLatLon) Double.fromBits(prefs.getLong(KEY_WEATHER_LON, 0L)) else null
+
         return PetSettings(
             sizeDp = sizeDp,
             opacityPercent = opacityPercent,
+            rightZoneLimitPercent = rightZoneLimit,
             cameraSide = cameraSide,
             activityLevel = activityLevel,
             touchInteractionEnabled = prefs.getBoolean(KEY_TOUCH_INTERACTION, false),
@@ -73,12 +96,17 @@ class PetPreferences(context: Context) {
             fullscreenAutoHideEnabled = prefs.getBoolean(KEY_FULLSCREEN_AUTO_HIDE, true),
             portraitVideoPopcornEnabled = prefs.getBoolean(KEY_PORTRAIT_POPCORN, true),
             microAndRareEventsEnabled = prefs.getBoolean(KEY_MICRO_AND_RARE_EVENTS, true),
-            homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true)
+            homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true),
+            liveWeatherEnabled = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false),
+            weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
+            weatherLat = lat,
+            weatherLon = lon,
+            weatherResolvedLabel = prefs.getString(KEY_WEATHER_RESOLVED_LABEL, "").orEmpty()
         )
     }
 
     fun saveSettings(settings: PetSettings) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putInt(
                 KEY_SIZE_DP,
                 settings.sizeDp.coerceIn(PetSettings.MIN_SIZE_DP, PetSettings.MAX_SIZE_DP)
@@ -88,6 +116,13 @@ class PetPreferences(context: Context) {
                 settings.opacityPercent.coerceIn(
                     PetSettings.MIN_OPACITY_PERCENT,
                     PetSettings.MAX_OPACITY_PERCENT
+                )
+            )
+            .putFloat(
+                KEY_RIGHT_ZONE_LIMIT,
+                settings.rightZoneLimitPercent.coerceIn(
+                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
+                    PetSettings.MAX_RIGHT_ZONE_LIMIT
                 )
             )
             .putString(KEY_CAMERA_SIDE, settings.cameraSide.name)
@@ -101,7 +136,18 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_PORTRAIT_POPCORN, settings.portraitVideoPopcornEnabled)
             .putBoolean(KEY_MICRO_AND_RARE_EVENTS, settings.microAndRareEventsEnabled)
             .putBoolean(KEY_HOMEBASE_TRIGGERS, settings.homebaseTriggersEnabled)
-            .apply()
+            .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
+            .putString(KEY_WEATHER_CITY, settings.weatherCity)
+            .putString(KEY_WEATHER_RESOLVED_LABEL, settings.weatherResolvedLabel)
+
+        if (settings.weatherLat != null && settings.weatherLon != null) {
+            editor.putLong(KEY_WEATHER_LAT, settings.weatherLat.toBits())
+            editor.putLong(KEY_WEATHER_LON, settings.weatherLon.toBits())
+        } else {
+            editor.remove(KEY_WEATHER_LAT)
+            editor.remove(KEY_WEATHER_LON)
+        }
+        editor.apply()
     }
 
     fun isPetPaused(): Boolean = prefs.getBoolean(KEY_PAUSED, false)
@@ -116,6 +162,66 @@ class PetPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_OVERLAY_DESIRED, active).apply()
     }
 
+    // Weather cache persistence
+    fun loadCachedWeather(): CachedWeatherSnapshot? {
+        if (!prefs.contains(KEY_WEATHER_CACHE_EPOCH)) return null
+        return CachedWeatherSnapshot(
+            fetchedAtEpochMs = prefs.getLong(KEY_WEATHER_CACHE_EPOCH, 0L),
+            weatherCode = prefs.getInt(KEY_WEATHER_CACHE_CODE, -1),
+            windSpeedKmh = prefs.getFloat(KEY_WEATHER_CACHE_WIND, 0f)
+        )
+    }
+
+    fun saveCachedWeather(snapshot: CachedWeatherSnapshot) {
+        prefs.edit()
+            .putLong(KEY_WEATHER_CACHE_EPOCH, snapshot.fetchedAtEpochMs)
+            .putInt(KEY_WEATHER_CACHE_CODE, snapshot.weatherCode)
+            .putFloat(KEY_WEATHER_CACHE_WIND, snapshot.windSpeedKmh)
+            .apply()
+    }
+
+    // Reunion persistence
+    fun getLastScreenOffEpochMs(): Long = prefs.getLong(KEY_LAST_SCREEN_OFF_EPOCH, 0L)
+
+    fun setLastScreenOffEpochMs(epochMs: Long) {
+        prefs.edit().putLong(KEY_LAST_SCREEN_OFF_EPOCH, epochMs).apply()
+    }
+
+    fun getLastScreenOffDateIso(): String = prefs.getString(KEY_LAST_SCREEN_OFF_DATE, "").orEmpty()
+
+    fun setLastScreenOffDateIso(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_SCREEN_OFF_DATE, dateIso).apply()
+    }
+
+    fun getLastMorningReunionDateIso(): String =
+        prefs.getString(KEY_LAST_MORNING_REUNION_DATE, "").orEmpty()
+
+    fun setLastMorningReunionDateIso(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_MORNING_REUNION_DATE, dateIso).apply()
+    }
+
+    // Daily Gift & Mini-Visitor persistence
+    fun getLastGiftDateIso(): String = prefs.getString(KEY_LAST_GIFT_DATE, "").orEmpty()
+
+    fun setLastGiftDateIso(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_GIFT_DATE, dateIso).apply()
+    }
+
+    fun getLastVisitorDateIso(): String = prefs.getString(KEY_LAST_VISITOR_DATE, "").orEmpty()
+
+    fun setLastVisitorDateIso(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_VISITOR_DATE, dateIso).apply()
+    }
+
+    fun getLastVisitorKind(): VisitorKind? {
+        val raw = prefs.getString(KEY_LAST_VISITOR_KIND, null) ?: return null
+        return runCatching { VisitorKind.valueOf(raw) }.getOrNull()
+    }
+
+    fun setLastVisitorKind(kind: VisitorKind) {
+        prefs.edit().putString(KEY_LAST_VISITOR_KIND, kind.name).apply()
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -128,6 +234,7 @@ class PetPreferences(context: Context) {
         const val PREFS_NAME = "pixel_pet_prefs"
         private const val KEY_SIZE_DP = "size_dp"
         private const val KEY_OPACITY_PERCENT = "opacity_percent"
+        private const val KEY_RIGHT_ZONE_LIMIT = "right_zone_limit_percent"
         private const val KEY_CAMERA_SIDE = "camera_side"
         private const val KEY_ACTIVITY_LEVEL = "activity_level"
         private const val KEY_TOUCH_INTERACTION = "touch_interaction_enabled"
@@ -139,6 +246,20 @@ class PetPreferences(context: Context) {
         private const val KEY_PORTRAIT_POPCORN = "portrait_video_popcorn_enabled"
         private const val KEY_MICRO_AND_RARE_EVENTS = "micro_and_rare_events_enabled"
         private const val KEY_HOMEBASE_TRIGGERS = "homebase_triggers_enabled"
+        private const val KEY_LIVE_WEATHER_ENABLED = "live_weather_enabled"
+        private const val KEY_WEATHER_CITY = "weather_city"
+        private const val KEY_WEATHER_LAT = "weather_lat_bits"
+        private const val KEY_WEATHER_LON = "weather_lon_bits"
+        private const val KEY_WEATHER_RESOLVED_LABEL = "weather_resolved_label"
+        private const val KEY_WEATHER_CACHE_EPOCH = "weather_cache_epoch"
+        private const val KEY_WEATHER_CACHE_CODE = "weather_cache_code"
+        private const val KEY_WEATHER_CACHE_WIND = "weather_cache_wind"
+        private const val KEY_LAST_SCREEN_OFF_EPOCH = "last_screen_off_epoch"
+        private const val KEY_LAST_SCREEN_OFF_DATE = "last_screen_off_date"
+        private const val KEY_LAST_MORNING_REUNION_DATE = "last_morning_reunion_date"
+        private const val KEY_LAST_GIFT_DATE = "last_gift_date"
+        private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
+        private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"
         private const val KEY_PAUSED = "pet_paused"
         private const val KEY_OVERLAY_DESIRED = "overlay_desired_active"
     }

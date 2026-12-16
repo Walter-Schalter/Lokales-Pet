@@ -8,24 +8,28 @@ import com.pixelpet.companion.sprites.IdleActivitySprites
 import com.pixelpet.companion.sprites.OutfitOverlay
 import com.pixelpet.companion.sprites.OutfitSlot
 import com.pixelpet.companion.sprites.OutfitSprites
+import com.pixelpet.companion.sprites.PetPalette
 import com.pixelpet.companion.sprites.PropOverlay
 import com.pixelpet.companion.sprites.PropSprites
 import com.pixelpet.companion.sprites.RareEventSprites
 import com.pixelpet.companion.sprites.SpritePalette
+import com.pixelpet.companion.sprites.VisitorSprites
 
 interface PetSpriteProvider {
     fun getBitmap(appearance: PetAppearance): Bitmap
     fun getEmoteBitmap(emote: PetEmote, tailOnRight: Boolean): Bitmap
+    fun getVisitorBitmap(kind: VisitorKind, frame: VisitorFrame): Bitmap
     fun release()
 }
 
 /**
  * Slim compositor combining:
- * 1) Base 24x24 silhouette (`BaseSprites`)
- * 2) 12x6 friendly face layer (`BaseSprites`)
- * 3) Modular Outfit overlay (`OutfitSprites`) with automatic prop/pose collision hiding
+ * 1) Base 24x24 Chibi silhouette (`BaseSprites`)
+ * 2) 12x6 friendly solid-eye face layer (`BaseSprites`, 2-frame blink support)
+ * 3) Modular cozy-palette Outfit overlay (`OutfitSprites`) with automatic prop/pose collision hiding
  * 4) Primary & secondary Prop overlays (`PropSprites` / `IdleActivitySprites` / `RareEventSprites`)
- * 5) Modular 9x9 1-bit pixel speech bubbles (`EmoteSprites`) rendered beside the head
+ * 5) Modular 9x9 colorized pixel speech bubbles (`EmoteSprites`)
+ * 6) Tiny 7x7 mini-visitor sprites (`VisitorSprites`)
  */
 class SpriteRenderer : PetSpriteProvider {
 
@@ -44,6 +48,18 @@ class SpriteRenderer : PetSpriteProvider {
             eldest: MutableMap.MutableEntry<Pair<PetEmote, Boolean>, Bitmap>
         ): Boolean {
             if (size > MAX_CACHED_EMOTES) {
+                eldest.value.recycle()
+                return true
+            }
+            return false
+        }
+    }
+
+    private val visitorCache = object : LinkedHashMap<Pair<VisitorKind, VisitorFrame>, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<Pair<VisitorKind, VisitorFrame>, Bitmap>
+        ): Boolean {
+            if (size > MAX_CACHED_VISITORS) {
                 eldest.value.recycle()
                 return true
             }
@@ -85,26 +101,45 @@ class SpriteRenderer : PetSpriteProvider {
         return bitmap
     }
 
+    override fun getVisitorBitmap(kind: VisitorKind, frame: VisitorFrame): Bitmap {
+        val key = kind to frame
+        visitorCache[key]?.let { existing ->
+            if (!existing.isRecycled) return existing
+            visitorCache.remove(key)
+        }
+        val pixels = VisitorSprites.composeVisitorPixels(kind, frame)
+        val bitmap = Bitmap.createBitmap(
+            pixels,
+            VISITOR_SIZE,
+            VISITOR_SIZE,
+            Bitmap.Config.ARGB_8888
+        )
+        visitorCache[key] = bitmap
+        return bitmap
+    }
+
     override fun release() {
         bitmapCache.values.forEach { bitmap ->
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
         bitmapCache.clear()
         emoteCache.values.forEach { bitmap ->
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
         emoteCache.clear()
+        visitorCache.values.forEach { bitmap ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        visitorCache.clear()
     }
 
     companion object {
         const val GRID_SIZE = SpritePalette.GRID_SIZE
         const val EMOTE_SIZE = EmoteSprites.EMOTE_SIZE
+        const val VISITOR_SIZE = VisitorSprites.VISITOR_SIZE
         private const val MAX_CACHED_BITMAPS = 128
         private const val MAX_CACHED_EMOTES = 24
+        private const val MAX_CACHED_VISITORS = 16
 
         private val OUTFIT_SUPPRESSING_POSES = setOf(
             PetPose.HANDSTAND,
@@ -113,7 +148,15 @@ class SpriteRenderer : PetSpriteProvider {
             PetPose.UPSIDE_DOWN_CAMERA,
             PetPose.DUCK_DODGE,
             PetPose.LYING_BELLY,
-            PetPose.LYING_BELLY_KICK
+            PetPose.LYING_BELLY_KICK,
+            PetPose.CURLED_UP,
+            PetPose.PUSHUP_DOWN,
+            PetPose.PUSHUP_UP,
+            PetPose.PORTAL_SHRINK_A,
+            PetPose.PORTAL_SHRINK_B,
+            PetPose.PORTAL_EMPTY,
+            PetPose.PEEK_PORTAL,
+            PetPose.SIT_BUMP
         )
 
         private val HEAD_CONFLICTING_PROPS = setOf(
@@ -125,7 +168,13 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.UFO_BEAM,
             PetProp.PILOT_GOGGLES,
             PetProp.CHEF_PAN_DOWN,
-            PetProp.CHEF_PAN_FLIP
+            PetProp.CHEF_PAN_FLIP,
+            PetProp.PANCAKE_ON_HEAD,
+            PetProp.BUTTERFLY_ON_HEAD,
+            PetProp.UMBRELLA_BLUE,
+            PetProp.UMBRELLA_RED,
+            PetProp.PORTAL_UFO_EMERGE,
+            PetProp.PORTAL_UFO_RETREAT
         )
 
         private val EYES_CONFLICTING_PROPS = setOf(
@@ -134,6 +183,10 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.BINOCULARS,
             PetProp.CINEMA_3D_GLASSES,
             PetProp.PILOT_GOGGLES
+        )
+
+        private val NECK_CONFLICTING_PROPS = setOf(
+            PetProp.WEATHER_BLUE_SCARF
         )
 
         fun composeEmotePixels(emote: PetEmote, tailOnRight: Boolean): IntArray =
@@ -156,7 +209,7 @@ class SpriteRenderer : PetSpriteProvider {
                 OutfitSlot.HEAD -> p1 !in HEAD_CONFLICTING_PROPS && p2 !in HEAD_CONFLICTING_PROPS
                 OutfitSlot.EYES -> p1 !in EYES_CONFLICTING_PROPS && p2 !in EYES_CONFLICTING_PROPS
                 OutfitSlot.BODY -> p1 == PetProp.NONE && p2 == PetProp.NONE
-                OutfitSlot.NECK -> true
+                OutfitSlot.NECK -> p1 !in NECK_CONFLICTING_PROPS && p2 !in NECK_CONFLICTING_PROPS
             }
         }
 
@@ -164,26 +217,32 @@ class SpriteRenderer : PetSpriteProvider {
          * Pure-Kotlin composition routine returning a 24x24 ARGB pixel array.
          */
         fun composePixels(appearance: PetAppearance): IntArray {
-            val raw = IntArray(GRID_SIZE * GRID_SIZE) { SpritePalette.TRANSPARENT }
+            val raw = IntArray(GRID_SIZE * GRID_SIZE) { PetPalette.TRANSPARENT }
             val body = BaseSprites.BODY_LAYERS[appearance.pose]
                 ?: BaseSprites.BODY_LAYERS.getValue(PetPose.IDLE)
 
-            // 1. Base 24x24 body silhouette
+            // 1. Base 24x24 Chibi body silhouette
             for (y in 0 until GRID_SIZE) {
                 val row = body.rows.getOrNull(y) ?: continue
                 for (x in 0 until GRID_SIZE) {
                     val ch = row.getOrNull(x) ?: continue
-                    val color = SpritePalette.charToColor(ch)
-                    if (color != SpritePalette.TRANSPARENT) {
+                    val color = PetPalette.charToColor(ch)
+                    if (color != PetPalette.TRANSPARENT) {
                         raw[y * GRID_SIZE + x] = color
                     }
                 }
             }
 
-            // 2. Swappable 12x6 face layer (blink -> emotion -> subtle gaze override)
+            // 2. Swappable 12x6 face layer (2-frame blink -> emotion -> subtle gaze override)
             if (body.drawFace) {
+                val resolvedBlink = when {
+                    appearance.blinkPhase != BlinkPhase.NONE -> appearance.blinkPhase
+                    appearance.isBlinking -> BlinkPhase.CLOSED
+                    else -> BlinkPhase.NONE
+                }
                 val face: FaceLayer? = when {
-                    appearance.isBlinking -> BaseSprites.BLINK_FACE_LAYER
+                    resolvedBlink == BlinkPhase.HALF -> BaseSprites.BLINK_HALF_FACE_LAYER
+                    resolvedBlink == BlinkPhase.CLOSED -> BaseSprites.BLINK_FACE_LAYER
                     appearance.emotion == PetEmotion.NEUTRAL &&
                         appearance.eyeLook != EyeLookDirection.CENTER ->
                         BaseSprites.GAZE_FACE_LAYERS[appearance.eyeLook]
@@ -196,8 +255,8 @@ class SpriteRenderer : PetSpriteProvider {
                         if (targetY !in 0 until GRID_SIZE) continue
                         for (fx in 0 until SpritePalette.FACE_WIDTH) {
                             val ch = row.getOrNull(fx) ?: continue
-                            val color = SpritePalette.charToColor(ch)
-                            if (color != SpritePalette.TRANSPARENT) {
+                            val color = PetPalette.charToColor(ch)
+                            if (color != PetPalette.TRANSPARENT) {
                                 val targetX = body.faceLeft + fx
                                 if (targetX in 0 until GRID_SIZE) {
                                     raw[targetY * GRID_SIZE + targetX] = color
@@ -208,7 +267,7 @@ class SpriteRenderer : PetSpriteProvider {
                 }
             }
 
-            // 3. Modular outfit overlay (automatically tracks vertical head squish & suppresses on collisions)
+            // 3. Modular outfit overlay (tracks vertical head squish & suppresses on collisions)
             if (shouldRenderOutfit(appearance)) {
                 val outfitOverlay = OutfitSprites.OVERLAYS[appearance.outfit]
                 if (outfitOverlay != null) {
@@ -222,13 +281,13 @@ class SpriteRenderer : PetSpriteProvider {
             applyProp(raw, findPropOverlay(appearance.prop))
             applyProp(raw, findPropOverlay(appearance.secondaryProp))
 
-            // 5. Optional micro-offset inside the 24x24 frame (e.g., tilt lean / vibrate without layout jump)
+            // 5. Optional micro-offset inside the 24x24 frame
             val dx = appearance.offsetXpx
             val dy = appearance.offsetYpx
             if (dx == 0 && dy == 0) {
                 return raw
             }
-            val shifted = IntArray(GRID_SIZE * GRID_SIZE) { SpritePalette.TRANSPARENT }
+            val shifted = IntArray(GRID_SIZE * GRID_SIZE) { PetPalette.TRANSPARENT }
             for (y in 0 until GRID_SIZE) {
                 val ny = y + dy
                 if (ny !in 0 until GRID_SIZE) continue
@@ -251,8 +310,8 @@ class SpriteRenderer : PetSpriteProvider {
                 val targetY = overlay.topRow + rIdx + shiftY
                 if (targetY !in 0 until GRID_SIZE) return@forEachIndexed
                 for (cIdx in row.indices) {
-                    val color = SpritePalette.charToColor(row[cIdx])
-                    if (color != SpritePalette.TRANSPARENT) {
+                    val color = PetPalette.charToColor(row[cIdx])
+                    if (color != PetPalette.TRANSPARENT) {
                         val targetX = overlay.leftCol + cIdx + shiftX
                         if (targetX in 0 until GRID_SIZE) {
                             buffer[targetY * GRID_SIZE + targetX] = color
@@ -268,8 +327,8 @@ class SpriteRenderer : PetSpriteProvider {
                 val targetY = overlay.topRow + rIdx
                 if (targetY !in 0 until GRID_SIZE) return@forEachIndexed
                 for (cIdx in row.indices) {
-                    val color = SpritePalette.charToColor(row[cIdx])
-                    if (color != SpritePalette.TRANSPARENT) {
+                    val color = PetPalette.charToColor(row[cIdx])
+                    if (color != PetPalette.TRANSPARENT) {
                         val targetX = overlay.leftCol + cIdx
                         if (targetX in 0 until GRID_SIZE) {
                             buffer[targetY * GRID_SIZE + targetX] = color

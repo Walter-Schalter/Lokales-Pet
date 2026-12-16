@@ -35,20 +35,27 @@ import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
 import com.pixelpet.companion.state.WorldSignal
+import com.pixelpet.companion.state.ZoneCalibrationState
 import com.pixelpet.companion.triggers.AudioAndVolumeTriggerMonitor
 import com.pixelpet.companion.triggers.BatteryAndScreenTriggerMonitor
 import com.pixelpet.companion.triggers.BluetoothAudioTriggerMonitor
 import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
 import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
+import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.NotificationBurstTracker
+import com.pixelpet.companion.triggers.ReunionTriggerTracker
 import com.pixelpet.companion.triggers.RingerAndDndTriggerMonitor
 import com.pixelpet.companion.triggers.SPenTriggerMonitor
 import com.pixelpet.companion.triggers.ScrollTracker
 import com.pixelpet.companion.triggers.ShakeTriggerMonitor
 import com.pixelpet.companion.triggers.TriggerEvent
+import com.pixelpet.companion.triggers.WeatherTriggerMonitor
 import com.pixelpet.companion.ui.MainActivity
 import com.pixelpet.companion.ui.PetActionBarController
 import com.pixelpet.companion.ui.PetView
+import com.pixelpet.companion.ui.StatusBarZoneOverlayView
+import java.time.LocalDate
+import java.util.Calendar
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,11 +81,32 @@ class PetOverlayService : Service() {
 
     private var petView: PetView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var zoneOverlayView: StatusBarZoneOverlayView? = null
+    private var zoneLayoutParams: WindowManager.LayoutParams? = null
     private var currentSettings: PetSettings = PetSettings()
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
     private var currentSideGutterPx: Int = 0
     private var lastSyncedStatus: PetLiveStatus? = null
+
+    private var calibrationVisible = false
+    private var calibrationAlpha = 0f
+    private var calibrationFadeStep = 0
+    private val calibrationDelayRunnable = Runnable { startCalibrationFadeOut() }
+    private val calibrationFadeRunnable = object : Runnable {
+        override fun run() {
+            calibrationFadeStep++
+            val nextAlpha = (1f - calibrationFadeStep / 6f).coerceIn(0f, 1f)
+            calibrationAlpha = nextAlpha
+            zoneOverlayView?.updateCalibration(visible = nextAlpha > 0f, alpha = nextAlpha)
+            if (nextAlpha > 0f) {
+                mainHandler.postDelayed(this, 45L)
+            } else {
+                calibrationVisible = false
+                syncZoneOverlayWindowVisibility()
+            }
+        }
+    }
 
     // Decoupled triggers
     private lateinit var batteryAndScreenMonitor: BatteryAndScreenTriggerMonitor
@@ -89,6 +117,9 @@ class PetOverlayService : Service() {
     private lateinit var connectivityMonitor: ConnectivityTriggerMonitor
     private lateinit var ringerAndDndMonitor: RingerAndDndTriggerMonitor
     private lateinit var sPenMonitor: SPenTriggerMonitor
+    private lateinit var weatherMonitor: WeatherTriggerMonitor
+    private lateinit var dailyEventTracker: DailyEventTracker
+    private lateinit var reunionTracker: ReunionTriggerTracker
     private val scrollTracker = ScrollTracker()
     private val notificationBurstTracker = NotificationBurstTracker()
 
@@ -141,7 +172,26 @@ class PetOverlayService : Service() {
         super.onCreate()
         preferences = PetPreferences(this)
         windowManager = getSystemService(WindowManager::class.java)
-        petEngine = PetEngine(clockMs = { SystemClock.uptimeMillis() })
+        dailyEventTracker = DailyEventTracker(
+            loadLastGiftDateIso = { preferences.getLastGiftDateIso() },
+            saveLastGiftDateIso = { preferences.setLastGiftDateIso(it) },
+            loadLastVisitorDateIso = { preferences.getLastVisitorDateIso() },
+            saveLastVisitorDateIso = { preferences.setLastVisitorDateIso(it) },
+            loadLastVisitorKind = { preferences.getLastVisitorKind() },
+            saveLastVisitorKind = { preferences.setLastVisitorKind(it) }
+        )
+        reunionTracker = ReunionTriggerTracker(
+            loadLastScreenOffEpochMs = { preferences.getLastScreenOffEpochMs() },
+            saveLastScreenOffEpochMs = { preferences.setLastScreenOffEpochMs(it) },
+            loadLastScreenOffDateIso = { preferences.getLastScreenOffDateIso() },
+            saveLastScreenOffDateIso = { preferences.setLastScreenOffDateIso(it) },
+            loadLastMorningReunionDateIso = { preferences.getLastMorningReunionDateIso() },
+            saveLastMorningReunionDateIso = { preferences.setLastMorningReunionDateIso(it) }
+        )
+        petEngine = PetEngine(
+            clockMs = { SystemClock.uptimeMillis() },
+            dailyEventTracker = dailyEventTracker
+        )
 
         val powerManager = getSystemService(PowerManager::class.java)
         isScreenOn = powerManager?.isInteractive ?: true
@@ -156,6 +206,11 @@ class PetOverlayService : Service() {
         connectivityMonitor = ConnectivityTriggerMonitor(this, ::handleTriggerEvent)
         ringerAndDndMonitor = RingerAndDndTriggerMonitor(this, ::handleTriggerEvent)
         sPenMonitor = SPenTriggerMonitor(this, ::handleTriggerEvent)
+        weatherMonitor = WeatherTriggerMonitor(
+            context = this,
+            preferences = preferences,
+            onTrigger = ::handleTriggerEvent
+        )
         actionBarController = PetActionBarController(
             context = this,
             windowManager = windowManager,
@@ -213,6 +268,9 @@ class PetOverlayService : Service() {
 
     override fun onDestroy() {
         stopOverlayCleanly()
+        if (::weatherMonitor.isInitialized) {
+            runCatching { weatherMonitor.stop() }
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -329,11 +387,39 @@ class PetOverlayService : Service() {
         windowManager.addView(view, params)
         petView = view
         layoutParams = params
+
+        val zoneView = StatusBarZoneOverlayView(this).apply {
+            visibility = View.GONE
+        }
+        val zoneHeight = computeZoneOverlayHeightPx(readScreenBounds())
+        val zoneParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            zoneHeight,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            computeOverlayFlags(touchable = false),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        windowManager.addView(zoneView, zoneParams)
+        zoneOverlayView = zoneView
+        zoneLayoutParams = zoneParams
+
         isOverlayAttached = true
     }
 
     private fun stopOverlayCleanly() {
         cancelAllLoops()
+        cancelCalibrationTimers()
         if (::actionBarController.isInitialized) {
             actionBarController.dismiss()
         }
@@ -347,6 +433,23 @@ class PetOverlayService : Service() {
             runCatching { connectivityMonitor.stop() }
             runCatching { ringerAndDndMonitor.stop() }
             runCatching { sPenMonitor.stop() }
+            if (::weatherMonitor.isInitialized) {
+                runCatching {
+                    weatherMonitor.updateState(
+                        enabled = currentSettings.liveWeatherEnabled,
+                        latitude = currentSettings.weatherLat,
+                        longitude = currentSettings.weatherLon,
+                        isScreenOn = false,
+                        isPaused = true
+                    )
+                }
+            }
+            zoneOverlayView?.let { zv ->
+                runCatching { windowManager.removeViewImmediate(zv) }
+                zv.release()
+            }
+            zoneOverlayView = null
+            zoneLayoutParams = null
             petView?.let { v ->
                 runCatching { windowManager.removeViewImmediate(v) }
                 v.release()
@@ -440,6 +543,80 @@ class PetOverlayService : Service() {
                 executeQuickCommandSynced(command)
             }
         }
+
+        serviceScope.launch {
+            PetWorldState.zoneCalibration.collectLatest { calibration ->
+                if (!isOverlayAttached) return@collectLatest
+                handleZoneCalibrationChanged(calibration)
+            }
+        }
+    }
+
+    private fun handleZoneCalibrationChanged(calibration: ZoneCalibrationState) {
+        if (calibration.lastInteractionUptimeMs == 0L && !calibration.isDragging) return
+        if (currentSettings.rightZoneLimitPercent != calibration.rightLimitPercent) {
+            currentSettings = currentSettings.copy(rightZoneLimitPercent = calibration.rightLimitPercent)
+            petEngine.updateSettings(currentSettings)
+        }
+        if (calibration.isDragging) {
+            cancelCalibrationTimers()
+            calibrationVisible = true
+            calibrationAlpha = 1f
+            zoneOverlayView?.updateCalibration(visible = true, alpha = 1f)
+            refreshZoneOverlayMetrics(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
+            syncZoneOverlayWindowVisibility()
+        } else if (calibrationVisible) {
+            mainHandler.removeCallbacks(calibrationDelayRunnable)
+            mainHandler.removeCallbacks(calibrationFadeRunnable)
+            mainHandler.postDelayed(calibrationDelayRunnable, 800L)
+        }
+    }
+
+    private fun startCalibrationFadeOut() {
+        calibrationFadeStep = 0
+        mainHandler.removeCallbacks(calibrationFadeRunnable)
+        mainHandler.post(calibrationFadeRunnable)
+    }
+
+    private fun cancelCalibrationTimers() {
+        mainHandler.removeCallbacks(calibrationDelayRunnable)
+        mainHandler.removeCallbacks(calibrationFadeRunnable)
+        calibrationVisible = false
+        calibrationAlpha = 0f
+    }
+
+    private fun computeZoneOverlayHeightPx(bounds: PetScreenBounds): Int {
+        val petSizePx = (currentSettings.sizeDp * bounds.density + 0.5f).toInt().coerceAtLeast(24)
+        val anchorBottom = if (bounds.hasCameraCutout && bounds.cameraCutoutBottomPx > 0) {
+            bounds.cameraCutoutBottomPx + (4f * bounds.density).roundToInt()
+        } else {
+            bounds.safeTopPx + petSizePx + (4f * bounds.density).roundToInt()
+        }
+        return maxOf(bounds.safeTopPx, anchorBottom, petSizePx + (12f * bounds.density).roundToInt())
+    }
+
+    private fun refreshZoneOverlayMetrics(snapshot: PetRenderSnapshot) {
+        val zv = zoneOverlayView ?: return
+        val density = resources.displayMetrics.density
+        val sizePx = (currentSettings.sizeDp * density + 0.5f).toInt().coerceAtLeast(24)
+        val (zoneMinX, zoneMaxX) = petEngine.zoneBoundsX()
+        zv.updateMetrics(
+            density = density,
+            petSizePx = sizePx,
+            petFloorYPx = snapshot.yPx + sizePx,
+            minZoneXPx = zoneMinX,
+            maxZoneXPx = zoneMaxX,
+            boundaryLineXPx = petEngine.rightZoneBoundaryLineX()
+        )
+    }
+
+    private fun syncZoneOverlayWindowVisibility() {
+        val zv = zoneOverlayView ?: return
+        val shouldShow = isOverlayAttached && isScreenOn && (!PetWorldState.paused.value || calibrationVisible) && zv.hasAnythingToDraw()
+        val targetVis = if (shouldShow) View.VISIBLE else View.GONE
+        if (zv.visibility != targetVis) {
+            zv.visibility = targetVis
+        }
     }
 
     private fun executeQuickCommandSynced(command: PetQuickCommand) {
@@ -461,6 +638,9 @@ class PetOverlayService : Service() {
         when (event) {
             is TriggerEvent.ScreenPowerChanged -> {
                 isScreenOn = event.isScreenOn
+                if (!isScreenOn) {
+                    reunionTracker.onScreenOff(System.currentTimeMillis())
+                }
                 petEngine.onTrigger(event)
                 updateSensorActivation()
                 if (!isScreenOn) {
@@ -468,11 +648,23 @@ class PetOverlayService : Service() {
                         actionBarController.dismiss()
                     }
                     cancelAllLoops()
+                    cancelCalibrationTimers()
                     applyRenderSnapshot(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
                 } else {
                     petEngine.updateScreenBounds(readScreenBounds())
                     refreshRenderNow()
                 }
+            }
+
+            TriggerEvent.UnlockPresent -> {
+                val cal = Calendar.getInstance()
+                val isReunion = reunionTracker.onUnlock(
+                    epochMs = System.currentTimeMillis(),
+                    today = LocalDate.now(),
+                    localHour = cal.get(Calendar.HOUR_OF_DAY)
+                )
+                petEngine.onTrigger(if (isReunion) TriggerEvent.ReunionUnlock else event)
+                refreshRenderNow()
             }
 
             else -> {
@@ -505,6 +697,15 @@ class PetOverlayService : Service() {
         bluetoothAudioMonitor.updateActive(triggersOn)
         connectivityMonitor.updateActive(triggersOn)
         ringerAndDndMonitor.updateActive(triggersOn)
+        if (::weatherMonitor.isInitialized) {
+            weatherMonitor.updateState(
+                enabled = currentSettings.liveWeatherEnabled,
+                latitude = currentSettings.weatherLat,
+                longitude = currentSettings.weatherLon,
+                isScreenOn = isScreenOn,
+                isPaused = PetWorldState.paused.value || !isOverlayAttached
+            )
+        }
     }
 
     private fun refreshRenderNow() {
@@ -545,6 +746,26 @@ class PetOverlayService : Service() {
         }
 
         view.render(snapshot.appearance, snapshot.direction, emoteOnLeft = emoteOnLeft)
+
+        zoneOverlayView?.let { zv ->
+            refreshZoneOverlayMetrics(snapshot)
+            zv.updateZoneOverlay(snapshot.zoneOverlay)
+            val zoneTargetHeight = maxOf(
+                zv.height,
+                computeZoneOverlayHeightPx(readScreenBounds())
+            )
+            zoneLayoutParams?.let { zp ->
+                if (zp.height != zoneTargetHeight) {
+                    zp.height = zoneTargetHeight
+                    runCatching { windowManager.updateViewLayout(zv, zp) }
+                }
+            }
+            val shouldShowZone = (snapshot.visible || calibrationVisible) && isScreenOn && zv.hasAnythingToDraw()
+            val zoneVis = if (shouldShowZone) View.VISIBLE else View.GONE
+            if (zv.visibility != zoneVis) {
+                zv.visibility = zoneVis
+            }
+        }
 
         val liveStatus = petEngine.liveStatus(SystemClock.uptimeMillis())
         if (liveStatus != lastSyncedStatus) {

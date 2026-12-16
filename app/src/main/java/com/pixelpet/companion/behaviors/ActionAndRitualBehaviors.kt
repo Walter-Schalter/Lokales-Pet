@@ -131,8 +131,8 @@ object ActionAndRitualBehaviors {
             cooldownMs = 0L,
             frameIntervalMs = 200L,
             keyframes = listOf(
-                kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, prop = PetProp.HEART, emote = PetEmote.HEART, durationMs = 420L),
-                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.HEART, emote = PetEmote.HEART, durationMs = 420L)
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HEART_EYES, prop = PetProp.HEART, emote = PetEmote.HEART, durationMs = 420L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.HAPPY, prop = PetProp.HEART, emote = PetEmote.HEART, durationMs = 420L)
             )
         ),
         BehaviorDefinition(
@@ -159,9 +159,9 @@ object ActionAndRitualBehaviors {
             loopKeyframes = false,
             keyframes = listOf(
                 kf(PetPose.IDLE_SQUISH, PetEmotion.EXCITED, durationMs = 220L),
-                kf(PetPose.JUMPING_JACK_B, PetEmotion.HAPPY, offsetYpx = -1, durationMs = 280L),
-                kf(PetPose.HANDSTAND, PetEmotion.EXCITED, emote = PetEmote.STAR, durationMs = 520L),
-                kf(PetPose.IDLE, PetEmotion.BIG_GRIN, emote = PetEmote.STAR, durationMs = 1_380L)
+                kf(PetPose.HOP_STRETCH, PetEmotion.HAPPY, offsetYpx = -1, durationMs = 280L),
+                kf(PetPose.HANDSTAND, PetEmotion.STAR_EYES, emote = PetEmote.STAR, durationMs = 520L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.BIG_GRIN, emote = PetEmote.STAR, durationMs = 1_380L)
             )
         ),
         BehaviorDefinition(
@@ -174,7 +174,7 @@ object ActionAndRitualBehaviors {
             frameIntervalMs = 220L,
             keyframes = listOf(
                 kf(PetPose.HANDSTAND, PetEmotion.HAPPY, emote = PetEmote.STAR, durationMs = 560L),
-                kf(PetPose.HANDSTAND, PetEmotion.EXCITED, emote = PetEmote.STAR, durationMs = 560L)
+                kf(PetPose.HANDSTAND, PetEmotion.STAR_EYES, emote = PetEmote.STAR, durationMs = 560L)
             )
         ),
         BehaviorDefinition(
@@ -186,8 +186,8 @@ object ActionAndRitualBehaviors {
             cooldownMs = 0L,
             frameIntervalMs = 220L,
             keyframes = listOf(
-                kf(PetPose.IDLE, PetEmotion.EXCITED, prop = PetProp.WIZARD_CROWN, secondaryProp = PetProp.MAGIC_WAND_SPARK, emote = PetEmote.STAR, durationMs = 450L),
-                kf(PetPose.IDLE_SQUISH, PetEmotion.BIG_GRIN, prop = PetProp.WIZARD_CROWN, secondaryProp = PetProp.CONFETTI_A, emote = PetEmote.STAR, durationMs = 450L)
+                kf(PetPose.IDLE, PetEmotion.STAR_EYES, prop = PetProp.WIZARD_CROWN, secondaryProp = PetProp.MAGIC_WAND_SPARK, emote = PetEmote.STAR, durationMs = 450L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.BIG_GRIN, prop = PetProp.WIZARD_CROWN, secondaryProp = PetProp.CONFETTI_A, emote = PetEmote.STAR, durationMs = 450L)
             )
         )
     )

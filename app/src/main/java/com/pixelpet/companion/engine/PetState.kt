@@ -23,6 +23,8 @@ enum class PetState {
     BATTERY_FULL,
     HYDRATION_REMINDER,
     UNLOCK_GREETING,
+    REUNION_JOY,
+    DAILY_GIFT,
     NOTIFICATION_REACT,
     VOLUME_SHOCK,
     DIZZY,
@@ -32,6 +34,8 @@ enum class PetState {
     NAP_SLEEPING,
     SLEEPING,
     RARE_EVENT,
+    PORTAL_EVENT,
+    WEATHER_REACTION,
     HIDDEN_FULLSCREEN,
     SOCIAL_VIDEO_MODE,
     CAMERA_SELFIE_POSE,
@@ -49,7 +53,7 @@ enum class PetState {
 }
 
 /**
- * Small modular 1-bit pixel speech bubbles rendered beside the companion's head.
+ * Small modular pixel speech bubbles rendered beside the companion's head.
  */
 enum class PetEmote {
     NONE,
@@ -68,6 +72,7 @@ enum class PetEmote {
 enum class ZoneMotionMode {
     STATIONARY,
     NEXT_TO_CAMERA,
+    CENTER_OF_ZONE,
     PATROL_HORIZONTAL,
     RANDOM_SPOT_IN_ZONE
 }
@@ -87,6 +92,57 @@ enum class LoopMode {
 enum class CameraSide {
     LEFT,
     RIGHT
+}
+
+/**
+ * Two-frame natural blink phase for cute button eyes.
+ */
+enum class BlinkPhase {
+    NONE,
+    HALF,
+    CLOSED
+}
+
+/**
+ * Live weather classifications derived from Open-Meteo weather_code and wind_speed_10m.
+ */
+enum class WeatherCondition {
+    NEUTRAL,
+    RAIN,
+    STRONG_WIND,
+    THUNDERSTORM,
+    SNOW,
+    CLEAR_SUN
+}
+
+/**
+ * Subtle zone-wide particle / lightning overlay rendered cleanly inside status-bar bounds.
+ */
+enum class ZoneWeatherEffect {
+    NONE,
+    RAIN,
+    WIND_LEAVES,
+    THUNDER_FLASH,
+    SNOW
+}
+
+/**
+ * Tiny 7x7 mini-visitor companion species.
+ */
+enum class VisitorKind {
+    CHICK,
+    KITTEN
+}
+
+/**
+ * Animation frame of the tiny 7x7 mini-visitor.
+ */
+enum class VisitorFrame {
+    IDLE,
+    MOVE_A,
+    MOVE_B,
+    SLEEP,
+    WAVE
 }
 
 /**
@@ -173,6 +229,8 @@ enum class TimeOfDaySlot {
  */
 enum class BehaviorCategory {
     UNLOCK,
+    REUNION,
+    DAILY_GIFT,
     NOTIFICATION,
     MUSIC,
     CHARGING,
@@ -206,6 +264,8 @@ enum class BehaviorCategory {
     RITUAL,
     SEASONAL,
     HOLIDAY,
+    WEATHER,
+    PORTAL,
     RARE_EVENT,
     SLEEP,
     INTERACTION
@@ -230,6 +290,18 @@ enum class PetDirection {
 enum class PetPose {
     IDLE,
     IDLE_SQUISH,
+    HOP_STRETCH,
+    WAVE_BOTH,
+    HOLD_UP_GIFT,
+    SIT_BUMP,
+    PUSHUP_DOWN,
+    PUSHUP_UP,
+    PORTAL_SHRINK_A,
+    PORTAL_SHRINK_B,
+    PORTAL_EMPTY,
+    CURLED_UP,
+    LEAN_WIND,
+    PEEK_PORTAL,
     WALK_A,
     WALK_B,
     SIT,
@@ -273,31 +345,33 @@ enum class PetPose {
 }
 
 /**
- * Swappable 12x6 eye/mouth face layers — strictly friendly, round & cute (zero angry brows).
+ * Swappable 12x6 eye/mouth face layers — strictly friendly, solid & cute (zero angry brows, zero donut eyes).
  */
 enum class PetEmotion {
-    NEUTRAL,        // •_• round button eyes
+    NEUTRAL,        // solid •_• button eyes
     HAPPY,          // ^_^ cheerful arch eyes
-    BLUSH,          // ^w^ + rosy cheeks
-    EXCITED,        // sparkling round eyes + rosy cheeks + big smile
-    ATTENTIVE,      // bright round eyes + small neat mouth
-    CURIOUS,        // round attentive eye + small o
-    SHOCKED,        // cute surprised o_o
+    BLUSH,          // ^w^ + coral cheeks
+    EXCITED,        // tall solid button eyes + coral cheeks + big smile
+    ATTENTIVE,      // bright solid eyes + neat smile
+    CURIOUS,        // larger solid oval black eyes + tiny o
+    SHOCKED,        // surprised larger solid oval eyes + o mouth
     RELAXED_CLOSED, // soft chill -_-
-    SLEEPY,         // soft drowsy eyes
-    YAWN,           // cute round -o- yawn
-    SINGING,        // happy open singing ^o^
-    GREETING,       // cheerful wink ^_^ / ^_•
-    COOL,           // cool round smile
-    EXHAUSTED,      // soft compact >_< (short exhaustion / loud volume only)
-    DIZZY,          // cute @_@ swirl
-    SHY_AWAY,       // shy side glance + blush
+    SLEEPY,         // soft drowsy -_-
+    YAWN,           // cute -o- yawn
+    SINGING,        // happy ^o^ singing
+    GREETING,       // cheerful ^_• wink
+    COOL,           // solid eyes + confident smile
+    EXHAUSTED,      // soft compact >_< (clumsy slip / loud volume only)
+    DIZZY,          // cute > < dizzy swirl (no hollow rings)
+    SHY_AWAY,       // shy side glance + coral blush
     SHUSH,          // gentle quiet face
-    BIG_GRIN        // wide cheerful selfie grin
+    BIG_GRIN,       // wide cheerful grin
+    STAR_EYES,      // sparkling ★ ★ eyes (gift / highlight / trick)
+    HEART_EYES      // loving ♥ ♥ eyes (reunion / gift / affection)
 }
 
 /**
- * Modular 1-bit/2-bit prop overlays composited onto the 24x24 grid.
+ * Modular prop overlays composited onto the 24x24 grid using PetPalette colors.
  */
 enum class PetProp {
     NONE,
@@ -336,6 +410,9 @@ enum class PetProp {
     POMPOMS,
     DUMBBELL,
     YOYO_DOWN,
+    YOYO_MID,
+    YOYO_BLUE_DOWN,
+    YOYO_BLUE_MID,
     GAMEBOY,
     BUBBLEGUM_SMALL,
     BUBBLEGUM_BIG,
@@ -344,8 +421,10 @@ enum class PetProp {
     BALANCE_BALL,
     PAINT_BRUSH,
     PAPER_PLANE_OUT,
+    PAPER_PLANE_FOLD,
     BROOM,
     RUBIKS_CUBE,
+    RUBIKS_CUBE_B,
     TOOTHBRUSH,
     CANDLE_A,
     CANDLE_B,
@@ -394,7 +473,6 @@ enum class PetProp {
     WIZARD_CROWN,
     INCOMING_PLANE,
     GLITCH_OVERLAY,
-    // v0.5.0 Action Bar minigames, S-Pen, rituals, and status-bar living-room props
     COIN_TOSS_LOW,
     COIN_TOSS_HIGH,
     SIGN_K,
@@ -426,6 +504,7 @@ enum class PetProp {
     BEDTIME_BED,
     PULLUP_BAR,
     SKATEBOARD,
+    SKATEBOARD_FLIPPED,
     JUMP_ROPE_UP,
     JUMP_ROPE_DOWN,
     ARMCHAIR_TV_A,
@@ -439,6 +518,7 @@ enum class PetProp {
     WATERING_CAN,
     CHEF_PAN_DOWN,
     CHEF_PAN_FLIP,
+    PANCAKE_ON_HEAD,
     VACUUM_CLEANER_A,
     VACUUM_CLEANER_B,
     SWING_ROPE_LEFT,
@@ -446,13 +526,50 @@ enum class PetProp {
     TELESCOPE,
     MINI_BALL_NEAR,
     MINI_BALL_FAR,
+    MINI_BALL_BONK,
     FISHING_ROD_CAST,
     FISHING_ROD_TUG,
     CARDBOARD_BOX_CLOSED,
     CARDBOARD_BOX_PEEK,
     DOMINO_STANDING,
     DOMINO_FALLING,
-    DOMINO_FALLEN
+    DOMINO_FALLEN,
+    // v0.6.0 Portal, Weather, Daily Gifts, Clumsy, and New Room Activities
+    PORTAL_FLASH,
+    PORTAL_UFO_EMERGE,
+    PORTAL_UFO_RETREAT,
+    PORTAL_MYSTERY_DUCK,
+    UMBRELLA_BLUE,
+    UMBRELLA_RED,
+    RAIN_DROPS_A,
+    RAIN_DROPS_B,
+    WIND_LEAVES_A,
+    WIND_LEAVES_B,
+    WEATHER_LIGHTNING,
+    MINI_SNOWMAN_A,
+    MINI_SNOWMAN_B,
+    WEATHER_BLUE_SCARF,
+    HAND_FAN_A,
+    HAND_FAN_B,
+    GIFT_FLOWER,
+    GIFT_BLUE_STONE,
+    GIFT_PAPER_BOAT,
+    GIFT_CLOVER,
+    GIFT_GOLD_STAR,
+    LADYBUG_NEAR,
+    LADYBUG_HOP,
+    MINI_EASEL_BLANK,
+    MINI_EASEL_PAINTING,
+    MINI_EASEL_DONE,
+    CAMPFIRE_FLAME_A,
+    CAMPFIRE_FLAME_B,
+    BUBBLE_WAND,
+    MINI_TRAMPOLINE_FLAT,
+    MINI_TRAMPOLINE_DIP,
+    BUTTERFLY_NET,
+    BUTTERFLY_ON_HEAD,
+    HULA_HOOP_LEFT,
+    HULA_HOOP_RIGHT
 }
 
 /**
@@ -468,9 +585,67 @@ data class PetAppearance(
     val suppressOutfit: Boolean = false,
     val eyeLook: EyeLookDirection = EyeLookDirection.CENTER,
     val isBlinking: Boolean = false,
+    val blinkPhase: BlinkPhase = BlinkPhase.NONE,
     val offsetXpx: Int = 0,
     val offsetYpx: Int = 0
 )
+
+/**
+ * Zone-wide overlay descriptors rendered crisply inside the status-bar zone.
+ */
+data class ZoneBubble(
+    val xPx: Float,
+    val yPx: Float,
+    val radiusPx: Float,
+    val popped: Boolean = false
+)
+
+data class ZonePlane(
+    val xPx: Float,
+    val yPx: Float,
+    val facingRight: Boolean = true
+)
+
+data class ZoneLadybug(
+    val xPx: Float,
+    val yPx: Float,
+    val hopping: Boolean = false
+)
+
+data class ZoneButterfly(
+    val xPx: Float,
+    val yPx: Float,
+    val flapFrame: Int = 0
+)
+
+data class ZoneVisitorSnapshot(
+    val kind: VisitorKind,
+    val frame: VisitorFrame,
+    val xPx: Float,
+    val yPx: Float,
+    val facingRight: Boolean,
+    val emote: PetEmote = PetEmote.NONE
+)
+
+data class ZoneOverlaySnapshot(
+    val weatherEffect: ZoneWeatherEffect = ZoneWeatherEffect.NONE,
+    val weatherTick: Int = 0,
+    val visitor: ZoneVisitorSnapshot? = null,
+    val paperPlane: ZonePlane? = null,
+    val bubbles: List<ZoneBubble> = emptyList(),
+    val ladybug: ZoneLadybug? = null,
+    val butterfly: ZoneButterfly? = null,
+    val portalFlashAtCamera: Boolean = false
+) {
+    val hasAnyContent: Boolean
+        get() = weatherEffect != ZoneWeatherEffect.NONE ||
+            visitor != null ||
+            paperPlane != null ||
+            bubbles.isNotEmpty() ||
+            ladybug != null ||
+            butterfly != null ||
+            portalFlashAtCamera
+}
 
 /**
  * Display and cutout metrics in pixels. All visible movement clamps strictly inside.
@@ -506,7 +681,9 @@ data class PetRenderSnapshot(
     val state: PetState = PetState.IDLE_CAMERA,
     val activeBehaviorId: String? = null,
     val dailyMood: DailyMood = DailyMood.ACTIVE,
-    val isNapMode: Boolean = false
+    val isNapMode: Boolean = false,
+    val weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
+    val zoneOverlay: ZoneOverlaySnapshot = ZoneOverlaySnapshot()
 )
 
 enum class RpsChoice(val germanLabel: String) {

@@ -8,20 +8,13 @@ object SpritePalette {
     const val FACE_WIDTH = 12
     const val FACE_HEIGHT = 6
 
-    const val TRANSPARENT: Int = 0x00000000
-    const val BLACK: Int = 0xFF000000.toInt()
-    const val WHITE: Int = 0xFFFFFFFF.toInt()
-    const val LIGHT_GRAY: Int = 0xFFD9D9D9.toInt()
-    const val MID_GRAY: Int = 0xFF707070.toInt()
+    const val TRANSPARENT: Int = PetPalette.TRANSPARENT
+    const val BLACK: Int = PetPalette.OUTLINE
+    const val WHITE: Int = PetPalette.BODY_CREAM
+    const val LIGHT_GRAY: Int = PetPalette.BODY_SHADOW
+    const val MID_GRAY: Int = PetPalette.SLATE_GRAY
 
-    fun charToColor(ch: Char): Int = when (ch) {
-        '#' -> BLACK
-        'W' -> WHITE
-        'S' -> LIGHT_GRAY
-        'G' -> MID_GRAY
-        '.' -> TRANSPARENT
-        else -> TRANSPARENT
-    }
+    fun charToColor(ch: Char): Int = PetPalette.charToColor(ch)
 }
 
 /**
@@ -68,5 +61,5 @@ data class OutfitOverlay(
     val topRow: Int,
     val leftCol: Int,
     val rows: List<String>,
-    val tracksHeadOffset: Boolean = slot == OutfitSlot.HEAD || slot == OutfitSlot.EYES
+    val tracksHeadOffset: Boolean = slot == OutfitSlot.HEAD || slot == OutfitSlot.EYES || slot == OutfitSlot.NECK
 )

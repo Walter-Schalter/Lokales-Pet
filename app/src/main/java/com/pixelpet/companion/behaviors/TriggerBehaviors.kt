@@ -221,7 +221,7 @@ object TriggerBehaviors {
             frameIntervalMs = 290L,
             quietFriendly = false,
             keyframes = listOf(
-                kf(PetPose.IDLE, PetEmotion.EXCITED, prop = PetProp.BOOMBOX, secondaryProp = PetProp.MUSIC_NOTE_A, durationMs = 380L),
+                kf(PetPose.IDLE, PetEmotion.STAR_EYES, prop = PetProp.BOOMBOX, secondaryProp = PetProp.MUSIC_NOTE_A, durationMs = 380L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.BOOMBOX, secondaryProp = PetProp.MUSIC_NOTE_B, durationMs = 380L)
             )
         ),

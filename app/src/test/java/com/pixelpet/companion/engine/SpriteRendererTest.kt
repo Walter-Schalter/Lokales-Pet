@@ -1,8 +1,11 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.sprites.BaseSprites
+import com.pixelpet.companion.sprites.EmoteSprites
 import com.pixelpet.companion.sprites.OutfitSprites
+import com.pixelpet.companion.sprites.PetPalette
 import com.pixelpet.companion.sprites.SpritePalette
+import com.pixelpet.companion.sprites.VisitorSprites
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -13,8 +16,8 @@ class SpriteRendererTest {
 
     @Test
     fun allPosesAre24x24WithValidPaletteAndUnbrokenBlackOutline() {
-        assertEquals(42, PetPose.values().size)
-        val validChars = setOf('.', '#', 'W', 'S', 'G')
+        assertEquals(54, PetPose.values().size)
+        val validChars = PetPalette.VALID_CHARS
         val dirs = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
         for (pose in PetPose.values()) {
@@ -48,7 +51,10 @@ class SpriteRendererTest {
             PetPose.HANG_CAMERA,
             PetPose.UPSIDE_DOWN_CAMERA,
             PetPose.TYPING_LEFT,
-            PetPose.TYPING_RIGHT
+            PetPose.TYPING_RIGHT,
+            PetPose.HOP_STRETCH,
+            PetPose.PORTAL_SHRINK_B,
+            PetPose.PORTAL_EMPTY
         )
         for (pose in PetPose.values()) {
             if (pose in nonBottomAnchored) continue
@@ -61,9 +67,9 @@ class SpriteRendererTest {
     }
 
     @Test
-    fun all18CuteEmotionsGazeAndBlinkAre12x6WithNoAngryBrows() {
-        assertEquals(18, PetEmotion.values().size)
-        val validChars = setOf('.', '#', 'W', 'S', 'G')
+    fun all20CuteEmotionsGazeAndBlinkAre12x6WithNoAngryBrowsOrDonutEyes() {
+        assertEquals(20, PetEmotion.values().size)
+        val validChars = PetPalette.VALID_CHARS
 
         fun checkFace(label: String, rows: List<String>) {
             assertEquals("$label row count", 6, rows.size)
@@ -73,8 +79,22 @@ class SpriteRendererTest {
                     assertTrue("Invalid char '$ch' in $label", ch in validChars)
                 }
             }
+            for (y in 1..3) {
+                for (x in 1..10) {
+                    val ch = rows[y][x]
+                    if (ch == 'W' || ch == '.') {
+                        val surroundedByOutline =
+                            rows[y][x - 1] == '#' &&
+                                rows[y][x + 1] == '#' &&
+                                rows[y - 1][x] == '#' &&
+                                rows[y + 1][x] == '#'
+                        assertFalse("Donut eye detected in $label at ($x,$y)", surroundedByOutline)
+                    }
+                }
+            }
         }
 
+        checkFace("BLINK_HALF", BaseSprites.BLINK_HALF_FACE_LAYER.rows)
         checkFace("BLINK", BaseSprites.BLINK_FACE_LAYER.rows)
         for (gaze in EyeLookDirection.values()) {
             val layer = BaseSprites.GAZE_FACE_LAYERS[gaze]
@@ -92,11 +112,25 @@ class SpriteRendererTest {
         DailyMood.values().forEach { mood ->
             assertTrue("Mood $mood must use friendly face", mood.defaultEmotion in allowedDailyFaces)
         }
+
+        // 2-frame blink renders distinct open, half-closed, and closed frames
+        val pixelsOpen = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, blinkPhase = BlinkPhase.NONE)
+        )
+        val pixelsHalf = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, blinkPhase = BlinkPhase.HALF)
+        )
+        val pixelsClosed = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, blinkPhase = BlinkPhase.CLOSED)
+        )
+        assertFalse("Half-blink must differ from open eyes", pixelsOpen.contentEquals(pixelsHalf))
+        assertFalse("Closed-blink must differ from half-blink", pixelsHalf.contentEquals(pixelsClosed))
+        assertFalse("Closed-blink must differ from open eyes", pixelsOpen.contentEquals(pixelsClosed))
     }
 
     @Test
     fun allPropsAndOutfitsFit24x24CanvasAndCollisionSuppressionWorks() {
-        val validChars = setOf('.', '#', 'W', 'S', 'G')
+        val validChars = PetPalette.VALID_CHARS
         for (prop in PetProp.values()) {
             if (prop == PetProp.NONE) continue
             val overlay = SpriteRenderer.findPropOverlay(prop)
@@ -126,10 +160,20 @@ class SpriteRendererTest {
             }
         }
 
-        // Head outfits hide when Headphones are worn, Eye outfits hide when Sunglasses worn, Neck scarves stay visible
+        // Headroom, Eye, and Neck conflict rules
         assertFalse(
             SpriteRenderer.shouldRenderOutfit(
                 PetAppearance(pose = PetPose.IDLE, prop = PetProp.HEADPHONES, outfit = PetOutfit.PARTY_HAT)
+            )
+        )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.PANCAKE_ON_HEAD, outfit = PetOutfit.PARTY_HAT)
+            )
+        )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.UMBRELLA_BLUE, outfit = PetOutfit.PARTY_HAT)
             )
         )
         assertFalse(
@@ -140,6 +184,11 @@ class SpriteRendererTest {
         assertTrue(
             SpriteRenderer.shouldRenderOutfit(
                 PetAppearance(pose = PetPose.IDLE, prop = PetProp.HEADPHONES, outfit = PetOutfit.SCARF)
+            )
+        )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.WEATHER_BLUE_SCARF, outfit = PetOutfit.SCARF)
             )
         )
         assertFalse(
@@ -157,29 +206,30 @@ class SpriteRendererTest {
             )
         )
         assertEquals(24 * 24, pixels.size)
-        assertTrue(pixels.any { it == SpritePalette.BLACK })
-        assertTrue(pixels.any { it == SpritePalette.WHITE })
+        assertTrue(pixels.any { it == PetPalette.OUTLINE })
+        assertTrue(pixels.any { it == PetPalette.BODY_CREAM })
+        assertTrue(pixels.any { it == PetPalette.WARM_RED })
     }
 
     @Test
     fun allEmoteSpeechBubblesAre9x9ValidPaletteAndNonMirroredGlyphs() {
         val emotes = PetEmote.values().filter { it != PetEmote.NONE }
         assertEquals(7, emotes.size)
-        assertEquals(emotes.toSet(), com.pixelpet.companion.sprites.EmoteSprites.allDefinedEmotes())
+        assertEquals(emotes.toSet(), EmoteSprites.allDefinedEmotes())
 
-        val validChars = setOf('.', '#', 'W')
+        val validChars = PetPalette.VALID_CHARS
         for (emote in emotes) {
-            val leftTail = com.pixelpet.companion.sprites.EmoteSprites.rowsFor(emote, tailOnRight = false)
-            val rightTail = com.pixelpet.companion.sprites.EmoteSprites.rowsFor(emote, tailOnRight = true)
+            val leftTail = EmoteSprites.rowsFor(emote, tailOnRight = false)
+            val rightTail = EmoteSprites.rowsFor(emote, tailOnRight = true)
             assertEquals("$emote leftTail rows", 9, leftTail.size)
             assertEquals("$emote rightTail rows", 9, rightTail.size)
             leftTail.forEach { row ->
                 assertEquals(9, row.length)
-                assertTrue(row.all { it in validChars })
+                assertTrue("Invalid palette char in $emote leftTail", row.all { it in validChars })
             }
             rightTail.forEach { row ->
                 assertEquals(9, row.length)
-                assertTrue(row.all { it in validChars })
+                assertTrue("Invalid palette char in $emote rightTail", row.all { it in validChars })
             }
             // Rows 1..5 carry the inner symbol and MUST remain un-mirrored on both tail sides
             assertEquals("$emote inner glyph must not mirror", leftTail.subList(1, 6), rightTail.subList(1, 6))
@@ -190,8 +240,35 @@ class SpriteRendererTest {
             val pixelsRight = SpriteRenderer.composeEmotePixels(emote, tailOnRight = true)
             assertEquals(9 * 9, pixelsLeft.size)
             assertEquals(9 * 9, pixelsRight.size)
-            assertTrue(pixelsLeft.any { it == SpritePalette.BLACK })
-            assertTrue(pixelsLeft.any { it == SpritePalette.WHITE })
+            assertTrue(pixelsLeft.any { it == PetPalette.OUTLINE })
+            assertTrue(pixelsLeft.any { it == PetPalette.BODY_CREAM })
+        }
+    }
+
+    @Test
+    fun visitorSpritesAre7x7ValidPaletteForChickAndKitten() {
+        for (kind in VisitorKind.values()) {
+            for (frame in VisitorFrame.values()) {
+                val rows = VisitorSprites.rowsFor(kind, frame)
+                assertEquals("$kind $frame rows", VisitorSprites.VISITOR_SIZE, rows.size)
+                rows.forEach { row ->
+                    assertEquals("$kind $frame row width", VisitorSprites.VISITOR_SIZE, row.length)
+                    assertTrue(row.all { it in PetPalette.VALID_CHARS })
+                }
+                val pixels = VisitorSprites.composeVisitorPixels(kind, frame)
+                assertEquals(49, pixels.size)
+                assertTrue("$kind $frame should have crisp outline", pixels.any { it == PetPalette.OUTLINE })
+                when (kind) {
+                    VisitorKind.CHICK -> assertTrue(
+                        "$kind $frame should use honey yellow",
+                        pixels.any { it == PetPalette.HONEY_YELLOW }
+                    )
+                    VisitorKind.KITTEN -> assertTrue(
+                        "$kind $frame should use slate gray or cream",
+                        pixels.any { it == PetPalette.SLATE_GRAY || it == PetPalette.BODY_CREAM }
+                    )
+                }
+            }
         }
     }
 }

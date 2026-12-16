@@ -1,12 +1,18 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
 import com.pixelpet.companion.behaviors.AppContextBehaviors
 import com.pixelpet.companion.behaviors.BehaviorRegistry
 import com.pixelpet.companion.behaviors.IdleActivityBehaviors
+import com.pixelpet.companion.behaviors.LivingRoomBehaviors
+import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.behaviors.RareEventBehaviors
+import com.pixelpet.companion.behaviors.ReunionAndGiftBehaviors
 import com.pixelpet.companion.behaviors.SeasonalBehaviors
 import com.pixelpet.companion.behaviors.TriggerBehaviors
+import com.pixelpet.companion.behaviors.WeatherBehaviors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -68,6 +74,18 @@ class BehaviorDirectorTest {
 
         assertEquals(3, IdleActivityBehaviors.CAMERA_FURNITURE.size)
         assertEquals(7, RareEventBehaviors.ALL.size)
+        assertEquals(2, PortalBehavior.ULTRA_RARE_EVENTS.size)
+        assertEquals(9, BehaviorRegistry.ALL_ULTRA_RARE_EVENTS.size)
+        assertEquals(6, WeatherBehaviors.ALL.size)
+        assertEquals(5, ReunionAndGiftBehaviors.DAILY_GIFTS.size)
+        assertEquals(4, ReunionAndGiftBehaviors.CLUMSY_VARIANTS.size)
+        assertNotNull(BehaviorRegistry.get("reunion_joy"))
+        WeatherCondition.values().filter { it != WeatherCondition.NEUTRAL }.forEach { cond ->
+            assertTrue(
+                "Expected weather behaviors for $cond",
+                WeatherBehaviors.forCondition(cond).isNotEmpty()
+            )
+        }
     }
 
     @Test
@@ -140,18 +158,44 @@ class BehaviorDirectorTest {
 
     @Test
     fun livingRoomActionBarSPenAndSkipNextSelectionWork() {
-        assertEquals(16, com.pixelpet.companion.behaviors.LivingRoomBehaviors.ALL.size)
-        assertEquals(19, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.ACTION_BAR_REACTIONS.size)
-        assertEquals(4, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.SPEN_REACTIONS.size)
-        assertEquals(4, com.pixelpet.companion.behaviors.ActionAndRitualBehaviors.RITUAL_REACTIONS.size)
+        assertEquals(26, LivingRoomBehaviors.ALL.size)
+        assertEquals(19, ActionAndRitualBehaviors.ACTION_BAR_REACTIONS.size)
+        assertEquals(4, ActionAndRitualBehaviors.SPEN_REACTIONS.size)
+        assertEquals(4, ActionAndRitualBehaviors.RITUAL_REACTIONS.size)
 
-        // All 16 living-room activities are present in ALL_CAMERA_MICRO_ACTIVITIES
+        // All 26 living-room activities + ladybug encounter are in ALL_CAMERA_MICRO_ACTIVITIES
         val microIds = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.map { it.id }.toSet()
-        com.pixelpet.companion.behaviors.LivingRoomBehaviors.ALL.forEach { lr ->
+        LivingRoomBehaviors.ALL.forEach { lr ->
             assertTrue("Missing ${lr.id} in ALL_CAMERA_MICRO_ACTIVITIES", lr.id in microIds)
         }
+        val expectedNewRoomIds = listOf(
+            "lr_mini_easel",
+            "lr_paper_plane",
+            "lr_campfire_marshmallow",
+            "lr_rubiks_cube_solve",
+            "lr_soap_bubbles",
+            "lr_mini_trampoline",
+            "lr_yoyo_blue",
+            "lr_butterfly_chase",
+            "lr_hula_hoop",
+            "lr_pushups_and_stretch"
+        )
+        expectedNewRoomIds.forEach { id ->
+            assertTrue("Missing new room activity $id", id in microIds)
+        }
 
-        // Time-of-day weighting favors telescope/armchair/hammock in evening & desk/pullups in daytime
+        // Clumsy substitution IDs stay separated from direct random selection, while spontaneous ladybug is direct
+        assertFalse("lr_cooking_clumsy" in microIds)
+        assertFalse("lr_skateboard_clumsy" in microIds)
+        assertFalse("lr_ball_kick_clumsy" in microIds)
+        assertTrue("idle_ladybug_encounter" in microIds)
+
+        // Time-of-day weighting favors campfire/telescope in evening & pullups in morning
+        val campfire = BehaviorRegistry.get("lr_campfire_marshmallow")!!
+        assertTrue(
+            campfire.effectiveWeight(TimeOfDaySlot.EVENING, DailyMood.RELAXED) >
+                campfire.effectiveWeight(TimeOfDaySlot.DAYTIME, DailyMood.RELAXED)
+        )
         val telescope = BehaviorRegistry.get("lr_telescope")!!
         assertTrue(
             telescope.effectiveWeight(TimeOfDaySlot.EVENING, DailyMood.RELAXED) >
@@ -183,5 +227,30 @@ class BehaviorDirectorTest {
         assertNotEquals(picked1.id, picked2!!.id)
 
         assertNotNull(director.pickHydrationReminder(20_000L))
+    }
+
+    @Test
+    fun dailyGiftAndWeatherReactionSelectionWork() {
+        val director = BehaviorDirector(Random(23))
+        var now = 50_000L
+        val gift = director.pickDailyGift(now)
+        assertNotNull(gift)
+        assertEquals(BehaviorCategory.DAILY_GIFT, gift!!.category)
+
+        var sawRain = false
+        repeat(80) {
+            now += 200_000L
+            val picked = director.pickNextCameraBehavior(
+                nowMs = now,
+                timeSlot = TimeOfDaySlot.DAYTIME,
+                hasCameraCutout = true,
+                allowMicroAndRare = true,
+                weatherCondition = WeatherCondition.RAIN
+            )
+            if (picked?.category == BehaviorCategory.WEATHER && picked.id.startsWith("weather_rain_")) {
+                sawRain = true
+            }
+        }
+        assertTrue("Expected rain weather behavior to be selected during active rain", sawRain)
     }
 }

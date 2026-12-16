@@ -1,9 +1,11 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
+import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
 import com.pixelpet.companion.triggers.TriggerEvent
 import org.junit.Assert.assertEquals
@@ -37,6 +39,10 @@ class PetEngineTest {
 
     @Test
     fun statusBarZoneClampsBetweenCameraCutoutRightAndStatusIconSafeEdge() {
+        val defaults = PetSettings()
+        assertEquals(35, defaults.sizeDp)
+        assertEquals(0.72f, defaults.rightZoneLimitPercent, 0.001f)
+
         var now = 10_000L
         val engine = PetEngine(
             clockMs = { now },
@@ -51,15 +57,28 @@ class PetEngineTest {
 
         val initial = engine.currentSnapshot(now)
         val expectedMinX = 580f + 4f * 3f
-        val expectedMaxX = 1080f * 0.68f - 108f
+        val expectedMaxX = 1080f * 0.72f - 108f
+        assertEquals(expectedMaxX, engine.maxStatusBarZoneX(), 0.5f)
         assertEquals(1f, initial.alphaMultiplier, 0.001f)
         assertTrue(initial.xPx >= expectedMinX - 0.5f)
         assertTrue(initial.xPx <= expectedMaxX + 0.5f)
         assertEquals(PetOutfit.PARTY_HAT, initial.appearance.outfit)
         assertFalse("Default touchable must be OFF", initial.touchable)
 
+        // Live-slider range 50%..85% updates maxX & calibration line and keeps pet clamped
+        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.85f))
+        assertEquals(1080f * 0.85f - 108f, engine.maxStatusBarZoneX(), 0.5f)
+        assertEquals(1080f * 0.85f, engine.rightZoneBoundaryLineX(), 1f)
+
+        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.50f))
+        val minLimitMaxX = engine.maxStatusBarZoneX()
+        assertTrue(minLimitMaxX >= expectedMinX - 0.5f)
+        val clamped = engine.currentSnapshot(now)
+        assertTrue(clamped.xPx >= engine.minStatusBarZoneX() - 0.5f)
+        assertTrue(clamped.xPx <= engine.maxStatusBarZoneX() + 0.5f)
+
         // Even if CameraSide is switched, companion stays strictly in exclusive right-of-cutout zone
-        engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.LEFT))
+        engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.LEFT, rightZoneLimitPercent = 0.72f))
         repeat(60) {
             now += 16L
             val snap = engine.tick(now)
@@ -336,5 +355,194 @@ class PetEngineTest {
         assertFalse(off.visible)
         assertEquals(LoopMode.STOPPED_0_FPS, off.loopMode)
         assertNull(engine.recommendedWakeDelayMs(now))
+    }
+
+    @Test
+    fun outfitChangeUsesCameraPortalSequenceAndNaturalTwoFrameBlinkWorks() {
+        var now = 10_000L
+        val director = BehaviorDirector(Random(13))
+        director.forceDailyMoodForTest(DailyMood.RELAXED, now)
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = director,
+            random = Random(13)
+        )
+        engine.updateScreenBounds(testScreen())
+        engine.updateSettings(PetSettings(microAndRareEventsEnabled = false))
+
+        val beforeOutfit = engine.activeOutfit()
+        engine.executeQuickCommand(PetQuickCommand.CycleOutfit)
+        val newOutfit = engine.activeOutfit()
+        assertNotEquals(beforeOutfit, newOutfit)
+        assertEquals(PetState.PORTAL_EVENT, engine.currentSnapshot(now).state)
+
+        val seenPoses = mutableSetOf<PetPose>()
+        var sawPortalFlash = false
+        var sawCheer = false
+        var returnedToIdle = false
+        repeat(80) {
+            now += 60L
+            val snap = engine.tick(now)
+            seenPoses.add(snap.appearance.pose)
+            if (snap.zoneOverlay.portalFlashAtCamera) {
+                sawPortalFlash = true
+            }
+            if (snap.state == PetState.PORTAL_EVENT &&
+                snap.appearance.pose == PetPose.WAVE_BOTH &&
+                snap.appearance.emote == PetEmote.STAR &&
+                snap.appearance.outfit == newOutfit
+            ) {
+                sawCheer = true
+            }
+            if (sawCheer && snap.state == PetState.IDLE_CAMERA) {
+                returnedToIdle = true
+            }
+        }
+        assertTrue(PetPose.PORTAL_SHRINK_A in seenPoses)
+        assertTrue(PetPose.PORTAL_SHRINK_B in seenPoses)
+        assertTrue(PetPose.PORTAL_EMPTY in seenPoses)
+        assertTrue("Expected camera cutout portal flash", sawPortalFlash)
+        assertTrue("Expected cheer exit in new outfit", sawCheer)
+        assertTrue("Expected return to IDLE_CAMERA after cheer", returnedToIdle)
+
+        // Advance up to 6s in idle to capture both blink phases
+        val seenBlinkPhases = mutableSetOf<BlinkPhase>()
+        repeat(140) {
+            now += 50L
+            val snap = engine.tick(now)
+            seenBlinkPhases.add(snap.appearance.blinkPhase)
+        }
+        assertTrue("Expected BlinkPhase.HALF in idle blink cycle", BlinkPhase.HALF in seenBlinkPhases)
+        assertTrue("Expected BlinkPhase.CLOSED in idle blink cycle", BlinkPhase.CLOSED in seenBlinkPhases)
+    }
+
+    @Test
+    fun reunionUnlockTriggersJoyAndRespectsNapMode() {
+        var now = 50_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 9 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(19)),
+            random = Random(19)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        engine.onTrigger(TriggerEvent.ReunionUnlock)
+        val startSnap = engine.currentSnapshot(now)
+        assertEquals(PetState.REUNION_JOY, startSnap.state)
+        assertEquals(PetPose.CURLED_UP, startSnap.appearance.pose)
+
+        val seenEmotes = mutableSetOf<PetEmote>()
+        val seenPoses = mutableSetOf<PetPose>()
+        repeat(25) {
+            now += 150L
+            val snap = engine.tick(now)
+            if (snap.state == PetState.REUNION_JOY) {
+                seenEmotes.add(snap.appearance.emote)
+                seenPoses.add(snap.appearance.pose)
+            }
+        }
+        assertTrue(PetEmote.EXCLAMATION in seenEmotes)
+        assertTrue(PetEmote.HEART in seenEmotes)
+        assertTrue(PetPose.HOP_STRETCH in seenPoses || PetPose.WAVE_BOTH in seenPoses)
+
+        // Active Nap Mode must NOT wake itself on ReunionUnlock
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        assertEquals(PetState.NAP_SLEEPING, engine.currentSnapshot(now).state)
+        engine.onTrigger(TriggerEvent.ReunionUnlock)
+        assertEquals(PetState.NAP_SLEEPING, engine.currentSnapshot(now).state)
+    }
+
+    @Test
+    fun dailyGiftAndMiniVisitorRespectDailyLimitAlternationAndNapAbort() {
+        var currentDay = LocalDate.of(2026, 5, 10)
+        var now = 400_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { currentDay },
+            director = BehaviorDirector(Random(31)),
+            random = Random(31),
+            dailyEventTracker = DailyEventTracker()
+        )
+        engine.updateScreenBounds(testScreen())
+
+        // Daily Gift once per day + held up proudly in center of zone
+        assertTrue(engine.triggerDailyGiftIfAvailable(now, fromPortal = false))
+        assertFalse("Gift budget must limit to 1x/day", engine.triggerDailyGiftIfAvailable(now, fromPortal = false))
+        var sawHoldUpGift = false
+        repeat(40) {
+            now += 200L
+            val snap = engine.tick(now)
+            if (snap.state == PetState.DAILY_GIFT && snap.appearance.pose == PetPose.HOLD_UP_GIFT) {
+                sawHoldUpGift = true
+            }
+        }
+        assertTrue("Expected HOLD_UP_GIFT in center of zone", sawHoldUpGift)
+
+        now += 8_000L
+        engine.tick(now)
+
+        // Mini-Visitor spawns Chick once per day, follows + naps (ZZZ), then leaves
+        assertTrue(engine.triggerMiniVisitorIfAvailable(now, durationMsOverride = 50_000L))
+        assertFalse("Mini-visitor must limit to 1x/day", engine.triggerMiniVisitorIfAvailable(now))
+        assertEquals(VisitorKind.CHICK, engine.activeMiniVisitorKind())
+
+        var sawVisitorOverlay = false
+        var sawJointNapZzz = false
+        repeat(105) {
+            now += 500L
+            val snap = engine.tick(now)
+            if (snap.zoneOverlay.visitor != null) {
+                sawVisitorOverlay = true
+            }
+            if (snap.zoneOverlay.visitor?.frame == VisitorFrame.SLEEP && snap.appearance.emote == PetEmote.ZZZ) {
+                sawJointNapZzz = true
+            }
+        }
+        assertTrue("Expected mini-visitor in zone overlay", sawVisitorOverlay)
+        assertTrue("Expected joint mini-nap with zZZ bubble", sawJointNapZzz)
+        assertFalse("Expected mini-visitor to finish after duration", engine.isMiniVisitorActive())
+
+        // Next day alternates to Kitten and Nap mode aborts it immediately
+        currentDay = currentDay.plusDays(1)
+        assertTrue(engine.triggerMiniVisitorIfAvailable(now, durationMsOverride = 60_000L))
+        assertEquals(VisitorKind.KITTEN, engine.activeMiniVisitorKind())
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        assertFalse("Nap mode must abort mini-visitor", engine.isMiniVisitorActive())
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+
+        // Day after alternates back to Chick and DND/Quiet mode aborts it immediately
+        currentDay = currentDay.plusDays(1)
+        assertTrue(engine.triggerMiniVisitorIfAvailable(now, durationMsOverride = 60_000L))
+        assertEquals(VisitorKind.CHICK, engine.activeMiniVisitorKind())
+        engine.onTrigger(TriggerEvent.QuietModeChanged(isQuiet = true, triggeredNow = false))
+        assertFalse("Quiet/DND mode must abort mini-visitor", engine.isMiniVisitorActive())
+    }
+
+    @Test
+    fun liveWeatherUpdatesConditionAndStopsWhenDisabled() {
+        var now = 500_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 12 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(41)),
+            random = Random(41)
+        )
+        engine.updateScreenBounds(testScreen())
+        engine.updateSettings(PetSettings(liveWeatherEnabled = true))
+
+        engine.onTrigger(TriggerEvent.WeatherChanged(WeatherCondition.RAIN))
+        assertEquals(WeatherCondition.RAIN, engine.activeWeatherCondition())
+        assertEquals(WeatherCondition.RAIN, engine.currentSnapshot(now).weatherCondition)
+
+        // Disabling live weather resets active condition to NEUTRAL
+        engine.updateSettings(PetSettings(liveWeatherEnabled = false))
+        assertEquals(WeatherCondition.NEUTRAL, engine.activeWeatherCondition())
+        assertEquals(WeatherCondition.NEUTRAL, engine.currentSnapshot(now).weatherCondition)
     }
 }
