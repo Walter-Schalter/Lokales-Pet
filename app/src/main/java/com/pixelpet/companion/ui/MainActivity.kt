@@ -26,6 +26,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
@@ -35,6 +36,7 @@ import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
+import com.pixelpet.companion.state.PetParkMode
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
@@ -66,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
     private lateinit var switchAutoGhost: MaterialSwitch
+    private lateinit var toggleParkMode: MaterialButtonToggleGroup
 
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
@@ -149,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
         switchAutoGhost = findViewById(R.id.switchAutoGhost)
+        toggleParkMode = findViewById(R.id.toggleParkMode)
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
@@ -177,6 +181,12 @@ class MainActivity : AppCompatActivity() {
             sliderPetSize.value = sizeDp.toFloat().coerceIn(sliderPetSize.valueFrom, sliderPetSize.valueTo)
             sliderPetOpacity.value = opacityPercent.toFloat().coerceIn(sliderPetOpacity.valueFrom, sliderPetOpacity.valueTo)
             switchAutoGhost.isChecked = settings.autoGhostEnabled
+            val checkedButtonId = when (settings.parkMode) {
+                PetParkMode.ALTERNATING -> R.id.btnParkAlternating
+                PetParkMode.CAMERA_ONLY -> R.id.btnParkCamera
+                PetParkMode.SIDE_ONLY -> R.id.btnParkSide
+            }
+            toggleParkMode.check(checkedButtonId)
             tvSizeValue.text = getString(R.string.format_pet_size_dp, sizeDp)
             tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, opacityPercent)
             ivPetPreview.alpha = settings.baseAlpha
@@ -190,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             sizeDp = updated.clampedSizeDp,
             opacityPercent = updated.clampedOpacityPercent,
             autoGhostEnabled = updated.autoGhostEnabled,
+            parkMode = updated.parkMode,
         )
         currentSettings = normalized
         tvSizeValue.text = getString(R.string.format_pet_size_dp, normalized.sizeDp)
@@ -233,6 +244,16 @@ class MainActivity : AppCompatActivity() {
         switchAutoGhost.setOnCheckedChangeListener { _, isChecked ->
             if (isApplyingUiSettings) return@setOnCheckedChangeListener
             commitLiveSettings(currentSettings.copy(autoGhostEnabled = isChecked))
+        }
+
+        toggleParkMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isApplyingUiSettings || !isChecked) return@addOnButtonCheckedListener
+            val mode = when (checkedId) {
+                R.id.btnParkCamera -> PetParkMode.CAMERA_ONLY
+                R.id.btnParkSide -> PetParkMode.SIDE_ONLY
+                else -> PetParkMode.ALTERNATING
+            }
+            commitLiveSettings(currentSettings.copy(parkMode = mode))
         }
 
         btnToggleService.setOnClickListener {

@@ -70,6 +70,7 @@ object PetWorldState {
             sizeDp = settings.clampedSizeDp,
             opacityPercent = settings.clampedOpacityPercent,
             autoGhostEnabled = settings.autoGhostEnabled,
+            parkMode = settings.parkMode,
         )
         if (_settings.value != clamped) {
             _settings.value = clamped

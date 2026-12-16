@@ -29,6 +29,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.PetEngine
+import com.pixelpet.companion.engine.PetRect
 import com.pixelpet.companion.engine.PetScreenBounds
 import com.pixelpet.companion.engine.PetState
 import com.pixelpet.companion.state.PetPreferences
@@ -149,6 +150,7 @@ class PetOverlayService : Service() {
             petSizePx = petSizePx,
             density = density,
             initialBounds = screenBounds,
+            initialParkMode = currentSettings.parkMode,
         )
 
         overlayParams = createOverlayLayoutParams(engine.snapshot().x, engine.snapshot().y)
@@ -332,6 +334,7 @@ class PetOverlayService : Service() {
     private fun applyLiveSettings(newSettings: PetSettings) {
         val newSizePx = dpToPx(newSettings.clampedSizeDp)
         val sizeChanged = newSizePx != petSizePx
+        val parkModeChanged = newSettings.parkMode != currentSettings.parkMode
         currentSettings = newSettings
 
         if (sizeChanged) {
@@ -347,6 +350,15 @@ class PetOverlayService : Service() {
                     windowManager.updateViewLayout(petView, overlayParams)
                 } catch (_: IllegalArgumentException) {
                 }
+            }
+        }
+
+        if (parkModeChanged) {
+            cancelEventTimer()
+            engine.updateParkMode(newSettings.parkMode)
+            if (isOverlayAttached && isScreenOn && !isPaused) {
+                lastFrameNanos = 0L
+                applySnapshotAndSchedule()
             }
         }
 
@@ -552,11 +564,19 @@ class PetOverlayService : Service() {
                     WindowInsets.Type.navigationBars() or
                     WindowInsets.Type.displayCutout(),
             )
+            val screenCenterX = bounds.width() / 2
+            val topCutout = metrics.windowInsets.displayCutout
+                ?.boundingRects
+                ?.filter { !it.isEmpty && it.top < bounds.height() / 4 }
+                ?.minByOrNull { kotlin.math.abs(it.centerX() - screenCenterX) }
+                ?.let { PetRect(it.left, it.top, it.right, it.bottom) }
+
             return PetScreenBounds(
                 widthPx = bounds.width(),
                 heightPx = bounds.height(),
                 topInsetPx = insets.top,
                 bottomInsetPx = insets.bottom,
+                cutoutRect = topCutout,
             )
         }
 
@@ -568,6 +588,7 @@ class PetOverlayService : Service() {
             heightPx = dm.heightPixels,
             topInsetPx = 0,
             bottomInsetPx = 0,
+            cutoutRect = null,
         )
     }
 

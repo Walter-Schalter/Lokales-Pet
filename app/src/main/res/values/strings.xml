@@ -37,6 +37,10 @@
     <string name="format_pet_opacity_percent">%1$d %%</string>
     <string name="label_auto_ghost">Auto-Ghost beim Tippen</string>
     <string name="desc_auto_ghost">Reduziert die Deckkraft beim Tippen kurzzeitig auf 45 % und blendet nach ca. 2 Sekunden Ruhe wieder weich ein.</string>
+    <string name="label_park_mode">Bevorzugter Ruheplatz</string>
+    <string name="park_mode_alternating">Wechselnd</string>
+    <string name="park_mode_camera">Nur Kamera</string>
+    <string name="park_mode_side">Nur Rand</string>
 
     <string name="controls_title">Steuerung</string>
     <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend zu pausieren.</string>

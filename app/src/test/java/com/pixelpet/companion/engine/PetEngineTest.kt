@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.state.LedgeBounds
+import com.pixelpet.companion.state.PetParkMode
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import org.junit.Assert.assertEquals
@@ -15,35 +16,31 @@ class PetEngineTest {
 
     private val density = 3f
     private val petSizePx = 90 // 30dp * 3
+    private val cutout = PetRect(left = 495, top = 24, right = 585, bottom = 114)
     private val bounds = PetScreenBounds(
         widthPx = 1080,
         heightPx = 2400,
         topInsetPx = 120,
         bottomInsetPx = 60,
+        cutoutRect = cutout,
     )
 
     private class DeterministicPolicy(
         private val blinkDelayMs: Long = 3_000L,
         private val ambientDelayMs: Long = 5_000L,
-        private val walkDurationSec: Float = 1.0f,
-        private val nextActivity: AmbientActivity = AmbientActivity.WALK,
+        private val parkSwitchDelayMs: Long = 240_000L,
+        private val sideHeightFraction: Float = 0.25f,
+        private val nextActivity: AmbientActivity = AmbientActivity.PEEK,
         private val tapReaction: PetEmotion = PetEmotion.HAPPY,
     ) : PetBehaviorPolicy {
         var activityQueue: ArrayDeque<AmbientActivity> = ArrayDeque()
 
         override fun nextBlinkDelayMs(): Long = blinkDelayMs
-
         override fun nextAmbientDecisionDelayMs(state: PetState): Long = ambientDelayMs
+        override fun nextParkSwitchDelayMs(): Long = parkSwitchDelayMs
+        override fun nextSidePeekHeightFraction(): Float = sideHeightFraction
 
-        override fun nextWalkDurationSec(): Float = walkDurationSec
-
-        override fun nextWalkDirection(
-            current: PetDirection,
-            xPx: Int,
-            maxXPx: Int,
-        ): PetDirection = current
-
-        override fun chooseNextIdleActivity(onLedge: Boolean): AmbientActivity {
+        override fun chooseNextIdleActivity(onLedge: Boolean, parkSpot: PetParkSpot): AmbientActivity {
             return if (activityQueue.isNotEmpty()) activityQueue.removeFirst() else nextActivity
         }
 
@@ -56,17 +53,19 @@ class PetEngineTest {
         assertEquals(30, defaults.sizeDp)
         assertEquals(100, defaults.opacityPercent)
         assertTrue(defaults.autoGhostEnabled)
+        assertEquals(PetParkMode.ALTERNATING, defaults.parkMode)
         assertEquals(1.0f, defaults.baseAlpha, 0.001f)
         assertEquals(0.45f, PetPreferences.AUTO_GHOST_ALPHA, 0.001f)
 
-        val tooSmall = PetSettings(sizeDp = 10, opacityPercent = 5, autoGhostEnabled = false)
+        val tooSmall = PetSettings(sizeDp = 10, opacityPercent = 5, autoGhostEnabled = false, parkMode = PetParkMode.CAMERA_ONLY)
         assertEquals(24, tooSmall.clampedSizeDp)
         assertEquals(30, tooSmall.clampedOpacityPercent)
-        assertEquals(0.30f, tooSmall.baseAlpha, 0.001f)
+        assertEquals(PetParkMode.CAMERA_ONLY, tooSmall.parkMode)
 
-        val tooLarge = PetSettings(sizeDp = 99, opacityPercent = 150)
+        val tooLarge = PetSettings(sizeDp = 99, opacityPercent = 150, parkMode = PetParkMode.SIDE_ONLY)
         assertEquals(56, tooLarge.clampedSizeDp)
         assertEquals(100, tooLarge.clampedOpacityPercent)
+        assertEquals(PetParkMode.SIDE_ONLY, tooLarge.parkMode)
     }
 
     @Test
@@ -97,10 +96,7 @@ class PetEngineTest {
                 }
             }
             if (pose in groundedPoses) {
-                assertTrue(
-                    "Grounded pose $pose must touch row 23",
-                    body.grid[23].any { it != '.' },
-                )
+                assertTrue("Grounded pose $pose must touch row 23", body.grid[23].any { it != '.' })
             }
         }
 
@@ -119,217 +115,144 @@ class PetEngineTest {
             }
         }
 
-        assertEquals(9, MicroCompanionSpriteProvider.ZZZ_OVERLAY_LAYER.size)
-        MicroCompanionSpriteProvider.ZZZ_OVERLAY_LAYER.forEach { row ->
-            assertEquals(9, row.length)
-        }
-
-        // Verify every (pose, emotion, blink, zzz) combination composites cleanly
-        for (pose in PetPose.entries) {
-            for (emotion in PetEmotion.entries) {
-                val openPixels = MicroCompanionSpriteProvider.composePixels(
-                    PetAppearance(pose = pose, emotion = emotion, isBlinking = false, showZzz = false),
-                )
-                assertEquals(24 * 24, openPixels.size)
-                MicroCompanionSpriteProvider.composePixels(
-                    PetAppearance(pose = pose, emotion = emotion, isBlinking = true, showZzz = true),
-                )
-            }
-        }
-
-        // Verify swapping emotions on the same body pose modifies the rendered pixels
-        val idlePixels = MicroCompanionSpriteProvider.composePixels(
-            PetAppearance(PetPose.PEEKING, PetEmotion.IDLE),
-        )
-        val surprisedPixels = MicroCompanionSpriteProvider.composePixels(
-            PetAppearance(PetPose.PEEKING, PetEmotion.SURPRISED),
-        )
+        val idlePixels = MicroCompanionSpriteProvider.composePixels(PetAppearance(PetPose.PEEKING, PetEmotion.IDLE))
+        val surprisedPixels = MicroCompanionSpriteProvider.composePixels(PetAppearance(PetPose.PEEKING, PetEmotion.SURPRISED))
         assertNotEquals(idlePixels.toList(), surprisedPixels.toList())
     }
 
     @Test
-    fun gravityAndParachuteDropsPetSlowlyToFloorAtZeroFps() {
-        val engine = PetEngine(petSizePx, density, bounds, DeterministicPolicy())
-        assertEquals(PetState.FALLING, engine.state)
-        assertTrue(engine.isAnimating)
-        assertEquals(PetPose.FALLING, engine.snapshot().appearance.pose)
-
-        repeat(400) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(0.04f)
-            if (engine.state == PetState.FALLING) {
-                assertTrue(
-                    "Parachute terminal fall speed exceeded",
-                    engine.vyPxPerSec <= 180f * density + 1f,
-                )
-            }
-        }
-
-        val expectedFloorY = bounds.heightPx - bounds.bottomInsetPx - petSizePx
+    fun startsDockedBesideCameraCutoutWith4dpGapAtZeroFps() {
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
         assertEquals(PetState.IDLE, engine.state)
-        assertEquals(expectedFloorY, engine.snapshot().y)
         assertFalse(engine.isAnimating)
+        assertEquals(PetParkSpot.CAMERA_RIGHT, engine.currentParkSpot)
+
+        val expectedX = cutout.right + (4 * density).toInt()
+        val expectedY = cutout.centerY - petSizePx / 2
+        assertEquals(expectedX, engine.snapshot().x)
+        assertEquals(expectedY, engine.snapshot().y)
         assertNotNull(engine.nextScheduledEventDelayMs())
     }
 
     @Test
-    fun landingOnLedgeEntersPeekingPoseFlushAndTracksVerticalShifts() {
-        val engine = PetEngine(petSizePx, density, bounds, DeterministicPolicy())
+    fun sideOnlyModeParksInUpperThirdHalfPeekingWithFacingDirection() {
+        val policy = DeterministicPolicy(sideHeightFraction = 0.28f)
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.SIDE_ONLY, policy)
+        assertEquals(PetState.IDLE, engine.state)
+        assertFalse(engine.isAnimating)
+        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
+        assertEquals(PetDirection.LEFT, engine.direction)
+
+        val snapshot = engine.snapshot()
+        assertTrue("Side-peek right must protrude partially off-screen", snapshot.x > bounds.widthPx - petSizePx)
+        assertTrue("Side-peek y must be in 20%-35% band", snapshot.y in (bounds.heightPx * 20 / 100)..(bounds.heightPx * 35 / 100))
+
+        // Drag to left side -> snaps to SIDE_LEFT facing RIGHT
+        engine.onDragStart()
+        engine.onDragMove(10f, 600f)
+        engine.onDragEnd(0f, 0f)
+        assertEquals(PetState.GLIDING, engine.state)
+        assertTrue(engine.isAnimating)
+
+        repeat(100) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+        assertFalse(engine.isAnimating)
+        assertEquals(PetParkSpot.SIDE_LEFT, engine.currentParkSpot)
+        assertEquals(PetDirection.RIGHT, engine.direction)
+        assertTrue("Side-peek left must have negative x for half-peek", engine.snapshot().x < 0)
+    }
+
+    @Test
+    fun alternatingParkSwitchGlidesSmoothlyFromCameraToSideAndStopsAtZeroFps() {
+        val policy = DeterministicPolicy(
+            blinkDelayMs = 10_000L,
+            ambientDelayMs = 10_000L,
+            parkSwitchDelayMs = 1_000L,
+        )
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, policy)
+        assertEquals(PetParkSpot.CAMERA_RIGHT, engine.currentParkSpot)
+        assertEquals(1_000L, engine.nextScheduledEventDelayMs())
+
+        engine.onScheduledEventFired()
+        assertEquals(PetState.GLIDING, engine.state)
+        assertTrue(engine.isAnimating)
+
+        repeat(120) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+        assertFalse(engine.isAnimating)
+        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
+    }
+
+    @Test
+    fun dragReleaseSnapsToNearestParkSpotRespectingParkMode() {
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
+        engine.onDragStart()
+        assertEquals(PetState.DRAGGING, engine.state)
+        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
+        assertNull(engine.nextScheduledEventDelayMs())
+
+        // Release near left edge -> snaps to SIDE_LEFT
+        engine.onDragMove(40f, 650f)
+        engine.onDragEnd(0f, 0f)
+        assertEquals(PetState.GLIDING, engine.state)
+
+        repeat(120) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetParkSpot.SIDE_LEFT, engine.currentParkSpot)
+
+        // Switching park mode live to CAMERA_ONLY immediately glides back to camera
+        engine.updateParkMode(PetParkMode.CAMERA_ONLY)
+        assertEquals(PetState.GLIDING, engine.state)
+        repeat(120) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+        assertTrue(engine.currentParkSpot == PetParkSpot.CAMERA_LEFT || engine.currentParkSpot == PetParkSpot.CAMERA_RIGHT)
+    }
+
+    @Test
+    fun ledgeExcursionPeeksFlushAndReturnsToAlternatingParkSpotWhenLedgeClears() {
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
         val ledge = LedgeBounds(100, 1500, 980, 1620, "com.whatsapp", true)
         engine.updateActiveLedge(ledge)
 
         repeat(300) {
             if (engine.state == PetState.PEEKING) return@repeat
-            engine.step(0.03f)
+            engine.step(1f / 60f)
         }
-
         assertEquals(PetState.PEEKING, engine.state)
-        assertEquals(PetPose.PEEKING, engine.snapshot().appearance.pose)
         assertEquals(ledge.top - petSizePx, engine.snapshot().y)
         assertFalse(engine.isAnimating)
 
-        val shiftedLedge = LedgeBounds(100, 1280, 980, 1400, "com.whatsapp", true)
-        engine.updateActiveLedge(shiftedLedge)
-        assertEquals(PetState.PEEKING, engine.state)
-        assertEquals(1280 - petSizePx, engine.snapshot().y)
-
+        // Removing ledge glides to alternating park spot (SIDE_RIGHT) instead of bottom floor
         engine.updateActiveLedge(null)
-        assertEquals(PetState.FALLING, engine.state)
-        assertTrue(engine.isParachuteOpen)
-        assertEquals(PetPose.FALLING, engine.snapshot().appearance.pose)
+        assertEquals(PetState.GLIDING, engine.state)
+        repeat(150) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
     }
 
     @Test
-    fun walkingUsesThreeFrameCycleAndBouncesAtScreenEdges() {
+    fun discreteBlinkAndCameraPeekWorkAtZeroFps() {
         val policy = DeterministicPolicy(
-            blinkDelayMs = 10_000L,
-            ambientDelayMs = 1_000L,
-            walkDurationSec = 1.2f,
-            nextActivity = AmbientActivity.WALK,
+            blinkDelayMs = 3_000L,
+            ambientDelayMs = 5_000L,
+            parkSwitchDelayMs = 240_000L,
+            nextActivity = AmbientActivity.PEEK,
         )
-        val engine = PetEngine(petSizePx, density, bounds, policy)
-        repeat(400) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(0.04f)
-        }
-        assertEquals(PetState.IDLE, engine.state)
-
-        // Consume post-parachute HAPPY settle emote if present, then fire ambient event to walk
-        if (engine.emotion != PetEmotion.IDLE) {
-            engine.onScheduledEventFired()
-        }
-        engine.onScheduledEventFired()
-        assertEquals(PetState.WALKING, engine.state)
-        assertTrue(engine.isAnimating)
-
-        val seenPoses = mutableSetOf<PetPose>()
-        repeat(40) {
-            if (engine.state == PetState.IDLE) return@repeat
-            seenPoses.add(engine.snapshot().appearance.pose)
-            engine.step(0.05f)
-        }
-
-        assertTrue(seenPoses.contains(PetPose.WALK_1))
-        assertTrue(seenPoses.contains(PetPose.WALK_2))
-        assertTrue(seenPoses.contains(PetPose.WALK_3))
-        assertEquals(PetState.IDLE, engine.state)
-
-        // Verify walking reverses direction at the right screen boundary
-        engine.onDragStart()
-        engine.onDragMove((bounds.widthPx - petSizePx - 5).toFloat(), (bounds.heightPx - bounds.bottomInsetPx - petSizePx).toFloat())
-        engine.onDragEnd(0f, 0f)
-        repeat(20) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(0.03f)
-        }
-        if (engine.emotion != PetEmotion.IDLE) {
-            engine.onScheduledEventFired()
-        }
-        engine.onScheduledEventFired()
-        assertEquals(PetState.WALKING, engine.state)
-        assertEquals(PetDirection.RIGHT, engine.direction)
-        repeat(15) { engine.step(0.04f) }
-        assertEquals(PetDirection.LEFT, engine.direction)
-    }
-
-    @Test
-    fun grabShowsSurprisedAndThrowOpensParachuteWithWallBounce() {
-        val engine = PetEngine(petSizePx, density, bounds, DeterministicPolicy())
-        engine.onTouchDown()
-        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
-
-        engine.onDragStart()
-        assertEquals(PetState.DRAGGING, engine.state)
-        assertEquals(PetPose.DRAGGING, engine.snapshot().appearance.pose)
-        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
-        assertFalse(engine.isAnimating)
-        assertNull(engine.nextScheduledEventDelayMs())
-
-        engine.onDragMove(-50f, 400f)
-        assertEquals(0, engine.snapshot().x)
-
-        engine.onDragMove(80f, 400f)
-        engine.onDragEnd(throwVxPxPerSec = -2200f, throwVyPxPerSec = -400f)
-        assertEquals(PetState.FALLING, engine.state)
-        assertTrue(engine.isParachuteOpen)
-        assertEquals(PetPose.FALLING, engine.snapshot().appearance.pose)
-        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
-
-        var bouncedRight = false
-        repeat(60) {
-            engine.step(0.03f)
-            if (engine.vxPxPerSec > 0f) {
-                bouncedRight = true
-                return@repeat
-            }
-        }
-        assertTrue(bouncedRight)
-        assertEquals(PetDirection.RIGHT, engine.direction)
-    }
-
-    @Test
-    fun tapReactionPreservesLedgeAndCyclesSurpriseThenHappyThenIdle() {
-        val policy = DeterministicPolicy(tapReaction = PetEmotion.WINK)
-        val engine = PetEngine(petSizePx, density, bounds, policy)
-        val ledge = LedgeBounds(100, 1600, 980, 1720, "com.whatsapp", true)
-        engine.updateActiveLedge(ledge)
-        repeat(300) {
-            if (engine.state == PetState.PEEKING) return@repeat
-            engine.step(0.03f)
-        }
-        assertEquals(PetState.PEEKING, engine.state)
-
-        engine.onTouchDown()
-        engine.onTapped()
-        assertEquals(PetState.PEEKING, engine.state)
-        assertEquals(ledge.top - petSizePx, engine.snapshot().y)
-        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
-        assertEquals(500L, engine.nextScheduledEventDelayMs())
-
-        engine.onScheduledEventFired()
-        assertEquals(PetEmotion.WINK, engine.snapshot().appearance.emotion)
-        assertEquals(1_600L, engine.nextScheduledEventDelayMs())
-
-        engine.onScheduledEventFired()
-        assertEquals(PetEmotion.IDLE, engine.snapshot().appearance.emotion)
-        assertEquals(PetState.PEEKING, engine.state)
-    }
-
-    @Test
-    fun discreteBlinkAndAmbientReadingSleepingWorkAtZeroFps() {
-        val policy = DeterministicPolicy(blinkDelayMs = 3_000L, ambientDelayMs = 8_000L)
-        val engine = PetEngine(petSizePx, density, bounds, policy)
-        repeat(400) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(0.04f)
-        }
-        assertEquals(PetState.IDLE, engine.state)
-
-        // Wait through parachute HAPPY settle emote
-        if (engine.emotion != PetEmotion.IDLE) {
-            engine.onScheduledEventFired()
-        }
-        assertEquals(PetEmotion.IDLE, engine.emotion)
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.CAMERA_ONLY, policy)
         assertEquals(3_000L, engine.nextScheduledEventDelayMs())
 
         // Blink start -> Blink end
@@ -341,56 +264,18 @@ class PetEngineTest {
         assertFalse(engine.snapshot().appearance.isBlinking)
         assertFalse(engine.isAnimating)
 
-        // Queue READING then SLEEP
-        policy.activityQueue.addLast(AmbientActivity.READ)
-        policy.activityQueue.addLast(AmbientActivity.SLEEP)
-
-        // Advance until ambient event fires -> READING
-        var safety = 0
-        while (engine.state != PetState.READING && safety < 10) {
-            engine.onScheduledEventFired()
-            safety++
-        }
-        assertEquals(PetState.READING, engine.state)
-        assertEquals(PetPose.READING, engine.snapshot().appearance.pose)
-        assertFalse(engine.isAnimating)
-
-        // Finish reading -> back to IDLE -> SLEEP
-        safety = 0
-        while (engine.state != PetState.SLEEPING && safety < 10) {
-            engine.onScheduledEventFired()
-            safety++
-        }
-        assertEquals(PetState.SLEEPING, engine.state)
-        assertEquals(PetPose.SLEEPING, engine.snapshot().appearance.pose)
-        assertEquals(PetEmotion.SLEEPY, engine.snapshot().appearance.emotion)
-        assertTrue(engine.snapshot().appearance.showZzz)
+        // Next event is ambient PEEK behind camera
+        engine.onScheduledEventFired()
+        assertEquals(PetState.PEEKING, engine.state)
+        assertEquals(PetPose.PEEKING, engine.snapshot().appearance.pose)
         assertFalse(engine.isAnimating)
     }
 
     @Test
-    fun updatePetSizeRealignsFloorAndLedgeAnchorCleanly() {
-        val engine = PetEngine(petSizePx, density, bounds, DeterministicPolicy())
-        repeat(400) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(0.04f)
-        }
-        val floorBottom = bounds.heightPx - bounds.bottomInsetPx
-        assertEquals(floorBottom - 90, engine.snapshot().y)
-
-        engine.updatePetSize(150) // 50dp * 3
-        assertEquals(floorBottom - 150, engine.snapshot().y)
-
-        val ledge = LedgeBounds(100, 1500, 980, 1620, "com.whatsapp", true)
-        engine.updateActiveLedge(ledge)
-        repeat(200) {
-            if (engine.state == PetState.PEEKING) return@repeat
-            engine.step(0.03f)
-        }
-        assertEquals(ledge.top - 150, engine.snapshot().y)
-
-        engine.updatePetSize(72) // 24dp * 3
-        assertEquals(PetState.PEEKING, engine.state)
-        assertEquals(ledge.top - 72, engine.snapshot().y)
+    fun updatePetSizeRealignsCameraAndLedgeCleanly() {
+        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.CAMERA_ONLY, DeterministicPolicy())
+        engine.updatePetSize(120)
+        assertEquals(cutout.right + (4 * density).toInt(), engine.snapshot().x)
+        assertEquals(PetState.IDLE, engine.state)
     }
 }

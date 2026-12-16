@@ -13,6 +13,32 @@ enum class PetState {
     FALLING,
     READING,
     DRAGGING,
+    GLIDING,
+}
+
+/**
+ * Unobtrusive resting dock spots: beside the front punch-hole camera or half-peeking from a side edge.
+ */
+enum class PetParkSpot {
+    CAMERA_LEFT,
+    CAMERA_RIGHT,
+    SIDE_LEFT,
+    SIDE_RIGHT,
+}
+
+/**
+ * Pure Kotlin screen-space rectangle (e.g. display cutout bounding rect) for JVM-testable physics.
+ */
+data class PetRect(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+) {
+    val width: Int get() = (right - left).coerceAtLeast(0)
+    val height: Int get() = (bottom - top).coerceAtLeast(0)
+    val centerX: Int get() = (left + right) / 2
+    val centerY: Int get() = (top + bottom) / 2
 }
 
 /**
@@ -65,6 +91,7 @@ data class PetScreenBounds(
     val heightPx: Int,
     val topInsetPx: Int = 0,
     val bottomInsetPx: Int = 0,
+    val cutoutRect: PetRect? = null,
 )
 
 data class PetRenderSnapshot(
@@ -76,9 +103,9 @@ data class PetRenderSnapshot(
 )
 
 enum class AmbientActivity {
-    WALK,
     READ,
     SLEEP,
+    PEEK,
     EMOTE_CURIOUS,
     EMOTE_WINK,
     EMOTE_SHY,
@@ -87,14 +114,14 @@ enum class AmbientActivity {
 
 /**
  * Behavior decision policy separated from [PetEngine] physics so idle cadence,
- * blinking, sleeping/reading frequencies, and tap reactions remain cleanly customizable.
+ * blinking, sleeping/reading frequencies, park switching (3-8 min), and tap reactions remain customizable.
  */
 interface PetBehaviorPolicy {
     fun nextBlinkDelayMs(): Long
     fun nextAmbientDecisionDelayMs(state: PetState): Long
-    fun nextWalkDurationSec(): Float
-    fun nextWalkDirection(current: PetDirection, xPx: Int, maxXPx: Int): PetDirection
-    fun chooseNextIdleActivity(onLedge: Boolean): AmbientActivity
+    fun nextParkSwitchDelayMs(): Long
+    fun nextSidePeekHeightFraction(): Float
+    fun chooseNextIdleActivity(onLedge: Boolean, parkSpot: PetParkSpot): AmbientActivity
     fun chooseTapReactionEmotion(): PetEmotion
 }
 
@@ -106,45 +133,46 @@ class DefaultPetBehaviorPolicy(
 
     override fun nextAmbientDecisionDelayMs(state: PetState): Long {
         return when (state) {
-            PetState.SLEEPING -> random.nextLong(12_000L, 18_000L)
-            PetState.READING -> random.nextLong(6_500L, 10_500L)
+            PetState.SLEEPING -> random.nextLong(14_000L, 22_000L)
+            PetState.READING -> random.nextLong(7_000L, 12_000L)
             PetState.PEEKING -> random.nextLong(6_000L, 10_500L)
-            else -> random.nextLong(4_200L, 8_200L)
+            else -> random.nextLong(5_000L, 9_500L)
         }
     }
 
-    override fun nextWalkDurationSec(): Float = 1.6f + random.nextFloat() * 2.0f
+    // 3 to 8 minutes between alternating park spot transitions (Camera <-> Side-Peek)
+    override fun nextParkSwitchDelayMs(): Long = random.nextLong(180_000L, 480_000L)
 
-    override fun nextWalkDirection(current: PetDirection, xPx: Int, maxXPx: Int): PetDirection {
-        if (maxXPx <= 0) return current
-        return when {
-            xPx <= 4 -> PetDirection.RIGHT
-            xPx >= maxXPx - 4 -> PetDirection.LEFT
-            random.nextFloat() < 0.65f -> current
-            current == PetDirection.LEFT -> PetDirection.RIGHT
-            else -> PetDirection.LEFT
-        }
-    }
+    // Upper third of display (20%..35% height), above thumb zone & Samsung Edge Panel
+    override fun nextSidePeekHeightFraction(): Float = 0.20f + random.nextFloat() * 0.15f
 
-    override fun chooseNextIdleActivity(onLedge: Boolean): AmbientActivity {
+    override fun chooseNextIdleActivity(onLedge: Boolean, parkSpot: PetParkSpot): AmbientActivity {
         val roll = random.nextFloat()
-        return if (onLedge) {
-            when {
-                roll < 0.25f -> AmbientActivity.READ
-                roll < 0.42f -> AmbientActivity.SLEEP
-                roll < 0.60f -> AmbientActivity.EMOTE_CURIOUS
-                roll < 0.76f -> AmbientActivity.EMOTE_WINK
+        return when {
+            onLedge -> when {
+                roll < 0.26f -> AmbientActivity.READ
+                roll < 0.44f -> AmbientActivity.SLEEP
+                roll < 0.62f -> AmbientActivity.EMOTE_CURIOUS
+                roll < 0.78f -> AmbientActivity.EMOTE_WINK
                 roll < 0.90f -> AmbientActivity.EMOTE_SHY
                 else -> AmbientActivity.EMOTE_HAPPY
             }
-        } else {
-            when {
-                roll < 0.44f -> AmbientActivity.WALK
-                roll < 0.62f -> AmbientActivity.READ
-                roll < 0.76f -> AmbientActivity.SLEEP
-                roll < 0.84f -> AmbientActivity.EMOTE_CURIOUS
-                roll < 0.90f -> AmbientActivity.EMOTE_WINK
-                roll < 0.95f -> AmbientActivity.EMOTE_SHY
+
+            parkSpot == PetParkSpot.CAMERA_LEFT || parkSpot == PetParkSpot.CAMERA_RIGHT -> when {
+                roll < 0.28f -> AmbientActivity.SLEEP
+                roll < 0.50f -> AmbientActivity.PEEK
+                roll < 0.68f -> AmbientActivity.EMOTE_CURIOUS
+                roll < 0.80f -> AmbientActivity.EMOTE_WINK
+                roll < 0.90f -> AmbientActivity.EMOTE_SHY
+                else -> AmbientActivity.EMOTE_HAPPY
+            }
+
+            else -> when {
+                roll < 0.25f -> AmbientActivity.SLEEP
+                roll < 0.45f -> AmbientActivity.READ
+                roll < 0.65f -> AmbientActivity.EMOTE_CURIOUS
+                roll < 0.80f -> AmbientActivity.EMOTE_WINK
+                roll < 0.90f -> AmbientActivity.EMOTE_SHY
                 else -> AmbientActivity.EMOTE_HAPPY
             }
         }

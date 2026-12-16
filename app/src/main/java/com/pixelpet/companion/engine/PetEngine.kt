@@ -1,20 +1,25 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.state.LedgeBounds
+import com.pixelpet.companion.state.PetParkMode
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * Pure Kotlin state machine & 2D physics engine for the Micro-Companion.
- * Handles 3-frame walking, ledge peeking, sleeping, reading, slow parachute descent,
- * tap/grab reactions, discrete blinking, and dynamic live resizing at 0 FPS when resting.
+ * Uses two unobtrusive resting park spots:
+ *  1. Beside the front punch-hole camera in the status bar (CAMERA_LEFT / CAMERA_RIGHT)
+ *  2. Half-peeking from the upper-third left or right display edge (SIDE_LEFT / SIDE_RIGHT)
+ * Smoothly glides at 60 FPS between spots or onto detected EditText ledges, and stops at 0 FPS when docked.
  */
 class PetEngine(
     petSizePx: Int,
     private val density: Float,
     initialBounds: PetScreenBounds,
+    initialParkMode: PetParkMode = PetParkMode.ALTERNATING,
     private val behaviorPolicy: PetBehaviorPolicy = DefaultPetBehaviorPolicy(),
 ) {
     private enum class PendingEvent {
@@ -24,6 +29,7 @@ class PetEngine(
         TAP_TO_REACTION,
         EMOTE_END,
         AMBIENT_DECISION,
+        PARK_SWITCH,
     }
 
     private enum class EmotePhase {
@@ -38,10 +44,16 @@ class PetEngine(
     var screenBounds: PetScreenBounds = initialBounds
         private set
 
-    var state: PetState = PetState.FALLING
+    var parkMode: PetParkMode = initialParkMode
         private set
 
-    var emotion: PetEmotion = PetEmotion.CURIOUS
+    var currentParkSpot: PetParkSpot = defaultSpotForMode(initialParkMode)
+        private set
+
+    var state: PetState = PetState.IDLE
+        private set
+
+    var emotion: PetEmotion = PetEmotion.IDLE
         private set
 
     var direction: PetDirection = PetDirection.RIGHT
@@ -53,16 +65,16 @@ class PetEngine(
     var isOnLedge: Boolean = false
         private set
 
-    var isParachuteOpen: Boolean = true
+    var isParachuteOpen: Boolean = false
         private set
 
     var isBlinking: Boolean = false
         private set
 
-    var xPx: Float = ((initialBounds.widthPx - this.petSizePx) / 2f).coerceAtLeast(0f)
+    var xPx: Float = 0f
         private set
 
-    var yPx: Float = initialBounds.topInsetPx.toFloat() + (48f * density)
+    var yPx: Float = 0f
         private set
 
     var vxPxPerSec: Float = 0f
@@ -71,23 +83,36 @@ class PetEngine(
     var vyPxPerSec: Float = 0f
         private set
 
-    private var walkRemainingSec: Float = 0f
+    private var sidePeekHeightFraction: Float = behaviorPolicy.nextSidePeekHeightFraction()
+        .coerceIn(SIDE_PEEK_MIN_FRACTION, SIDE_PEEK_MAX_FRACTION)
+
     private var walkFrameAccumSec: Float = 0f
     private var walkCycleStep: Int = 0
     private var fallElapsedSec: Float = 0f
+
+    private var glideStartX: Float = 0f
+    private var glideStartY: Float = 0f
+    private var glideTargetX: Float = 0f
+    private var glideTargetY: Float = 0f
+    private var glideTargetSpot: PetParkSpot = currentParkSpot
+    private var glideDurationSec: Float = 0.45f
+    private var glideElapsedSec: Float = 0f
+    private var glideUseParachutePose: Boolean = false
+    private var glideShowHappyOnLand: Boolean = false
 
     private var dismissedAutoHopLedge: LedgeBounds? = null
 
     private var emotePhase: EmotePhase = EmotePhase.NONE
     private var msUntilAmbientMs: Long = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.IDLE)
+    private var msUntilParkSwitchMs: Long = behaviorPolicy.nextParkSwitchDelayMs()
     private var pendingEvent: PendingEvent = PendingEvent.NONE
     private var pendingEventDelayMs: Long? = null
 
-    private val minY: Float
-        get() = screenBounds.topInsetPx.toFloat().coerceAtMost(maxY)
+    private val minXDrag: Float
+        get() = -(petSizePx * SIDE_PEEK_HIDDEN_RATIO)
 
-    private val maxX: Float
-        get() = (screenBounds.widthPx - petSizePx).coerceAtLeast(0).toFloat()
+    private val maxXDrag: Float
+        get() = (screenBounds.widthPx - petSizePx * (1f - SIDE_PEEK_HIDDEN_RATIO)).coerceAtLeast(0f)
 
     private val maxY: Float
         get() = (screenBounds.heightPx - screenBounds.bottomInsetPx - petSizePx).coerceAtLeast(0).toFloat()
@@ -95,17 +120,8 @@ class PetEngine(
     private val gravityPxPerSec2: Float
         get() = GRAVITY_DP_PER_SEC2 * density
 
-    private val parachuteGravityPxPerSec2: Float
-        get() = PARACHUTE_GRAVITY_DP_PER_SEC2 * density
-
     private val maxFallSpeedPxPerSec: Float
         get() = MAX_FALL_SPEED_DP_PER_SEC * density
-
-    private val parachuteMaxFallSpeedPxPerSec: Float
-        get() = PARACHUTE_MAX_FALL_SPEED_DP_PER_SEC * density
-
-    private val walkSpeedPxPerSec: Float
-        get() = WALK_SPEED_DP_PER_SEC * density
 
     private val maxThrowSpeedPxPerSec: Float
         get() = MAX_THROW_SPEED_DP_PER_SEC * density
@@ -114,34 +130,63 @@ class PetEngine(
         get() = LEDGE_LAND_TOLERANCE_DP * density
 
     init {
-        clampPosition()
+        val (dockX, dockY) = computeParkCoordinates(currentParkSpot)
+        xPx = dockX
+        yPx = dockY
+        direction = facingDirectionForSpot(currentParkSpot)
+        state = PetState.IDLE
+        emotion = PetEmotion.IDLE
+        scheduleNextQuietEvent()
     }
 
     /**
-     * Only WALKING and FALLING run the ~14 FPS loop.
+     * Only WALKING, FALLING, and GLIDING run the 60 FPS Choreographer loop.
      * IDLE, PEEKING, READING, SLEEPING, and DRAGGING render at 0 FPS.
      */
     val isAnimating: Boolean
-        get() = state == PetState.WALKING || state == PetState.FALLING
+        get() = state == PetState.WALKING || state == PetState.FALLING || state == PetState.GLIDING
 
     fun nextScheduledEventDelayMs(): Long? = pendingEventDelayMs
+
+    fun updateParkMode(newMode: PetParkMode) {
+        if (parkMode == newMode) return
+        parkMode = newMode
+
+        if (state == PetState.DRAGGING || isOnLedge) {
+            return
+        }
+
+        val spotAllowed = isSpotAllowedForMode(currentParkSpot, newMode)
+        if (!spotAllowed) {
+            val target = defaultSpotForMode(newMode)
+            if (target == PetParkSpot.SIDE_LEFT || target == PetParkSpot.SIDE_RIGHT) {
+                sidePeekHeightFraction = behaviorPolicy.nextSidePeekHeightFraction()
+                    .coerceIn(SIDE_PEEK_MIN_FRACTION, SIDE_PEEK_MAX_FRACTION)
+            }
+            startGlideToParkSpot(target, useParachutePose = false, happyOnLand = false)
+        } else {
+            msUntilParkSwitchMs = behaviorPolicy.nextParkSwitchDelayMs()
+            scheduleNextQuietEvent()
+        }
+    }
 
     fun updatePetSize(newPetSizePx: Int) {
         val clampedSize = newPetSizePx.coerceAtLeast(16)
         if (clampedSize == petSizePx) return
 
         val oldCenterX = xPx + petSizePx * 0.5f
-        val oldBottomY = yPx + petSizePx
         petSizePx = clampedSize
 
         val ledge = activeLedge
         if (isOnLedge && ledge != null && canStandOnLedge(ledge)) {
             xPx = oldCenterX - petSizePx * 0.5f
             snapOntoLedge(ledge, keepCurrentState = true)
+        } else if (!isAnimating && state != PetState.DRAGGING) {
+            val (dockX, dockY) = computeParkCoordinates(currentParkSpot)
+            xPx = dockX
+            yPx = dockY
         } else {
-            xPx = oldCenterX - petSizePx * 0.5f
-            yPx = oldBottomY - petSizePx
-            clampPosition()
+            clampDragPosition()
         }
     }
 
@@ -152,7 +197,13 @@ class PetEngine(
             snapOntoLedge(ledge, keepCurrentState = true)
             return
         }
-        clampPosition()
+        if (!isAnimating && state != PetState.DRAGGING) {
+            val (dockX, dockY) = computeParkCoordinates(currentParkSpot)
+            xPx = dockX
+            yPx = dockY
+            return
+        }
+        clampDragPosition()
     }
 
     fun updateActiveLedge(ledge: LedgeBounds?) {
@@ -164,13 +215,8 @@ class PetEngine(
                 isOnLedge = false
                 isBlinking = false
                 emotePhase = EmotePhase.NONE
-                emotion = PetEmotion.CURIOUS
-                isParachuteOpen = true
-                fallElapsedSec = 0f
-                state = PetState.FALLING
-                vxPxPerSec = 0f
-                vyPxPerSec = 0f
-                clearScheduledEvent()
+                val nextSpot = pickNextParkSpotAfterExcursion()
+                startGlideToParkSpot(nextSpot, useParachutePose = false, happyOnLand = false)
             }
             return
         }
@@ -188,17 +234,13 @@ class PetEngine(
                 snapOntoLedge(ledge, keepCurrentState = true)
             } else {
                 isOnLedge = false
-                isParachuteOpen = true
-                fallElapsedSec = 0f
-                state = PetState.FALLING
-                vxPxPerSec = 0f
-                vyPxPerSec = 0f
-                clearScheduledEvent()
+                val nextSpot = pickNextParkSpotAfterExcursion()
+                startGlideToParkSpot(nextSpot, useParachutePose = false, happyOnLand = false)
             }
             return
         }
 
-        if ((state == PetState.IDLE || state == PetState.WALKING || state == PetState.READING || state == PetState.SLEEPING) &&
+        if ((state == PetState.IDLE || state == PetState.PEEKING || state == PetState.READING || state == PetState.SLEEPING) &&
             canStandOnLedge(ledge) &&
             !ledge.isSimilarTo(dismissedAutoHopLedge)
         ) {
@@ -236,38 +278,65 @@ class PetEngine(
             onDragStart()
         }
         val prevX = xPx
-        xPx = newXPx.coerceIn(0f, maxX)
-        yPx = newYPx.coerceIn(minY, maxY)
+        xPx = newXPx.coerceIn(minXDrag, maxXDrag)
+        yPx = newYPx.coerceIn(0f, maxY)
         val dx = xPx - prevX
         if (abs(dx) > 1.5f) {
             direction = if (dx < 0f) PetDirection.LEFT else PetDirection.RIGHT
         }
     }
 
+    /**
+     * Snap-to-Edge on release: snaps smoothly to the nearest valid park spot (camera or left/right edge),
+     * or lands on an active EditText ledge if released directly above it.
+     */
     fun onDragEnd(throwVxPxPerSec: Float, throwVyPxPerSec: Float) {
         val clampedVx = throwVxPxPerSec.coerceIn(-maxThrowSpeedPxPerSec, maxThrowSpeedPxPerSec)
         val clampedVy = throwVyPxPerSec.coerceIn(-maxThrowSpeedPxPerSec, maxThrowSpeedPxPerSec)
-        vxPxPerSec = clampedVx
-        vyPxPerSec = clampedVy
         if (abs(clampedVx) > 20f) {
             direction = if (clampedVx < 0f) PetDirection.LEFT else PetDirection.RIGHT
         }
+
         val ledge = activeLedge
-        if (ledge != null && yPx + petSizePx < ledge.top) {
-            dismissedAutoHopLedge = null
+        if (ledge != null && canStandOnLedge(ledge)) {
+            val centerX = xPx + petSizePx * 0.5f
+            val aboveLedge = yPx + petSizePx <= ledge.top + ledgeTolerancePx &&
+                yPx + petSizePx >= ledge.top - (140f * density)
+            if (centerX >= ledge.left && centerX <= ledge.right && aboveLedge) {
+                dismissedAutoHopLedge = null
+                isOnLedge = false
+                isParachuteOpen = true
+                fallElapsedSec = 0f
+                vxPxPerSec = clampedVx * 0.25f
+                vyPxPerSec = clampedVy.coerceAtLeast(0f) * 0.25f
+                emotion = PetEmotion.SURPRISED
+                state = PetState.FALLING
+                clearScheduledEvent()
+                return
+            }
         }
-        isOnLedge = false
-        isParachuteOpen = true
-        fallElapsedSec = 0f
-        isBlinking = false
-        emotePhase = EmotePhase.NONE
-        emotion = PetEmotion.SURPRISED
-        state = PetState.FALLING
-        clearScheduledEvent()
+
+        // Project release position slightly along the throw vector for natural Snap-to-Edge feel
+        val projectedX = (xPx + clampedVx * SNAP_THROW_BIAS_SEC).coerceIn(minXDrag, maxXDrag)
+        val projectedY = (yPx + clampedVy * SNAP_THROW_BIAS_SEC).coerceIn(0f, maxY)
+
+        // Update side-peek height fraction to the user's release height clamped into upper third (20%-35%)
+        if (screenBounds.heightPx > 0) {
+            val frac = projectedY / screenBounds.heightPx.toFloat()
+            sidePeekHeightFraction = frac.coerceIn(SIDE_PEEK_MIN_FRACTION, SIDE_PEEK_MAX_FRACTION)
+        }
+
+        val nearestSpot = findNearestAllowedParkSpot(projectedX, projectedY)
+        val wasThrown = hypot(clampedVx.toDouble(), clampedVy.toDouble()) > (220f * density)
+        startGlideToParkSpot(
+            spot = nearestSpot,
+            useParachutePose = wasThrown,
+            happyOnLand = wasThrown,
+        )
     }
 
     fun onTapped() {
-        if (state == PetState.DRAGGING || state == PetState.FALLING) return
+        if (state == PetState.DRAGGING || state == PetState.FALLING || state == PetState.GLIDING) return
         if (state == PetState.SLEEPING) {
             state = if (isOnLedge) PetState.PEEKING else PetState.IDLE
         } else if (state == PetState.WALKING) {
@@ -286,6 +355,8 @@ class PetEngine(
         pendingEventDelayMs = null
 
         if (isAnimating || state == PetState.DRAGGING) return
+
+        msUntilParkSwitchMs = (msUntilParkSwitchMs - firedDelay).coerceAtLeast(0L)
 
         when (fired) {
             PendingEvent.BLINK_START -> {
@@ -313,6 +384,16 @@ class PetEngine(
                 scheduleNextQuietEvent()
             }
 
+            PendingEvent.PARK_SWITCH -> {
+                if (!isOnLedge && parkMode == PetParkMode.ALTERNATING) {
+                    val nextSpot = pickAlternatingParkSpot()
+                    startGlideToParkSpot(nextSpot, useParachutePose = false, happyOnLand = false)
+                } else {
+                    msUntilParkSwitchMs = behaviorPolicy.nextParkSwitchDelayMs()
+                    scheduleNextQuietEvent()
+                }
+            }
+
             PendingEvent.AMBIENT_DECISION -> handleAmbientDecision()
             PendingEvent.NONE -> scheduleNextQuietEvent()
         }
@@ -321,9 +402,10 @@ class PetEngine(
     fun step(dtSeconds: Float) {
         val dt = dtSeconds.coerceIn(MIN_DT_SEC, MAX_DT_SEC)
         when (state) {
-            PetState.WALKING -> stepWalk(dt)
+            PetState.GLIDING -> stepGlide(dt)
             PetState.FALLING -> stepFall(dt)
             PetState.IDLE,
+            PetState.WALKING,
             PetState.PEEKING,
             PetState.READING,
             PetState.SLEEPING,
@@ -341,12 +423,61 @@ class PetEngine(
         )
     }
 
+    internal fun computeParkCoordinates(spot: PetParkSpot): Pair<Float, Float> {
+        val cameraGapPx = CAMERA_GAP_DP * density
+        val cutout = screenBounds.cutoutRect
+        val fallbackCutoutHalfWidth = 18f * density
+        val cutoutLeft = cutout?.left?.toFloat() ?: (screenBounds.widthPx * 0.5f - fallbackCutoutHalfWidth)
+        val cutoutRight = cutout?.right?.toFloat() ?: (screenBounds.widthPx * 0.5f + fallbackCutoutHalfWidth)
+        val cutoutCenterY = cutout?.centerY?.toFloat() ?: (screenBounds.topInsetPx * 0.5f).coerceAtLeast(petSizePx * 0.5f)
+        val cameraY = (cutoutCenterY - petSizePx * 0.5f)
+            .coerceIn(0f, maxOf(0f, screenBounds.topInsetPx.toFloat()))
+
+        val sideY = (screenBounds.heightPx * sidePeekHeightFraction)
+            .coerceIn(
+                (screenBounds.heightPx * SIDE_PEEK_MIN_FRACTION),
+                (screenBounds.heightPx * SIDE_PEEK_MAX_FRACTION).coerceAtMost(maxY),
+            )
+
+        return when (spot) {
+            PetParkSpot.CAMERA_LEFT -> {
+                val x = (cutoutLeft - cameraGapPx - petSizePx).coerceAtLeast(0f)
+                x to cameraY
+            }
+
+            PetParkSpot.CAMERA_RIGHT -> {
+                val maxCamX = (screenBounds.widthPx - petSizePx).coerceAtLeast(0).toFloat()
+                val x = (cutoutRight + cameraGapPx).coerceAtMost(maxCamX)
+                x to cameraY
+            }
+
+            PetParkSpot.SIDE_LEFT -> {
+                val x = -(petSizePx * SIDE_PEEK_HIDDEN_RATIO)
+                x to sideY
+            }
+
+            PetParkSpot.SIDE_RIGHT -> {
+                val x = screenBounds.widthPx - petSizePx * (1f - SIDE_PEEK_HIDDEN_RATIO)
+                x to sideY
+            }
+        }
+    }
+
     private fun currentAppearance(): PetAppearance {
         val pose = when (state) {
             PetState.IDLE -> when (emotion) {
                 PetEmotion.HAPPY -> PetPose.HAPPY
                 PetEmotion.SHY -> PetPose.SHY
                 else -> PetPose.IDLE
+            }
+
+            PetState.GLIDING -> when {
+                glideUseParachutePose -> PetPose.FALLING
+                else -> when (WALK_CYCLE_FRAMES[walkCycleStep % WALK_CYCLE_FRAMES.size]) {
+                    0 -> PetPose.WALK_1
+                    1 -> PetPose.WALK_2
+                    else -> PetPose.WALK_3
+                }
             }
 
             PetState.WALKING -> when (WALK_CYCLE_FRAMES[walkCycleStep % WALK_CYCLE_FRAMES.size]) {
@@ -389,56 +520,62 @@ class PetEngine(
                 return
             }
 
-            PetState.IDLE, PetState.PEEKING -> {
-                when (behaviorPolicy.chooseNextIdleActivity(onLedge = isOnLedge)) {
-                    AmbientActivity.WALK -> {
-                        if (!isOnLedge) {
-                            startWalking()
-                            return
-                        }
-                    }
-
-                    AmbientActivity.READ -> {
-                        state = PetState.READING
-                        emotion = PetEmotion.IDLE
-                        isBlinking = false
-                        emotePhase = EmotePhase.NONE
-                        msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.READING)
-                        scheduleNextQuietEvent()
-                        return
-                    }
-
-                    AmbientActivity.SLEEP -> {
-                        state = PetState.SLEEPING
-                        emotion = PetEmotion.SLEEPY
-                        isBlinking = false
-                        emotePhase = EmotePhase.NONE
-                        msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.SLEEPING)
-                        scheduleNextQuietEvent()
-                        return
-                    }
-
-                    AmbientActivity.EMOTE_CURIOUS -> startTemporaryEmote(PetEmotion.CURIOUS)
-                    AmbientActivity.EMOTE_WINK -> startTemporaryEmote(PetEmotion.WINK)
-                    AmbientActivity.EMOTE_SHY -> startTemporaryEmote(PetEmotion.SHY)
-                    AmbientActivity.EMOTE_HAPPY -> startTemporaryEmote(PetEmotion.HAPPY)
+            PetState.PEEKING -> {
+                if (!isOnLedge) {
+                    // Return from brief camera peek back to leaning IDLE
+                    state = PetState.IDLE
+                    emotion = PetEmotion.IDLE
+                    isBlinking = false
+                    emotePhase = EmotePhase.NONE
+                    msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.IDLE)
+                    scheduleNextQuietEvent()
+                    return
                 }
+                applyAmbientActivity(behaviorPolicy.chooseNextIdleActivity(onLedge = true, parkSpot = currentParkSpot))
+            }
+
+            PetState.IDLE -> {
+                applyAmbientActivity(behaviorPolicy.chooseNextIdleActivity(onLedge = false, parkSpot = currentParkSpot))
             }
 
             else -> Unit
         }
     }
 
-    private fun startWalking() {
-        direction = behaviorPolicy.nextWalkDirection(direction, xPx.roundToInt(), maxX.roundToInt())
-        walkRemainingSec = behaviorPolicy.nextWalkDurationSec()
-        walkFrameAccumSec = 0f
-        walkCycleStep = 0
-        isBlinking = false
-        emotePhase = EmotePhase.NONE
-        emotion = PetEmotion.IDLE
-        state = PetState.WALKING
-        clearScheduledEvent()
+    private fun applyAmbientActivity(activity: AmbientActivity) {
+        when (activity) {
+            AmbientActivity.READ -> {
+                state = PetState.READING
+                emotion = PetEmotion.IDLE
+                isBlinking = false
+                emotePhase = EmotePhase.NONE
+                msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.READING)
+                scheduleNextQuietEvent()
+            }
+
+            AmbientActivity.SLEEP -> {
+                state = PetState.SLEEPING
+                emotion = PetEmotion.SLEEPY
+                isBlinking = false
+                emotePhase = EmotePhase.NONE
+                msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.SLEEPING)
+                scheduleNextQuietEvent()
+            }
+
+            AmbientActivity.PEEK -> {
+                state = PetState.PEEKING
+                emotion = PetEmotion.CURIOUS
+                isBlinking = false
+                emotePhase = EmotePhase.NONE
+                msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.PEEKING)
+                scheduleNextQuietEvent()
+            }
+
+            AmbientActivity.EMOTE_CURIOUS -> startTemporaryEmote(PetEmotion.CURIOUS)
+            AmbientActivity.EMOTE_WINK -> startTemporaryEmote(PetEmotion.WINK)
+            AmbientActivity.EMOTE_SHY -> startTemporaryEmote(PetEmotion.SHY)
+            AmbientActivity.EMOTE_HAPPY -> startTemporaryEmote(PetEmotion.HAPPY)
+        }
     }
 
     private fun startTemporaryEmote(targetEmotion: PetEmotion) {
@@ -448,16 +585,53 @@ class PetEngine(
         scheduleNextQuietEvent()
     }
 
-    private fun stepWalk(dt: Float) {
-        val dirSign = if (direction == PetDirection.RIGHT) 1f else -1f
-        xPx += dirSign * walkSpeedPxPerSec * dt
+    private fun startGlideToParkSpot(
+        spot: PetParkSpot,
+        useParachutePose: Boolean,
+        happyOnLand: Boolean,
+    ) {
+        val (targetX, targetY) = computeParkCoordinates(spot)
+        glideStartX = xPx
+        glideStartY = yPx
+        glideTargetX = targetX
+        glideTargetY = targetY
+        glideTargetSpot = spot
+        glideElapsedSec = 0f
+        glideUseParachutePose = useParachutePose
+        glideShowHappyOnLand = happyOnLand
 
-        if (xPx <= 0f) {
-            xPx = 0f
-            direction = PetDirection.RIGHT
-        } else if (xPx >= maxX) {
-            xPx = maxX
-            direction = PetDirection.LEFT
+        val dist = hypot((targetX - xPx).toDouble(), (targetY - yPx).toDouble()).toFloat()
+        val speedPxPerSec = (if (useParachutePose) GLIDE_PARACHUTE_SPEED_DP else GLIDE_SPEED_DP) * density
+        glideDurationSec = (dist / speedPxPerSec).coerceIn(MIN_GLIDE_DURATION_SEC, MAX_GLIDE_DURATION_SEC)
+
+        if (abs(targetX - xPx) > 2f) {
+            direction = if (targetX < xPx) PetDirection.LEFT else PetDirection.RIGHT
+        }
+
+        isOnLedge = false
+        isParachuteOpen = useParachutePose
+        isBlinking = false
+        emotePhase = EmotePhase.NONE
+        emotion = if (useParachutePose) PetEmotion.SURPRISED else PetEmotion.CURIOUS
+        walkFrameAccumSec = 0f
+        walkCycleStep = 0
+        vxPxPerSec = 0f
+        vyPxPerSec = 0f
+        state = PetState.GLIDING
+        clearScheduledEvent()
+    }
+
+    private fun stepGlide(dt: Float) {
+        glideElapsedSec += dt
+        val t = (glideElapsedSec / glideDurationSec).coerceIn(0f, 1f)
+        // Smooth cubic ease-out for silky 60 FPS arrival
+        val eased = 1f - (1f - t) * (1f - t) * (1f - t)
+
+        xPx = glideStartX + (glideTargetX - glideStartX) * eased
+        yPx = glideStartY + (glideTargetY - glideStartY) * eased
+
+        if (glideUseParachutePose && t > 0.35f && emotion == PetEmotion.SURPRISED) {
+            emotion = PetEmotion.CURIOUS
         }
 
         walkFrameAccumSec += dt
@@ -466,13 +640,24 @@ class PetEngine(
             walkCycleStep = (walkCycleStep + 1) % WALK_CYCLE_FRAMES.size
         }
 
-        walkRemainingSec -= dt
-        if (walkRemainingSec <= 0f) {
-            walkRemainingSec = 0f
+        if (t >= 1f) {
+            xPx = glideTargetX
+            yPx = glideTargetY
+            currentParkSpot = glideTargetSpot
+            direction = facingDirectionForSpot(currentParkSpot)
+            isParachuteOpen = false
+            isOnLedge = false
+            isBlinking = false
             state = PetState.IDLE
-            emotion = PetEmotion.IDLE
-            emotePhase = EmotePhase.NONE
-            msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.IDLE)
+            msUntilParkSwitchMs = behaviorPolicy.nextParkSwitchDelayMs()
+            if (glideShowHappyOnLand) {
+                emotion = PetEmotion.HAPPY
+                emotePhase = EmotePhase.TEMPORARY_EMOTE
+            } else {
+                emotion = PetEmotion.IDLE
+                emotePhase = EmotePhase.NONE
+                msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.IDLE)
+            }
             scheduleNextQuietEvent()
         }
     }
@@ -481,47 +666,28 @@ class PetEngine(
         val prevBottom = yPx + petSizePx
         fallElapsedSec += dt
 
-        val useSlowParachute = isParachuteOpen && vyPxPerSec >= 0f
-        val activeGravity = if (useSlowParachute) parachuteGravityPxPerSec2 else gravityPxPerSec2
-        val activeMaxFall = if (useSlowParachute) parachuteMaxFallSpeedPxPerSec else maxFallSpeedPxPerSec
-        val activeDrag = if (useSlowParachute) PARACHUTE_AIR_DRAG_PER_SEC else AIR_DRAG_PER_SEC
+        val activeGravity = if (isParachuteOpen && vyPxPerSec >= 0f) {
+            PARACHUTE_GRAVITY_DP_PER_SEC2 * density
+        } else {
+            gravityPxPerSec2
+        }
+        val activeMaxFall = if (isParachuteOpen && vyPxPerSec >= 0f) {
+            PARACHUTE_MAX_FALL_SPEED_DP_PER_SEC * density
+        } else {
+            maxFallSpeedPxPerSec
+        }
 
         vyPxPerSec = (vyPxPerSec + activeGravity * dt).coerceAtMost(activeMaxFall)
-        vxPxPerSec *= (1f - activeDrag * dt).coerceAtLeast(0f)
+        vxPxPerSec *= (1f - AIR_DRAG_PER_SEC * dt).coerceAtLeast(0f)
 
-        val swayOffset = if (useSlowParachute) {
+        val swayOffset = if (isParachuteOpen && vyPxPerSec >= 0f) {
             sin(fallElapsedSec * PARACHUTE_SWAY_FREQ_RAD) * (PARACHUTE_SWAY_SPEED_DP * density) * dt
         } else {
             0f
         }
 
-        xPx += vxPxPerSec * dt + swayOffset
-        yPx += vyPxPerSec * dt
-
-        if (isParachuteOpen && vyPxPerSec >= 0f && fallElapsedSec >= 0.45f && emotion == PetEmotion.SURPRISED) {
-            emotion = PetEmotion.CURIOUS
-        }
-
-        if (xPx <= 0f) {
-            xPx = 0f
-            if (vxPxPerSec < 0f) {
-                vxPxPerSec = -vxPxPerSec * BOUNCE_X_DAMPING
-                direction = PetDirection.RIGHT
-            }
-        } else if (xPx >= maxX) {
-            xPx = maxX
-            if (vxPxPerSec > 0f) {
-                vxPxPerSec = -vxPxPerSec * BOUNCE_X_DAMPING
-                direction = PetDirection.LEFT
-            }
-        }
-
-        if (yPx < minY) {
-            yPx = minY
-            if (vyPxPerSec < 0f) {
-                vyPxPerSec = 0f
-            }
-        }
+        xPx = (xPx + vxPxPerSec * dt + swayOffset).coerceIn(0f, (screenBounds.widthPx - petSizePx).coerceAtLeast(0).toFloat())
+        yPx = (yPx + vyPxPerSec * dt).coerceAtLeast(0f)
 
         val ledge = activeLedge
         val nextBottom = yPx + petSizePx
@@ -536,24 +702,10 @@ class PetEngine(
             }
         }
 
+        // If the ledge disappeared or was missed, glide smoothly back to nearest park spot instead of sitting at bottom
         if (yPx >= maxY) {
-            val landedWithParachute = isParachuteOpen
-            yPx = maxY
-            vxPxPerSec = 0f
-            vyPxPerSec = 0f
-            isOnLedge = false
-            isParachuteOpen = false
-            isBlinking = false
-            state = PetState.IDLE
-            if (landedWithParachute) {
-                emotion = PetEmotion.HAPPY
-                emotePhase = EmotePhase.TEMPORARY_EMOTE
-            } else {
-                emotion = PetEmotion.IDLE
-                emotePhase = EmotePhase.NONE
-                msUntilAmbientMs = behaviorPolicy.nextAmbientDecisionDelayMs(PetState.IDLE)
-            }
-            scheduleNextQuietEvent()
+            val nearest = findNearestAllowedParkSpot(xPx, yPx)
+            startGlideToParkSpot(nearest, useParachutePose = false, happyOnLand = false)
         }
     }
 
@@ -564,16 +716,17 @@ class PetEngine(
     }
 
     private fun snapOntoLedge(ledge: LedgeBounds, keepCurrentState: Boolean) {
-        val minLedgeX = ledge.left.toFloat().coerceIn(0f, maxX)
-        val maxLedgeX = (ledge.right - petSizePx).toFloat().coerceIn(minLedgeX, maxX)
+        val maxScreenX = (screenBounds.widthPx - petSizePx).coerceAtLeast(0).toFloat()
+        val minLedgeX = ledge.left.toFloat().coerceIn(0f, maxScreenX)
+        val maxLedgeX = (ledge.right - petSizePx).toFloat().coerceIn(minLedgeX, maxScreenX)
         xPx = xPx.coerceIn(minLedgeX, maxLedgeX)
-        yPx = (ledge.top - petSizePx).toFloat().coerceIn(minY, maxY)
+        yPx = (ledge.top - petSizePx).toFloat().coerceIn(0f, maxY)
         vxPxPerSec = 0f
         vyPxPerSec = 0f
         isOnLedge = true
         isParachuteOpen = false
 
-        if (!keepCurrentState || state == PetState.FALLING || state == PetState.WALKING) {
+        if (!keepCurrentState || state == PetState.FALLING || state == PetState.GLIDING) {
             state = PetState.PEEKING
             emotion = PetEmotion.IDLE
             isBlinking = false
@@ -584,14 +737,15 @@ class PetEngine(
     }
 
     private fun launchHopOntoLedge(ledge: LedgeBounds) {
-        val minTargetX = ledge.left.toFloat().coerceIn(0f, maxX)
-        val maxTargetX = (ledge.right - petSizePx).toFloat().coerceIn(minTargetX, maxX)
+        val maxScreenX = (screenBounds.widthPx - petSizePx).coerceAtLeast(0).toFloat()
+        val minTargetX = ledge.left.toFloat().coerceIn(0f, maxScreenX)
+        val maxTargetX = (ledge.right - petSizePx).toFloat().coerceIn(minTargetX, maxScreenX)
         val targetX = ((ledge.left + ledge.right - petSizePx) * 0.5f).coerceIn(minTargetX, maxTargetX)
-        val targetY = (ledge.top - petSizePx).toFloat().coerceIn(minY, maxY)
+        val targetY = (ledge.top - petSizePx).toFloat().coerceIn(0f, maxY)
 
         val g = gravityPxPerSec2
         val clearance = HOP_CLEARANCE_DP * density
-        val apexY = (minOf(yPx, targetY) - clearance).coerceAtLeast(minY)
+        val apexY = (minOf(yPx, targetY) - clearance).coerceAtLeast(0f)
         val rise = (yPx - apexY).coerceAtLeast(0f)
         val drop = (targetY - apexY).coerceAtLeast(1f)
 
@@ -616,6 +770,76 @@ class PetEngine(
         clearScheduledEvent()
     }
 
+    private fun allowedSpotsForMode(mode: PetParkMode): List<PetParkSpot> {
+        return when (mode) {
+            PetParkMode.ALTERNATING -> listOf(
+                PetParkSpot.CAMERA_LEFT,
+                PetParkSpot.CAMERA_RIGHT,
+                PetParkSpot.SIDE_LEFT,
+                PetParkSpot.SIDE_RIGHT,
+            )
+
+            PetParkMode.CAMERA_ONLY -> listOf(PetParkSpot.CAMERA_LEFT, PetParkSpot.CAMERA_RIGHT)
+            PetParkMode.SIDE_ONLY -> listOf(PetParkSpot.SIDE_LEFT, PetParkSpot.SIDE_RIGHT)
+        }
+    }
+
+    private fun isSpotAllowedForMode(spot: PetParkSpot, mode: PetParkMode): Boolean {
+        return spot in allowedSpotsForMode(mode)
+    }
+
+    private fun defaultSpotForMode(mode: PetParkMode): PetParkSpot {
+        return when (mode) {
+            PetParkMode.ALTERNATING, PetParkMode.CAMERA_ONLY -> PetParkSpot.CAMERA_RIGHT
+            PetParkMode.SIDE_ONLY -> PetParkSpot.SIDE_RIGHT
+        }
+    }
+
+    private fun findNearestAllowedParkSpot(px: Float, py: Float): PetParkSpot {
+        val candidates = allowedSpotsForMode(parkMode)
+        return candidates.minByOrNull { spot ->
+            val (sx, sy) = computeParkCoordinates(spot)
+            hypot((sx - px).toDouble(), (sy - py).toDouble())
+        } ?: defaultSpotForMode(parkMode)
+    }
+
+    private fun pickAlternatingParkSpot(): PetParkSpot {
+        return when (currentParkSpot) {
+            PetParkSpot.CAMERA_LEFT, PetParkSpot.CAMERA_RIGHT -> {
+                sidePeekHeightFraction = behaviorPolicy.nextSidePeekHeightFraction()
+                    .coerceIn(SIDE_PEEK_MIN_FRACTION, SIDE_PEEK_MAX_FRACTION)
+                if (currentParkSpot == PetParkSpot.CAMERA_LEFT) PetParkSpot.SIDE_LEFT else PetParkSpot.SIDE_RIGHT
+            }
+
+            PetParkSpot.SIDE_LEFT -> PetParkSpot.CAMERA_RIGHT
+            PetParkSpot.SIDE_RIGHT -> PetParkSpot.CAMERA_LEFT
+        }
+    }
+
+    private fun pickNextParkSpotAfterExcursion(): PetParkSpot {
+        return when (parkMode) {
+            PetParkMode.ALTERNATING -> pickAlternatingParkSpot()
+            PetParkMode.CAMERA_ONLY -> if (xPx < screenBounds.widthPx * 0.5f) {
+                PetParkSpot.CAMERA_LEFT
+            } else {
+                PetParkSpot.CAMERA_RIGHT
+            }
+
+            PetParkMode.SIDE_ONLY -> {
+                sidePeekHeightFraction = behaviorPolicy.nextSidePeekHeightFraction()
+                    .coerceIn(SIDE_PEEK_MIN_FRACTION, SIDE_PEEK_MAX_FRACTION)
+                if (xPx < screenBounds.widthPx * 0.5f) PetParkSpot.SIDE_LEFT else PetParkSpot.SIDE_RIGHT
+            }
+        }
+    }
+
+    private fun facingDirectionForSpot(spot: PetParkSpot): PetDirection {
+        return when (spot) {
+            PetParkSpot.SIDE_LEFT, PetParkSpot.CAMERA_RIGHT -> PetDirection.RIGHT
+            PetParkSpot.SIDE_RIGHT, PetParkSpot.CAMERA_LEFT -> PetDirection.LEFT
+        }
+    }
+
     private fun scheduleNextQuietEvent() {
         if (isAnimating || state == PetState.DRAGGING) {
             clearScheduledEvent()
@@ -623,8 +847,13 @@ class PetEngine(
         }
 
         if (state == PetState.SLEEPING) {
-            pendingEvent = PendingEvent.AMBIENT_DECISION
-            pendingEventDelayMs = msUntilAmbientMs.coerceAtLeast(500L)
+            if (!isOnLedge && parkMode == PetParkMode.ALTERNATING && msUntilParkSwitchMs <= msUntilAmbientMs) {
+                pendingEvent = PendingEvent.PARK_SWITCH
+                pendingEventDelayMs = msUntilParkSwitchMs.coerceAtLeast(500L)
+            } else {
+                pendingEvent = PendingEvent.AMBIENT_DECISION
+                pendingEventDelayMs = msUntilAmbientMs.coerceAtLeast(500L)
+            }
             return
         }
 
@@ -646,12 +875,23 @@ class PetEngine(
 
             else -> {
                 val blinkDelay = behaviorPolicy.nextBlinkDelayMs()
-                if (msUntilAmbientMs <= blinkDelay) {
-                    pendingEvent = PendingEvent.AMBIENT_DECISION
-                    pendingEventDelayMs = msUntilAmbientMs.coerceAtLeast(300L)
-                } else {
-                    pendingEvent = PendingEvent.BLINK_START
-                    pendingEventDelayMs = blinkDelay
+                val switchDue = !isOnLedge && parkMode == PetParkMode.ALTERNATING &&
+                    msUntilParkSwitchMs <= blinkDelay && msUntilParkSwitchMs <= msUntilAmbientMs
+                when {
+                    switchDue -> {
+                        pendingEvent = PendingEvent.PARK_SWITCH
+                        pendingEventDelayMs = msUntilParkSwitchMs.coerceAtLeast(300L)
+                    }
+
+                    msUntilAmbientMs <= blinkDelay -> {
+                        pendingEvent = PendingEvent.AMBIENT_DECISION
+                        pendingEventDelayMs = msUntilAmbientMs.coerceAtLeast(300L)
+                    }
+
+                    else -> {
+                        pendingEvent = PendingEvent.BLINK_START
+                        pendingEventDelayMs = blinkDelay
+                    }
                 }
             }
         }
@@ -662,23 +902,31 @@ class PetEngine(
         pendingEventDelayMs = null
     }
 
-    private fun clampPosition() {
-        xPx = xPx.coerceIn(0f, maxX)
-        yPx = yPx.coerceIn(minY, maxY)
+    private fun clampDragPosition() {
+        xPx = xPx.coerceIn(minXDrag, maxXDrag)
+        yPx = yPx.coerceIn(0f, maxY)
     }
 
     companion object {
+        private const val CAMERA_GAP_DP = 4f
+        private const val SIDE_PEEK_HIDDEN_RATIO = 0.45f
+        private const val SIDE_PEEK_MIN_FRACTION = 0.20f
+        private const val SIDE_PEEK_MAX_FRACTION = 0.35f
+
+        private const val GLIDE_SPEED_DP = 320f
+        private const val GLIDE_PARACHUTE_SPEED_DP = 240f
+        private const val MIN_GLIDE_DURATION_SEC = 0.28f
+        private const val MAX_GLIDE_DURATION_SEC = 1.15f
+        private const val SNAP_THROW_BIAS_SEC = 0.14f
+
         private const val GRAVITY_DP_PER_SEC2 = 1600f
         private const val MAX_FALL_SPEED_DP_PER_SEC = 1400f
         private const val PARACHUTE_GRAVITY_DP_PER_SEC2 = 420f
         private const val PARACHUTE_MAX_FALL_SPEED_DP_PER_SEC = 180f
-        private const val PARACHUTE_AIR_DRAG_PER_SEC = 2.4f
         private const val PARACHUTE_SWAY_FREQ_RAD = 3.8f
         private const val PARACHUTE_SWAY_SPEED_DP = 20f
 
-        private const val WALK_SPEED_DP_PER_SEC = 50f
         private const val MAX_THROW_SPEED_DP_PER_SEC = 1600f
-        private const val BOUNCE_X_DAMPING = 0.55f
         private const val AIR_DRAG_PER_SEC = 0.35f
         private const val LEDGE_LAND_TOLERANCE_DP = 14f
         private const val HOP_CLEARANCE_DP = 36f
