@@ -41,7 +41,7 @@ class PetView(
 
     private var currentAppearance: PetAppearance = PetAppearance(
         pose = PetPose.IDLE,
-        emotion = PetEmotion.IDLE,
+        emotion = PetEmotion.NEUTRAL,
     )
     private var currentDirection: PetDirection = PetDirection.RIGHT
 

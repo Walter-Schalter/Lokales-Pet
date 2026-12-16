@@ -1,381 +1,306 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.BehaviorDefinition
+import com.pixelpet.companion.behaviors.BehaviorRegistry
+import com.pixelpet.companion.behaviors.RareEventBehaviors
 import com.pixelpet.companion.state.ActivityLevel
-import com.pixelpet.companion.state.AppCategory
-import com.pixelpet.companion.state.PetParkMode
-import com.pixelpet.companion.state.PetSettings
-import kotlin.math.roundToLong
 import kotlin.random.Random
 
-data class BehaviorContext(
-    val currentState: PetState,
-    val currentEdge: PetEdge,
-    val currentParkSpot: PetParkSpot,
-    val isOnLedge: Boolean,
-    val hasValidLedge: Boolean,
-    val keyboardVisible: Boolean,
-    val isTypingActive: Boolean,
-    val isPasswordFocused: Boolean,
-    val isMusicActive: Boolean,
-    val batteryPercent: Int,
-    val isCharging: Boolean,
-    val appCategory: AppCategory,
-    val isLandscape: Boolean,
-    val isSystemStatusBarHidden: Boolean,
-    val hourOfDay: Int,
-    val minuteOfHour: Int,
-    val timeSinceLastTypingMs: Long,
-    val settings: PetSettings,
-    val pendingShake: Boolean = false,
-    val pendingPowerConnected: Boolean = false,
-    val pendingDoomscroll: Boolean = false,
-)
-
-sealed class DirectedAction(val key: String) {
-    data object HideFullscreen : DirectedAction("hidden_fullscreen")
-    data object HidePassword : DirectedAction("password_hide")
-    data object StartDizzy : DirectedAction("dizzy")
-    data object StartBatteryCharge : DirectedAction("battery_charge")
-    data object StartKeyboardTyping : DirectedAction("keyboard_typing")
-    data object StartDoomscrollShock : DirectedAction("doomscroll_shock")
-    data object StartVideoPopcorn : DirectedAction("video_popcorn")
-    data object StartMusicVibing : DirectedAction("music_vibing")
-    data object StartBatteryLow : DirectedAction("battery_low")
-    data object StartReading : DirectedAction("reading")
-    data object StartSleeping : DirectedAction("sleeping")
-    data object StartRoamEdge : DirectedAction("roam_edge")
-    data object StartClimbEdge : DirectedAction("climb_edge")
-    data object StartSlideEdge : DirectedAction("slide_edge")
-    data object StartCrossRope : DirectedAction("cross_rope")
-    data object StartCrossParachute : DirectedAction("cross_parachute")
-    data object StartCrossSprint : DirectedAction("cross_sprint")
-    data object StartUiPerch : DirectedAction("ui_perch")
-    data class StartMicroActivity(val type: MicroActivityType) :
-        DirectedAction("micro_${type.name.lowercase()}")
-
-    data class StartRareEvent(val type: RareEventType) :
-        DirectedAction("rare_${type.name.lowercase()}")
-
-    data object StayIdle : DirectedAction("idle")
-}
-
 /**
- * Central behavior decision engine with strict priority overrides, per-action cooldowns,
- * weighted random selection, anti-repeat protection, and activity-level pacing.
+ * Central behavior selection engine (pure Kotlin, JVM-testable).
+ * Uses BehaviorRegistry + category anti-repeat buffers + cooldowns + rotating DailyMood.
  */
 class BehaviorDirector(
-    private val random: Random = Random.Default,
+    private val random: Random = Random.Default
 ) {
-    private val cooldownUntilMs = HashMap<String, Long>()
-    var lastActionKey: String? = null
-        private set
+    private val lastExecutedMs = mutableMapOf<String, Long>()
+    private val recentByCategory = mutableMapOf<BehaviorCategory, ArrayDeque<String>>()
 
-    fun isOnCooldown(key: String, nowMs: Long): Boolean {
-        return (cooldownUntilMs[key] ?: Long.MIN_VALUE) > nowMs
+    private var lastGlobalRareEventMs: Long = Long.MIN_VALUE / 2
+    private var currentMood: DailyMood = DailyMood.values()[random.nextInt(DailyMood.values().size)]
+    private var nextMoodRotationAtMs: Long = Long.MIN_VALUE
+
+    fun currentDailyMood(nowMs: Long): DailyMood {
+        if (nextMoodRotationAtMs == Long.MIN_VALUE) {
+            scheduleNextMoodRotation(nowMs)
+            return currentMood
+        }
+        if (nowMs >= nextMoodRotationAtMs) {
+            val others = DailyMood.values().filter { it != currentMood }
+            currentMood = others[random.nextInt(others.size)]
+            scheduleNextMoodRotation(nowMs)
+        }
+        return currentMood
     }
 
-    fun markCooldown(key: String, nowMs: Long, durationMs: Long) {
-        cooldownUntilMs[key] = nowMs + durationMs
+    fun forceDailyMoodForTest(mood: DailyMood, nowMs: Long) {
+        currentMood = mood
+        scheduleNextMoodRotation(nowMs)
     }
 
-    fun clearCooldowns() {
-        cooldownUntilMs.clear()
-        lastActionKey = null
+    private fun scheduleNextMoodRotation(nowMs: Long) {
+        val span = MOOD_ROTATION_MAX_MS - MOOD_ROTATION_MIN_MS
+        nextMoodRotationAtMs = nowMs + MOOD_ROTATION_MIN_MS + random.nextLong(span + 1L)
     }
 
-    fun evaluatePriorityOverride(context: BehaviorContext, nowMs: Long): DirectedAction? {
-        if (shouldAutoHideFullscreen(context)) {
-            return DirectedAction.HideFullscreen
+    fun pickTriggerVariant(
+        category: BehaviorCategory,
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        hasCameraCutout: Boolean,
+        isNotificationBurst: Boolean = false
+    ): BehaviorDefinition? {
+        val mood = currentDailyMood(nowMs)
+        val pool = BehaviorRegistry.byCategory(category)
+        if (pool.isEmpty()) return null
+
+        if (category == BehaviorCategory.NOTIFICATION && isNotificationBurst) {
+            val burstDef = pool.firstOrNull { it.requiresNotificationBurst }
+            if (burstDef != null && isOffCooldown(burstDef, nowMs)) {
+                markExecuted(burstDef, nowMs)
+                return burstDef
+            }
         }
 
-        if (context.isPasswordFocused) {
-            return DirectedAction.HidePassword
+        val candidates = pool.filter { def ->
+            !def.requiresNotificationBurst &&
+                (!def.requiresCameraCutout || hasCameraCutout) &&
+                def.effectiveWeight(timeSlot, mood) > 0.0
         }
+        val selected = selectWeightedWithHistory(
+            category = category,
+            candidates = candidates,
+            nowMs = nowMs,
+            timeSlot = timeSlot,
+            mood = mood,
+            respectCooldown = false
+        ) ?: return null
+        markExecuted(selected, nowMs)
+        return selected
+    }
 
-        // Preserve active touch reactions except fullscreen/password security overrides
-        if (context.currentState == PetState.DRAGGING || context.currentState == PetState.ANNOYED_HIDE) {
+    fun getBehaviorById(id: String, nowMs: Long, respectCooldown: Boolean = true): BehaviorDefinition? {
+        val def = BehaviorRegistry.get(id) ?: return null
+        if (respectCooldown && !isOffCooldown(def, nowMs)) {
             return null
         }
-
-        if (context.pendingShake && context.settings.shakeReactionEnabled && !isOnCooldown(KEY_DIZZY, nowMs)) {
-            markCooldown(KEY_DIZZY, nowMs, COOLDOWN_DIZZY_MS)
-            return DirectedAction.StartDizzy
-        }
-
-        if (context.pendingPowerConnected && !isOnCooldown(KEY_CHARGE, nowMs)) {
-            markCooldown(KEY_CHARGE, nowMs, COOLDOWN_CHARGE_MS)
-            return DirectedAction.StartBatteryCharge
-        }
-
-        if (context.settings.keyboardModeEnabled && context.keyboardVisible && context.isTypingActive) {
-            if (context.currentState == PetState.KEYBOARD_EXHAUSTED) {
-                return null
-            }
-            return DirectedAction.StartKeyboardTyping
-        }
-
-        if (context.pendingDoomscroll && !isOnCooldown(KEY_DOOMSCROLL, nowMs)) {
-            markCooldown(KEY_DOOMSCROLL, nowMs, COOLDOWN_DOOMSCROLL_MS)
-            return DirectedAction.StartDoomscrollShock
-        }
-
-        if (shouldShowPortraitPopcorn(context)) {
-            return DirectedAction.StartVideoPopcorn
-        }
-
-        return null
+        markExecuted(def, nowMs)
+        return def
     }
 
-    fun chooseNextAutonomousAction(context: BehaviorContext, nowMs: Long): DirectedAction {
-        val settings = context.settings
-        val isNight = settings.nightModeEnabled && isNightTime(context.hourOfDay, context.minuteOfHour)
+    fun pickNextCameraBehavior(
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        hasCameraCutout: Boolean,
+        allowMicroAndRare: Boolean
+    ): BehaviorDefinition? {
+        if (!allowMicroAndRare) return null
+        val mood = currentDailyMood(nowMs)
 
-        val weightedPool = ArrayList<WeightedCandidate>()
-
-        // 1. Contextual triggers
-        if (context.isMusicActive && settings.musicHeadphonesEnabled && !isOnCooldown(KEY_MUSIC, nowMs)) {
-            val weight = if (lastActionKey == KEY_MUSIC) 14 else 65
-            weightedPool += WeightedCandidate(DirectedAction.StartMusicVibing, weight)
+        // Low-chance ultra-rare roll respecting global 4h & per-event 12h/6h cooldowns
+        val rareEligible = if (nowMs - lastGlobalRareEventMs >= ULTRA_RARE_GLOBAL_COOLDOWN_MS) {
+            RareEventBehaviors.ALL.filter { def ->
+                (!def.requiresCameraCutout || hasCameraCutout) &&
+                    isOffCooldown(def, nowMs) &&
+                    def.effectiveWeight(timeSlot, mood) > 0.0
+            }
+        } else {
+            emptyList()
         }
 
-        if (context.batteryPercent in 1 until LOW_BATTERY_THRESHOLD &&
-            !context.isCharging &&
-            !isOnCooldown(KEY_BATTERY_LOW, nowMs)
-        ) {
-            weightedPool += WeightedCandidate(DirectedAction.StartBatteryLow, 45)
-        }
-
-        if (context.appCategory == AppCategory.BROWSER_OR_READER &&
-            context.timeSinceLastTypingMs >= READING_IDLE_THRESHOLD_MS &&
-            !isOnCooldown(KEY_READING, nowMs)
-        ) {
-            weightedPool += WeightedCandidate(DirectedAction.StartReading, 42)
-        }
-
-        // 2. Micro-activities (every 15-40s during edge rest)
-        if (settings.microAndRareEventsEnabled) {
-            for (microType in MicroActivityType.entries) {
-                val key = "micro_${microType.name.lowercase()}"
-                if (isOnCooldown(key, nowMs)) continue
-                val baseWeight = when (microType) {
-                    MicroActivityType.JUGGLE -> 12
-                    MicroActivityType.KICK_PEBBLE -> 12
-                    MicroActivityType.STRETCH_YAWN -> if (isNight) 24 else 11
-                    MicroActivityType.PUSHUPS -> if (isNight) 4 else 10
-                    MicroActivityType.BINOCULARS -> 11
-                    MicroActivityType.CURIOUS_LOOK -> 14
-                }
-                weightedPool += WeightedCandidate(DirectedAction.StartMicroActivity(microType), baseWeight)
+        if (rareEligible.isNotEmpty() && random.nextDouble() < ULTRA_RARE_TRIGGER_CHANCE) {
+            val rare = selectWeightedWithHistory(
+                category = BehaviorCategory.RARE_EVENT,
+                candidates = rareEligible,
+                nowMs = nowMs,
+                timeSlot = timeSlot,
+                mood = mood,
+                respectCooldown = true
+            )
+            if (rare != null) {
+                lastGlobalRareEventMs = nowMs
+                markExecuted(rare, nowMs)
+                return rare
             }
         }
 
-        // 3. Free-Roam & Crossings
-        if (settings.freeRoamEnabled) {
-            if (!isOnCooldown(KEY_ROAM, nowMs)) {
-                weightedPool += WeightedCandidate(DirectedAction.StartRoamEdge, 18)
-            }
-
-            if (settings.parkMode != PetParkMode.CAMERA_ONLY) {
-                if (!isOnCooldown(KEY_CLIMB, nowMs)) {
-                    weightedPool += WeightedCandidate(DirectedAction.StartClimbEdge, 13)
-                }
-                if (!isOnCooldown(KEY_SLIDE, nowMs)) {
-                    weightedPool += WeightedCandidate(DirectedAction.StartSlideEdge, 12)
-                }
-                if (!isOnCooldown(KEY_CROSS_ROPE, nowMs)) {
-                    weightedPool += WeightedCandidate(DirectedAction.StartCrossRope, 10)
-                }
-                if (!isOnCooldown(KEY_CROSS_PARACHUTE, nowMs)) {
-                    weightedPool += WeightedCandidate(DirectedAction.StartCrossParachute, 10)
-                }
-                if (!isOnCooldown(KEY_CROSS_SPRINT, nowMs)) {
-                    weightedPool += WeightedCandidate(DirectedAction.StartCrossSprint, 10)
-                }
-            }
-
-            if (context.hasValidLedge && !isOnCooldown(KEY_UI_PERCH, nowMs)) {
-                weightedPool += WeightedCandidate(DirectedAction.StartUiPerch, 16)
-            }
+        val microPool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
+            (!def.requiresCameraCutout || hasCameraCutout) &&
+                def.effectiveWeight(timeSlot, mood) > 0.0
         }
-
-        // 4. Rare events (low probability, high cooldown)
-        if (settings.microAndRareEventsEnabled && !isOnCooldown(KEY_RARE_GLOBAL, nowMs)) {
-            val eligibleRare = RareEventType.entries.filter { rareType ->
-                val key = "rare_${rareType.name.lowercase()}"
-                if (isOnCooldown(key, nowMs)) return@filter false
-                if (settings.parkMode == PetParkMode.SIDE_ONLY && rareType == RareEventType.CAMERA_SLIP) {
-                    return@filter false
-                }
-                true
-            }
-            if (eligibleRare.isNotEmpty()) {
-                val chosenRare = eligibleRare[random.nextInt(eligibleRare.size)]
-                weightedPool += WeightedCandidate(DirectedAction.StartRareEvent(chosenRare), 4)
-            }
-        }
-
-        // 5. Sleeping
-        if (!isOnCooldown(KEY_SLEEPING, nowMs)) {
-            val sleepWeight = if (isNight) 38 else 11
-            weightedPool += WeightedCandidate(DirectedAction.StartSleeping, sleepWeight)
-        }
-
-        if (weightedPool.isEmpty()) {
-            return DirectedAction.StayIdle
-        }
-
-        val nonRepeating = weightedPool.filter { it.action.key != lastActionKey }
-        val candidates = if (nonRepeating.isNotEmpty()) nonRepeating else weightedPool
-
-        val totalWeight = candidates.sumOf { it.weight }.coerceAtLeast(1)
-        var roll = random.nextInt(totalWeight)
-        var picked = candidates.last().action
-        for (candidate in candidates) {
-            roll -= candidate.weight
-            if (roll < 0) {
-                picked = candidate.action
-                break
-            }
-        }
-
-        recordAction(picked, nowMs)
-        return picked
+        val selected = selectWeightedFromIdle(
+            candidates = microPool,
+            nowMs = nowMs,
+            timeSlot = timeSlot,
+            mood = mood
+        ) ?: return null
+        markExecuted(selected, nowMs)
+        return selected
     }
 
-    fun recordAction(action: DirectedAction, nowMs: Long) {
-        lastActionKey = action.key
-        when (action) {
-            is DirectedAction.StartMusicVibing -> markCooldown(KEY_MUSIC, nowMs, COOLDOWN_MUSIC_MS)
-            is DirectedAction.StartBatteryLow -> markCooldown(KEY_BATTERY_LOW, nowMs, COOLDOWN_BATTERY_LOW_MS)
-            is DirectedAction.StartReading -> markCooldown(KEY_READING, nowMs, COOLDOWN_READING_MS)
-            is DirectedAction.StartSleeping -> markCooldown(KEY_SLEEPING, nowMs, COOLDOWN_SLEEP_MS)
-            is DirectedAction.StartRoamEdge -> markCooldown(KEY_ROAM, nowMs, COOLDOWN_ROAM_MS)
-            is DirectedAction.StartClimbEdge -> markCooldown(KEY_CLIMB, nowMs, COOLDOWN_CLIMB_MS)
-            is DirectedAction.StartSlideEdge -> markCooldown(KEY_SLIDE, nowMs, COOLDOWN_SLIDE_MS)
-            is DirectedAction.StartCrossRope -> markCooldown(KEY_CROSS_ROPE, nowMs, COOLDOWN_CROSS_MS)
-            is DirectedAction.StartCrossParachute -> markCooldown(KEY_CROSS_PARACHUTE, nowMs, COOLDOWN_CROSS_MS)
-            is DirectedAction.StartCrossSprint -> markCooldown(KEY_CROSS_SPRINT, nowMs, COOLDOWN_CROSS_MS)
-            is DirectedAction.StartUiPerch -> markCooldown(KEY_UI_PERCH, nowMs, COOLDOWN_UI_PERCH_MS)
-            is DirectedAction.StartMicroActivity -> markCooldown(action.key, nowMs, COOLDOWN_MICRO_MS)
-            is DirectedAction.StartRareEvent -> {
-                markCooldown(KEY_RARE_GLOBAL, nowMs, COOLDOWN_RARE_GLOBAL_MS)
-                markCooldown(action.key, nowMs, COOLDOWN_RARE_SINGLE_MS)
-            }
-            else -> Unit
+    fun computeDurationMs(def: BehaviorDefinition, activityLevel: ActivityLevel): Long {
+        val base = if (def.maxDurationMs <= def.minDurationMs) {
+            def.minDurationMs
+        } else {
+            def.minDurationMs + random.nextLong(def.maxDurationMs - def.minDurationMs + 1L)
+        }
+        // System/trigger fixed-length animations keep exact crisp durations; idle/micro scale subtly
+        return when (def.category) {
+            BehaviorCategory.UNLOCK,
+            BehaviorCategory.NOTIFICATION,
+            BehaviorCategory.CHARGING,
+            BehaviorCategory.SYSTEM_REACTION,
+            BehaviorCategory.RARE_EVENT -> base
+            else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }
 
-    fun nextBlinkDelayMs(): Long = random.nextLong(2_600L, 5_400L)
+    fun idleRestDurationMs(
+        activityLevel: ActivityLevel,
+        timeSlot: TimeOfDaySlot,
+        nightModeEnabled: Boolean
+    ): Long {
+        val baseMin = 4_500L
+        val baseMax = 9_500L
+        val base = baseMin + random.nextLong(baseMax - baseMin + 1L)
+        val nightFactor = if (nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT) 1.5f else 1.0f
+        return (base * activityLevel.pauseScale * nightFactor).toLong().coerceAtLeast(2_200L)
+    }
 
-    fun nextRestDurationMs(activityLevel: ActivityLevel, isNight: Boolean, state: PetState): Long {
-        val baseMs = when (state) {
-            PetState.SLEEPING -> if (isNight) {
-                random.nextLong(22_000L, 40_000L)
-            } else {
-                random.nextLong(15_000L, 28_000L)
+    fun shouldEnterSleep(
+        quietDurationAtCameraMs: Long,
+        timeSlot: TimeOfDaySlot,
+        nightModeEnabled: Boolean,
+        activityLevel: ActivityLevel
+    ): Boolean {
+        val nightActive = nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT
+        val thresholdMs = if (nightActive) {
+            (NIGHT_SLEEP_THRESHOLD_MS * activityLevel.pauseScale).toLong()
+        } else {
+            (DAY_SLEEP_THRESHOLD_MS * activityLevel.pauseScale).toLong()
+        }
+        return quietDurationAtCameraMs >= thresholdMs
+    }
+
+    fun isNightTimeActive(timeSlot: TimeOfDaySlot, nightModeEnabled: Boolean): Boolean =
+        nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT
+
+    fun resetHistory() {
+        lastExecutedMs.clear()
+        recentByCategory.clear()
+        lastGlobalRareEventMs = Long.MIN_VALUE / 2
+    }
+
+    private fun selectWeightedFromIdle(
+        candidates: List<BehaviorDefinition>,
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        mood: DailyMood
+    ): BehaviorDefinition? {
+        if (candidates.isEmpty()) return null
+        val history = recentByCategory.getOrPut(BehaviorCategory.IDLE_SPORT) { ArrayDeque() }
+        val maxHistory = minOf(3, (candidates.size - 1).coerceAtLeast(0))
+
+        val offCooldownNoRepeat = candidates.filter {
+            isOffCooldown(it, nowMs) && it.id !in history
+        }
+        val pool = when {
+            offCooldownNoRepeat.isNotEmpty() -> offCooldownNoRepeat
+            candidates.any { it.id !in history } -> candidates.filter { it.id !in history }
+            else -> candidates
+        }
+        val chosen = weightedRandom(pool, timeSlot, mood) ?: return null
+        history.addLast(chosen.id)
+        while (history.size > maxHistory) {
+            history.removeFirst()
+        }
+        return chosen
+    }
+
+    private fun selectWeightedWithHistory(
+        category: BehaviorCategory,
+        candidates: List<BehaviorDefinition>,
+        nowMs: Long,
+        timeSlot: TimeOfDaySlot,
+        mood: DailyMood,
+        respectCooldown: Boolean
+    ): BehaviorDefinition? {
+        if (candidates.isEmpty()) return null
+        val history = recentByCategory.getOrPut(category) { ArrayDeque() }
+        val maxHistory = when {
+            candidates.size <= 1 -> 0
+            candidates.size <= 3 -> 1
+            candidates.size <= 5 -> 2
+            else -> 3
+        }
+
+        val offCooldown = if (respectCooldown) {
+            candidates.filter { isOffCooldown(it, nowMs) }
+        } else {
+            candidates
+        }
+        val filtered = offCooldown.filter { it.id !in history }
+        val pool = when {
+            filtered.isNotEmpty() -> filtered
+            offCooldown.isNotEmpty() -> offCooldown
+            else -> candidates
+        }
+        val chosen = weightedRandom(pool, timeSlot, mood) ?: return null
+        if (maxHistory > 0) {
+            history.addLast(chosen.id)
+            while (history.size > maxHistory) {
+                history.removeFirst()
             }
-            PetState.MUSIC_VIBING -> random.nextLong(14_000L, 26_000L)
-            PetState.READING -> random.nextLong(10_000L, 20_000L)
-            else -> random.nextLong(15_000L, 35_000L)
         }
-
-        val levelFactor = when (activityLevel) {
-            ActivityLevel.CALM -> 1.7f
-            ActivityLevel.NORMAL -> 1.0f
-            ActivityLevel.HYPERACTIVE -> 0.45f
-        }
-        val nightFactor = if (isNight && state != PetState.SLEEPING) 0.65f else 1.0f
-        return (baseMs * levelFactor * nightFactor).roundToLong().coerceAtLeast(3_500L)
+        return chosen
     }
 
-    fun nextMicroActivityDurationMs(type: MicroActivityType, activityLevel: ActivityLevel): Long {
-        val baseMs = when (type) {
-            MicroActivityType.PUSHUPS -> 6_200L
-            MicroActivityType.STRETCH_YAWN -> random.nextLong(5_500L, 8_000L)
-            else -> random.nextLong(6_500L, 12_000L)
+    private fun weightedRandom(
+        pool: List<BehaviorDefinition>,
+        timeSlot: TimeOfDaySlot,
+        mood: DailyMood
+    ): BehaviorDefinition? {
+        if (pool.isEmpty()) return null
+        if (pool.size == 1) return pool.first()
+
+        var totalWeight = 0.0
+        for (def in pool) {
+            totalWeight += def.effectiveWeight(timeSlot, mood).coerceAtLeast(0.01)
         }
-        val levelFactor = when (activityLevel) {
-            ActivityLevel.CALM -> 1.25f
-            ActivityLevel.NORMAL -> 1.0f
-            ActivityLevel.HYPERACTIVE -> 0.75f
+        var roll = random.nextDouble() * totalWeight
+        for (def in pool) {
+            roll -= def.effectiveWeight(timeSlot, mood).coerceAtLeast(0.01)
+            if (roll <= 0.0) return def
         }
-        return (baseMs * levelFactor).roundToLong().coerceAtLeast(4_000L)
+        return pool.last()
     }
 
-    fun nextExhaustedPauseMs(): Long = random.nextLong(5_000L, 8_001L)
-
-    fun nextSidePeekHeightFraction(): Float = 0.14f + random.nextFloat() * 0.28f
-
-    fun chooseTapReactionEmotion(): PetEmotion {
-        val options = listOf(
-            PetEmotion.HAPPY,
-            PetEmotion.WINK,
-            PetEmotion.SHY,
-            PetEmotion.CURIOUS,
-        )
-        return options[random.nextInt(options.size)]
+    private fun isOffCooldown(def: BehaviorDefinition, nowMs: Long): Boolean {
+        val last = lastExecutedMs[def.id] ?: return true
+        return (nowMs - last) >= def.cooldownMs
     }
 
-    private fun shouldAutoHideFullscreen(context: BehaviorContext): Boolean {
-        if (!context.settings.fullscreenAutoHideEnabled) return false
-        if (context.isLandscape) {
-            return context.isSystemStatusBarHidden ||
-                context.appCategory == AppCategory.FULLSCREEN_VIDEO_OR_GAME ||
-                context.appCategory == AppCategory.PORTRAIT_VIDEO
-        }
-        return context.isSystemStatusBarHidden && context.appCategory == AppCategory.FULLSCREEN_VIDEO_OR_GAME
+    private fun markExecuted(def: BehaviorDefinition, nowMs: Long) {
+        lastExecutedMs[def.id] = nowMs
     }
-
-    private fun shouldShowPortraitPopcorn(context: BehaviorContext): Boolean {
-        if (!context.settings.fullscreenAutoHideEnabled) return false
-        return !context.isLandscape &&
-            !context.keyboardVisible &&
-            context.appCategory == AppCategory.PORTRAIT_VIDEO
-    }
-
-    private data class WeightedCandidate(
-        val action: DirectedAction,
-        val weight: Int,
-    )
 
     companion object {
-        private const val LOW_BATTERY_THRESHOLD = 15
-        private const val READING_IDLE_THRESHOLD_MS = 8_000L
+        const val ULTRA_RARE_GLOBAL_COOLDOWN_MS = 4L * 60L * 60L * 1000L
+        const val ULTRA_RARE_TRIGGER_CHANCE = 0.035
+        const val MOOD_ROTATION_MIN_MS = 2L * 60L * 60L * 1000L
+        const val MOOD_ROTATION_MAX_MS = 4L * 60L * 60L * 1000L
+        const val NIGHT_SLEEP_THRESHOLD_MS = 18_000L
+        const val DAY_SLEEP_THRESHOLD_MS = 65_000L
 
-        private const val KEY_DIZZY = "dizzy"
-        private const val KEY_CHARGE = "charge"
-        private const val KEY_DOOMSCROLL = "doomscroll"
-        private const val KEY_MUSIC = "music_vibing"
-        private const val KEY_BATTERY_LOW = "battery_low"
-        private const val KEY_READING = "reading"
-        private const val KEY_SLEEPING = "sleeping"
-        private const val KEY_ROAM = "roam_edge"
-        private const val KEY_CLIMB = "climb_edge"
-        private const val KEY_SLIDE = "slide_edge"
-        private const val KEY_CROSS_ROPE = "cross_rope"
-        private const val KEY_CROSS_PARACHUTE = "cross_parachute"
-        private const val KEY_CROSS_SPRINT = "cross_sprint"
-        private const val KEY_UI_PERCH = "ui_perch"
-        private const val KEY_RARE_GLOBAL = "rare_global"
-
-        private const val COOLDOWN_DIZZY_MS = 8_000L
-        private const val COOLDOWN_CHARGE_MS = 10_000L
-        private const val COOLDOWN_DOOMSCROLL_MS = 25_000L
-        private const val COOLDOWN_MUSIC_MS = 35_000L
-        private const val COOLDOWN_BATTERY_LOW_MS = 18_000L
-        private const val COOLDOWN_READING_MS = 25_000L
-        private const val COOLDOWN_SLEEP_MS = 30_000L
-        private const val COOLDOWN_ROAM_MS = 12_000L
-        private const val COOLDOWN_CLIMB_MS = 16_000L
-        private const val COOLDOWN_SLIDE_MS = 18_000L
-        private const val COOLDOWN_CROSS_MS = 22_000L
-        private const val COOLDOWN_UI_PERCH_MS = 35_000L
-        private const val COOLDOWN_MICRO_MS = 25_000L
-        private const val COOLDOWN_RARE_GLOBAL_MS = 120_000L
-        private const val COOLDOWN_RARE_SINGLE_MS = 360_000L
-
-        fun isNightTime(hourOfDay: Int, minuteOfHour: Int): Boolean {
-            return (hourOfDay == 23 && minuteOfHour >= 30) || hourOfDay in 0..5
+        fun timeSlotFor(hourOfDay: Int, minuteOfHour: Int): TimeOfDaySlot {
+            val mins = hourOfDay.coerceIn(0, 23) * 60 + minuteOfHour.coerceIn(0, 59)
+            return when {
+                mins in (6 * 60) until (9 * 60 + 30) -> TimeOfDaySlot.MORNING
+                mins in (12 * 60) until (14 * 60 + 30) -> TimeOfDaySlot.MIDDAY
+                mins in (21 * 60) until (23 * 60 + 30) -> TimeOfDaySlot.EVENING
+                mins >= (23 * 60 + 30) || mins < (6 * 60) -> TimeOfDaySlot.NIGHT
+                else -> TimeOfDaySlot.DAYTIME
+            }
         }
     }
 }

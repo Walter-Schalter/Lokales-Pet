@@ -1,7 +1,6 @@
 package com.pixelpet.companion.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,24 +11,28 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.View
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.CameraSide
 import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
@@ -37,73 +40,68 @@ import com.pixelpet.companion.engine.SpriteRenderer
 import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
 import com.pixelpet.companion.state.ActivityLevel
-import com.pixelpet.companion.state.PetParkMode
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
-/**
- * Dark One UI setup & live-configuration dashboard for Galaxy S25 Ultra / Android 17
- * (permissions, live appearance/activity/touch/behavior settings, and overlay service control).
- */
 class MainActivity : AppCompatActivity() {
 
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val previewSpriteProvider = SpriteRenderer()
+    private lateinit var preferences: PetPreferences
+    private var currentSettings: PetSettings = PetSettings()
+    private var isUpdatingUiFromState = false
+    private var previewSpriteRenderer: SpriteRenderer? = null
 
-    private lateinit var ivPetPreview: ImageView
     private lateinit var tvServiceBadge: TextView
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvNotificationStatus: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
-
     private lateinit var tvSizeValue: TextView
     private lateinit var tvOpacityValue: TextView
+
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
-    private lateinit var toggleParkMode: MaterialButtonToggleGroup
-
+    private lateinit var toggleCameraSide: MaterialButtonToggleGroup
     private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
-    private lateinit var switchTouchInteraction: MaterialSwitch
-    private lateinit var switchAutoGhost: MaterialSwitch
 
-    private lateinit var switchFreeRoam: MaterialSwitch
+    private lateinit var switchTouchInteraction: MaterialSwitch
+    private lateinit var switchHomebaseTriggers: MaterialSwitch
     private lateinit var switchKeyboardMode: MaterialSwitch
     private lateinit var switchMusicHeadphones: MaterialSwitch
     private lateinit var switchShakeReaction: MaterialSwitch
     private lateinit var switchNightMode: MaterialSwitch
     private lateinit var switchFullscreenAutoHide: MaterialSwitch
+    private lateinit var switchPortraitPopcorn: MaterialSwitch
     private lateinit var switchMicroAndRareEvents: MaterialSwitch
 
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
 
-    private var currentSettings: PetSettings = PetSettings()
-    private var isApplyingUiSettings: Boolean = false
-
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) {
-        refreshDashboardStatus()
-    }
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            refreshPermissionBadges()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        configureEdgeToEdge()
         setContentView(R.layout.activity_main)
 
+        preferences = PetPreferences(this)
+        currentSettings = preferences.loadSettings()
+        PetWorldState.updateSettings(currentSettings)
+
         bindViews()
-        setupPreviewAvatar()
-        loadAndBindSettings()
-        setupListeners()
-        observeWorldState()
+        setupEdgeToEdgePadding()
+        renderHeaderPreview()
+        bindPermissionButtons()
+        bindSettingsListeners()
+        bindServiceControls()
+        applySettingsToUi(currentSettings)
+        observeRuntimeStates()
+
         handleTileLaunchIntent(intent)
     }
 
@@ -115,310 +113,301 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshDashboardStatus()
+        currentSettings = preferences.loadSettings()
+        PetWorldState.updateSettings(currentSettings)
+        applySettingsToUi(currentSettings)
+        refreshPermissionBadges()
+        updateServiceControlButtons(
+            isRunning = PetWorldState.overlayRunning.value,
+            isPaused = PetWorldState.paused.value
+        )
     }
 
     override fun onDestroy() {
-        uiScope.cancel()
-        previewSpriteProvider.release()
+        previewSpriteRenderer?.release()
+        previewSpriteRenderer = null
         super.onDestroy()
     }
 
-    private fun configureEdgeToEdge() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
-    }
-
     private fun bindViews() {
-        val rootScrollView = findViewById<ScrollView>(R.id.rootScrollView)
-        val baseStart = rootScrollView.paddingStart
-        val baseTop = rootScrollView.paddingTop
-        val baseEnd = rootScrollView.paddingEnd
-        val baseBottom = rootScrollView.paddingBottom
-
-        ViewCompat.setOnApplyWindowInsetsListener(rootScrollView) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            view.setPaddingRelative(
-                baseStart + bars.left,
-                baseTop + bars.top,
-                baseEnd + bars.right,
-                baseBottom + bars.bottom,
-            )
-            insets
-        }
-
-        ivPetPreview = findViewById(R.id.ivPetPreview)
         tvServiceBadge = findViewById(R.id.tvServiceBadge)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         tvNotificationStatus = findViewById(R.id.tvNotificationStatus)
         tvBatteryStatus = findViewById(R.id.tvBatteryStatus)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
-
         tvSizeValue = findViewById(R.id.tvSizeValue)
         tvOpacityValue = findViewById(R.id.tvOpacityValue)
+
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
-        toggleParkMode = findViewById(R.id.toggleParkMode)
-
+        toggleCameraSide = findViewById(R.id.toggleCameraSide)
         toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
-        switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
-        switchAutoGhost = findViewById(R.id.switchAutoGhost)
 
-        switchFreeRoam = findViewById(R.id.switchFreeRoam)
+        switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
+        switchHomebaseTriggers = findViewById(R.id.switchHomebaseTriggers)
         switchKeyboardMode = findViewById(R.id.switchKeyboardMode)
         switchMusicHeadphones = findViewById(R.id.switchMusicHeadphones)
         switchShakeReaction = findViewById(R.id.switchShakeReaction)
         switchNightMode = findViewById(R.id.switchNightMode)
         switchFullscreenAutoHide = findViewById(R.id.switchFullscreenAutoHide)
+        switchPortraitPopcorn = findViewById(R.id.switchPortraitPopcorn)
         switchMicroAndRareEvents = findViewById(R.id.switchMicroAndRareEvents)
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
     }
 
-    private fun setupPreviewAvatar() {
-        val source = previewSpriteProvider.getBitmap(
-            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.IDLE),
-        )
-        val sizePx = (52 * resources.displayMetrics.density).toInt().coerceAtLeast(32)
-        val scaled = Bitmap.createScaledBitmap(source, sizePx, sizePx, false)
-        ivPetPreview.setImageBitmap(scaled)
-    }
-
-    private fun loadAndBindSettings() {
-        currentSettings = PetPreferences.load(this)
-        PetWorldState.updateSettings(currentSettings)
-        applySettingsToControls(currentSettings)
-    }
-
-    private fun applySettingsToControls(settings: PetSettings) {
-        isApplyingUiSettings = true
-        try {
-            val sizeDp = settings.clampedSizeDp
-            val opacityPercent = settings.clampedOpacityPercent
-            sliderPetSize.value = sizeDp.toFloat().coerceIn(sliderPetSize.valueFrom, sliderPetSize.valueTo)
-            sliderPetOpacity.value = opacityPercent.toFloat().coerceIn(sliderPetOpacity.valueFrom, sliderPetOpacity.valueTo)
-
-            val checkedParkId = when (settings.parkMode) {
-                PetParkMode.ALTERNATING -> R.id.btnParkAlternating
-                PetParkMode.CAMERA_ONLY -> R.id.btnParkCamera
-                PetParkMode.SIDE_ONLY -> R.id.btnParkSide
-            }
-            toggleParkMode.check(checkedParkId)
-
-            val checkedActivityId = when (settings.activityLevel) {
-                ActivityLevel.CALM -> R.id.btnActivityCalm
-                ActivityLevel.NORMAL -> R.id.btnActivityNormal
-                ActivityLevel.HYPERACTIVE -> R.id.btnActivityHyperactive
-            }
-            toggleActivityLevel.check(checkedActivityId)
-
-            switchTouchInteraction.isChecked = settings.touchInteractionEnabled
-            switchAutoGhost.isChecked = settings.autoGhostEnabled
-            switchFreeRoam.isChecked = settings.freeRoamEnabled
-            switchKeyboardMode.isChecked = settings.keyboardModeEnabled
-            switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled
-            switchShakeReaction.isChecked = settings.shakeReactionEnabled
-            switchNightMode.isChecked = settings.nightModeEnabled
-            switchFullscreenAutoHide.isChecked = settings.fullscreenAutoHideEnabled
-            switchMicroAndRareEvents.isChecked = settings.microAndRareEventsEnabled
-
-            tvSizeValue.text = getString(R.string.format_pet_size_dp, sizeDp)
-            tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, opacityPercent)
-            ivPetPreview.alpha = settings.baseAlpha
-        } finally {
-            isApplyingUiSettings = false
+    private fun setupEdgeToEdgePadding() {
+        val scrollView = findViewById<ScrollView>(R.id.rootScrollView)
+        val initialTop = scrollView.paddingTop
+        val initialBottom = scrollView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(scrollView) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.updatePadding(
+                top = initialTop + bars.top,
+                bottom = initialBottom + bars.bottom
+            )
+            insets
         }
     }
 
-    private fun commitLiveSettings(updated: PetSettings) {
-        val normalized = updated.normalized()
-        currentSettings = normalized
-        tvSizeValue.text = getString(R.string.format_pet_size_dp, normalized.sizeDp)
-        tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, normalized.opacityPercent)
-        ivPetPreview.alpha = normalized.baseAlpha
-        PetWorldState.updateSettings(normalized)
-        PetPreferences.save(this, normalized)
+    private fun renderHeaderPreview() {
+        val ivPreview = findViewById<ImageView>(R.id.ivPetPreview)
+        val renderer = SpriteRenderer().also { previewSpriteRenderer = it }
+        val base = renderer.getBitmap(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY)
+        )
+        val scaled = Bitmap.createScaledBitmap(base, 144, 144, false)
+        ivPreview.setImageBitmap(scaled)
     }
 
-    private fun setupListeners() {
+    private fun bindPermissionButtons() {
         findViewById<MaterialButton>(R.id.btnGrantOverlay).setOnClickListener {
             openOverlaySettings()
         }
-
         findViewById<MaterialButton>(R.id.btnGrantNotifications).setOnClickListener {
-            requestNotificationPermission()
-        }
-
-        findViewById<MaterialButton>(R.id.btnGrantBattery).setOnClickListener {
-            requestIgnoreBatteryOptimization()
-        }
-
-        findViewById<MaterialButton>(R.id.btnOpenAccessibility).setOnClickListener {
-            launchSettingsIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        findViewById<MaterialButton>(R.id.btnOpenAppInfo).setOnClickListener {
-            openAppDetailsSettings()
-        }
-
-        sliderPetSize.addOnChangeListener { _, value, _ ->
-            if (isApplyingUiSettings) return@addOnChangeListener
-            commitLiveSettings(currentSettings.copy(sizeDp = value.roundToInt()))
-        }
-
-        sliderPetOpacity.addOnChangeListener { _, value, _ ->
-            if (isApplyingUiSettings) return@addOnChangeListener
-            commitLiveSettings(currentSettings.copy(opacityPercent = value.roundToInt()))
-        }
-
-        toggleParkMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isApplyingUiSettings || !isChecked) return@addOnButtonCheckedListener
-            val mode = when (checkedId) {
-                R.id.btnParkCamera -> PetParkMode.CAMERA_ONLY
-                R.id.btnParkSide -> PetParkMode.SIDE_ONLY
-                else -> PetParkMode.ALTERNATING
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                refreshPermissionBadges()
             }
-            commitLiveSettings(currentSettings.copy(parkMode = mode))
+        }
+        findViewById<MaterialButton>(R.id.btnGrantBattery).setOnClickListener {
+            openBatteryOptimizationSettings()
+        }
+        findViewById<MaterialButton>(R.id.btnOpenAccessibility).setOnClickListener {
+            openSettingsIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<MaterialButton>(R.id.btnOpenAppInfo).setOnClickListener {
+            openSettingsIntent(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+            )
+        }
+    }
+
+    private fun bindSettingsListeners() {
+        sliderPetSize.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
+            val dp = value.toInt().coerceIn(PetSettings.MIN_SIZE_DP, PetSettings.MAX_SIZE_DP)
+            tvSizeValue.text = getString(R.string.format_pet_size_dp, dp)
+            persistUpdatedSettings(currentSettings.copy(sizeDp = dp))
+        }
+
+        sliderPetOpacity.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
+            val pct = value.toInt()
+                .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
+            tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, pct)
+            persistUpdatedSettings(currentSettings.copy(opacityPercent = pct))
+        }
+
+        toggleCameraSide.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingUiFromState) return@addOnButtonCheckedListener
+            val side = when (checkedId) {
+                R.id.btnCameraLeft -> CameraSide.LEFT
+                else -> CameraSide.RIGHT
+            }
+            persistUpdatedSettings(currentSettings.copy(cameraSide = side))
         }
 
         toggleActivityLevel.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isApplyingUiSettings || !isChecked) return@addOnButtonCheckedListener
+            if (!isChecked || isUpdatingUiFromState) return@addOnButtonCheckedListener
             val level = when (checkedId) {
                 R.id.btnActivityCalm -> ActivityLevel.CALM
                 R.id.btnActivityHyperactive -> ActivityLevel.HYPERACTIVE
                 else -> ActivityLevel.NORMAL
             }
-            commitLiveSettings(currentSettings.copy(activityLevel = level))
+            persistUpdatedSettings(currentSettings.copy(activityLevel = level))
         }
 
         switchTouchInteraction.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(touchInteractionEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(touchInteractionEnabled = isChecked))
+            }
         }
-
-        switchAutoGhost.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(autoGhostEnabled = isChecked))
+        switchHomebaseTriggers.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(homebaseTriggersEnabled = isChecked))
+            }
         }
-
-        switchFreeRoam.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(freeRoamEnabled = isChecked))
-        }
-
         switchKeyboardMode.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(keyboardModeEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(keyboardModeEnabled = isChecked))
+            }
         }
-
         switchMusicHeadphones.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(musicHeadphonesEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(musicHeadphonesEnabled = isChecked))
+            }
         }
-
         switchShakeReaction.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(shakeReactionEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(shakeReactionEnabled = isChecked))
+            }
         }
-
         switchNightMode.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(nightModeEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(nightModeEnabled = isChecked))
+            }
         }
-
         switchFullscreenAutoHide.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(fullscreenAutoHideEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(fullscreenAutoHideEnabled = isChecked))
+            }
         }
-
+        switchPortraitPopcorn.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(portraitVideoPopcornEnabled = isChecked))
+            }
+        }
         switchMicroAndRareEvents.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(microAndRareEventsEnabled = isChecked))
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(microAndRareEventsEnabled = isChecked))
+            }
         }
+    }
 
+    private fun bindServiceControls() {
         btnToggleService.setOnClickListener {
-            if (PetWorldState.isServiceRunning.value) {
-                stopService(Intent(this, PetOverlayService::class.java))
+            if (PetWorldState.overlayRunning.value) {
+                startService(PetOverlayService.createStopIntent(this))
             } else {
-                startPetServiceIfPermitted()
+                startOverlayIfAllowed()
             }
         }
 
         btnTogglePause.setOnClickListener {
-            if (PetWorldState.isServiceRunning.value) {
-                PetWorldState.togglePaused()
+            startForegroundServiceCompat(
+                Intent(this, PetOverlayService::class.java).apply {
+                    action = PetOverlayService.ACTION_TOGGLE_PET
+                }
+            )
+        }
+    }
+
+    private fun handleTileLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_START_FROM_TILE, false) == true) {
+            if (Settings.canDrawOverlays(this)) {
+                startOverlayIfAllowed()
+            } else {
+                Toast.makeText(this, R.string.toast_overlay_required, Toast.LENGTH_SHORT).show()
+                openOverlaySettings()
             }
         }
     }
 
-    private fun observeWorldState() {
-        uiScope.launch {
-            PetWorldState.isServiceRunning.collect {
-                refreshServiceControls()
-            }
-        }
-
-        uiScope.launch {
-            PetWorldState.isPetPaused.collect {
-                refreshServiceControls()
-            }
-        }
-
-        uiScope.launch {
-            PetWorldState.isAccessibilityConnected.collect {
-                refreshDashboardStatus()
-            }
-        }
-    }
-
-    private fun handleTileLaunchIntent(launchIntent: Intent?) {
-        val shouldStart = launchIntent?.getBooleanExtra(EXTRA_START_PET_ON_LAUNCH, false) == true
-        if (!shouldStart) return
-        launchIntent?.removeExtra(EXTRA_START_PET_ON_LAUNCH)
-        if (Settings.canDrawOverlays(this) && !PetWorldState.isServiceRunning.value) {
-            ContextCompat.startForegroundService(this, PetOverlayService.createStartIntent(this))
-        }
-    }
-
-    private fun startPetServiceIfPermitted() {
+    private fun startOverlayIfAllowed() {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, R.string.toast_overlay_required, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.toast_overlay_required, Toast.LENGTH_SHORT).show()
             openOverlaySettings()
             return
         }
-        ContextCompat.startForegroundService(this, PetOverlayService.createStartIntent(this))
+        preferences.setPetPaused(false)
+        PetWorldState.setPaused(false)
+        startForegroundServiceCompat(PetOverlayService.createStartIntent(this))
     }
 
-    private fun refreshDashboardStatus() {
-        val hasOverlay = Settings.canDrawOverlays(this)
-        updateStatusBadge(tvOverlayStatus, hasOverlay, isRequired = true)
-
-        val hasNotifications = areNotificationsGranted()
-        updateStatusBadge(tvNotificationStatus, hasNotifications, isRequired = true)
-
-        val powerManager = getSystemService(PowerManager::class.java)
-        val isUnrestrictedBattery = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
-        updateStatusBadge(tvBatteryStatus, isUnrestrictedBattery, isRequired = false)
-
-        val hasAccessibility =
-            PetWorldState.isAccessibilityConnected.value || isAccessibilityServiceEnabled()
-        updateStatusBadge(tvAccessibilityStatus, hasAccessibility, isRequired = false)
-
-        refreshServiceControls()
+    private fun startForegroundServiceCompat(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
     }
 
-    private fun refreshServiceControls() {
-        val running = PetWorldState.isServiceRunning.value
-        val paused = PetWorldState.isPetPaused.value
+    private fun applySettingsToUi(settings: PetSettings) {
+        isUpdatingUiFromState = true
+        try {
+            sliderPetSize.value = settings.sizeDp.toFloat()
+            tvSizeValue.text = getString(R.string.format_pet_size_dp, settings.sizeDp)
 
+            sliderPetOpacity.value = settings.opacityPercent.toFloat()
+            tvOpacityValue.text =
+                getString(R.string.format_pet_opacity_percent, settings.opacityPercent)
+
+            val cameraBtnId = when (settings.cameraSide) {
+                CameraSide.LEFT -> R.id.btnCameraLeft
+                CameraSide.RIGHT -> R.id.btnCameraRight
+            }
+            if (toggleCameraSide.checkedButtonId != cameraBtnId) {
+                toggleCameraSide.check(cameraBtnId)
+            }
+
+            val activityBtnId = when (settings.activityLevel) {
+                ActivityLevel.CALM -> R.id.btnActivityCalm
+                ActivityLevel.NORMAL -> R.id.btnActivityNormal
+                ActivityLevel.HYPERACTIVE -> R.id.btnActivityHyperactive
+            }
+            if (toggleActivityLevel.checkedButtonId != activityBtnId) {
+                toggleActivityLevel.check(activityBtnId)
+            }
+
+            switchTouchInteraction.isChecked = settings.touchInteractionEnabled
+            switchHomebaseTriggers.isChecked = settings.homebaseTriggersEnabled
+            switchKeyboardMode.isChecked = settings.keyboardModeEnabled
+            switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled
+            switchShakeReaction.isChecked = settings.shakeReactionEnabled
+            switchNightMode.isChecked = settings.nightModeEnabled
+            switchFullscreenAutoHide.isChecked = settings.fullscreenAutoHideEnabled
+            switchPortraitPopcorn.isChecked = settings.portraitVideoPopcornEnabled
+            switchMicroAndRareEvents.isChecked = settings.microAndRareEventsEnabled
+        } finally {
+            isUpdatingUiFromState = false
+        }
+    }
+
+    private fun persistUpdatedSettings(updated: PetSettings) {
+        currentSettings = updated
+        preferences.saveSettings(updated)
+        PetWorldState.updateSettings(updated)
+    }
+
+    private fun observeRuntimeStates() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(
+                    PetWorldState.overlayRunning,
+                    PetWorldState.paused,
+                    PetWorldState.accessibilityWorld
+                ) { running, paused, world ->
+                    Triple(running, paused, world.isAccessibilityConnected)
+                }.collect { (running, paused, accConnected) ->
+                    updateServiceControlButtons(running, paused)
+                    updateBadge(
+                        tvAccessibilityStatus,
+                        ok = accConnected || isAccessibilityServiceEnabled(),
+                        optionalMissing = false
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateServiceControlButtons(isRunning: Boolean, isPaused: Boolean) {
         when {
-            !running -> {
+            !isRunning -> {
                 tvServiceBadge.text = getString(R.string.service_badge_stopped)
                 tvServiceBadge.setBackgroundResource(R.drawable.bg_status_badge_missing)
                 tvServiceBadge.setTextColor(getColor(R.color.status_missing))
@@ -426,7 +415,7 @@ class MainActivity : AppCompatActivity() {
                 btnTogglePause.visibility = View.GONE
             }
 
-            paused -> {
+            isPaused -> {
                 tvServiceBadge.text = getString(R.string.service_badge_paused)
                 tvServiceBadge.setBackgroundResource(R.drawable.bg_status_badge_paused)
                 tvServiceBadge.setTextColor(getColor(R.color.status_paused))
@@ -446,115 +435,102 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateStatusBadge(view: TextView, granted: Boolean, isRequired: Boolean) {
-        if (granted) {
-            view.text = getString(R.string.status_ok)
-            view.setBackgroundResource(R.drawable.bg_status_badge_ok)
-            view.setTextColor(getColor(R.color.status_ok))
-        } else if (isRequired) {
-            view.text = getString(R.string.status_missing)
-            view.setBackgroundResource(R.drawable.bg_status_badge_missing)
-            view.setTextColor(getColor(R.color.status_missing))
-        } else {
-            view.text = getString(R.string.status_optional)
-            view.setBackgroundResource(R.drawable.bg_status_badge_paused)
-            view.setTextColor(getColor(R.color.status_paused))
-        }
-    }
+    private fun refreshPermissionBadges() {
+        updateBadge(tvOverlayStatus, ok = Settings.canDrawOverlays(this), optionalMissing = false)
 
-    private fun areNotificationsGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.POST_NOTIFICATIONS,
+                Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         } else {
-            NotificationManagerCompat.from(this).areNotificationsEnabled()
+            true
+        }
+        updateBadge(tvNotificationStatus, ok = notifGranted, optionalMissing = true)
+
+        val pm = getSystemService(PowerManager::class.java)
+        val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        updateBadge(tvBatteryStatus, ok = batteryExempt, optionalMissing = true)
+
+        val accEnabled =
+            PetWorldState.accessibilityWorld.value.isAccessibilityConnected || isAccessibilityServiceEnabled()
+        updateBadge(tvAccessibilityStatus, ok = accEnabled, optionalMissing = false)
+    }
+
+    private fun updateBadge(view: TextView, ok: Boolean, optionalMissing: Boolean) {
+        when {
+            ok -> {
+                view.text = getString(R.string.status_ok)
+                view.setBackgroundResource(R.drawable.bg_status_badge_ok)
+                view.setTextColor(getColor(R.color.status_ok))
+            }
+
+            optionalMissing -> {
+                view.text = getString(R.string.status_optional)
+                view.setBackgroundResource(R.drawable.bg_status_badge_paused)
+                view.setTextColor(getColor(R.color.status_paused))
+            }
+
+            else -> {
+                view.text = getString(R.string.status_missing)
+                view.setBackgroundResource(R.drawable.bg_status_badge_missing)
+                view.setTextColor(getColor(R.color.status_missing))
+            }
         }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        ) ?: return false
         val expected = ComponentName(this, PetAccessibilityService::class.java).flattenToString()
-        val shortExpected = ComponentName(this, PetAccessibilityService::class.java).flattenToShortString()
-        return enabled.split(':').any { entry ->
-            entry.equals(expected, ignoreCase = true) ||
-                entry.equals(shortExpected, ignoreCase = true)
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        while (splitter.hasNext()) {
+            if (splitter.next().equals(expected, ignoreCase = true)) return true
         }
+        return false
     }
 
     private fun openOverlaySettings() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:$packageName"),
+        openSettingsIntent(
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
         )
-        if (!launchSettingsIntent(intent)) {
-            launchSettingsIntent(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-        }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                return
-            }
-        }
-        val appNotifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        }
-        if (!launchSettingsIntent(appNotifIntent)) {
-            openAppDetailsSettings()
-        }
-    }
-
-    @SuppressLint("BatteryLife")
-    private fun requestIgnoreBatteryOptimization() {
-        val powerManager = getSystemService(PowerManager::class.java)
-        if (powerManager?.isIgnoringBatteryOptimizations(packageName) == true) {
-            openAppDetailsSettings()
-            return
-        }
-        val requestIntent = Intent(
+    private fun openBatteryOptimizationSettings() {
+        val direct = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:$packageName"),
+            Uri.parse("package:$packageName")
         )
-        if (!launchSettingsIntent(requestIntent)) {
-            launchSettingsIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        if (!openSettingsIntent(direct, showToastOnFail = false)) {
+            openSettingsIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 
-    private fun openAppDetailsSettings() {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:$packageName"),
-        )
-        launchSettingsIntent(intent)
-    }
-
-    private fun launchSettingsIntent(intent: Intent): Boolean {
-        return try {
+    private fun openSettingsIntent(intent: Intent, showToastOnFail: Boolean = true): Boolean {
+        return runCatching {
             startActivity(intent)
             true
-        } catch (_: Exception) {
-            Toast.makeText(this, R.string.toast_settings_unavailable, Toast.LENGTH_SHORT).show()
+        }.getOrElse {
+            if (showToastOnFail) {
+                Toast.makeText(this, R.string.toast_settings_unavailable, Toast.LENGTH_SHORT).show()
+            }
             false
         }
     }
 
     companion object {
-        private const val EXTRA_START_PET_ON_LAUNCH = "com.pixelpet.companion.extra.START_PET"
+        const val EXTRA_START_FROM_TILE = "extra_start_from_tile"
 
-        fun createTileStartIntent(context: Context): Intent {
-            return Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_START_PET_ON_LAUNCH, true)
-        }
+        fun createTileStartIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(EXTRA_START_FROM_TILE, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
     }
 }

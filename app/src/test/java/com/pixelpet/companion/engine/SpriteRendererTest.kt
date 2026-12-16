@@ -1,134 +1,129 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.sprites.BaseSprites
+import com.pixelpet.companion.sprites.SpritePalette
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpriteRendererTest {
 
     @Test
-    fun all24x24BodyLayersAndGroundedPosesMatchStrictDimensionsAndPalette() {
-        assertEquals(PetPose.entries.size, SpriteRenderer.BODY_LAYERS.size)
+    fun all39PosesAre24x24WithValidPaletteAndUnbrokenBlackOutline() {
+        assertEquals(39, PetPose.values().size)
+        val validChars = setOf('.', '#', 'W', 'S', 'G')
+        val dirs = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
-        val groundedPoses = setOf(
-            PetPose.IDLE,
-            PetPose.WALK_1,
-            PetPose.WALK_2,
-            PetPose.WALK_3,
-            PetPose.PEEKING,
-            PetPose.SLEEPING,
-            PetPose.READING,
-            PetPose.SHY,
-            PetPose.BONGO_LEFT,
-            PetPose.BONGO_RIGHT,
-            PetPose.EXHAUSTED,
-            PetPose.COVER_EYES,
-            PetPose.VIBE_UP,
-            PetPose.VIBE_DOWN,
-            PetPose.STRETCH,
-            PetPose.PUSHUP_UP,
-            PetPose.PUSHUP_DOWN,
-            PetPose.DRAG_TIRED_1,
-            PetPose.DRAG_TIRED_2,
-            PetPose.SIT_DANGLE_1,
-            PetPose.SIT_DANGLE_2,
-        )
+        for (pose in PetPose.values()) {
+            val layer = BaseSprites.BODY_LAYERS[pose]
+            assertNotNull("Missing BodyLayer for $pose", layer)
+            layer!!
+            assertEquals("Expected 24 rows for $pose", 24, layer.rows.size)
 
-        SpriteRenderer.BODY_LAYERS.forEach { (pose, body) ->
-            assertEquals("Pose $pose height must be 24", 24, body.grid.size)
-            body.grid.forEachIndexed { rowIdx, row ->
-                assertEquals("Pose $pose row $rowIdx length must be 24", 24, row.length)
-                row.forEach { ch ->
-                    assertTrue(
-                        "Invalid palette char '$ch' in $pose row $rowIdx",
-                        ch in SpriteRenderer.PALETTE,
-                    )
-                }
-            }
-            if (pose in groundedPoses) {
-                assertTrue("Grounded pose $pose must touch row 23", body.grid[23].any { it != '.' })
-            }
-        }
-    }
-
-    @Test
-    fun all12x6FaceAndGazeLayersMatchDimensionsAndPalette() {
-        assertEquals(PetEmotion.entries.size, SpriteRenderer.FACE_LAYERS.size)
-
-        val allFaceGrids = SpriteRenderer.FACE_LAYERS.values +
-            SpriteRenderer.GAZE_FACE_LAYERS.values +
-            listOf(SpriteRenderer.BLINK_FACE_LAYER)
-
-        allFaceGrids.forEachIndexed { idx, faceGrid ->
-            assertEquals("Face grid $idx height must be 6", 6, faceGrid.size)
-            faceGrid.forEachIndexed { rowIdx, row ->
-                assertEquals("Face grid $idx row $rowIdx length must be 12", 12, row.length)
-                row.forEach { ch ->
-                    assertTrue(
-                        "Invalid palette char '$ch' in face $idx row $rowIdx",
-                        ch in SpriteRenderer.PALETTE,
-                    )
-                }
-            }
-        }
-
-        val idle = SpriteRenderer.composePixels(PetAppearance(PetPose.IDLE, PetEmotion.IDLE))
-        val lookDown = SpriteRenderer.composePixels(
-            PetAppearance(PetPose.IDLE, PetEmotion.IDLE, lookDirection = EyeLookDirection.DOWN),
-        )
-        val dizzy = SpriteRenderer.composePixels(PetAppearance(PetPose.IDLE, PetEmotion.DIZZY))
-        assertNotEquals(idle.toList(), lookDown.toList())
-        assertNotEquals(idle.toList(), dizzy.toList())
-    }
-
-    @Test
-    fun everyPropHasValidCharsAndProducesDistinctCompositePixels() {
-        assertEquals(PetProp.entries.size, SpriteRenderer.PROP_OVERLAYS.size)
-
-        val baseIdle = SpriteRenderer.composePixels(PetAppearance(PetPose.IDLE, PetEmotion.IDLE)).toList()
-        val baseFalling = SpriteRenderer.composePixels(PetAppearance(PetPose.FALLING, PetEmotion.SURPRISED)).toList()
-
-        SpriteRenderer.PROP_OVERLAYS.forEach { (prop, frames) ->
-            assertTrue("Prop $prop must have at least 1 frame", frames.isNotEmpty())
-            frames.forEachIndexed { fIdx, frame ->
-                assertTrue("Prop $prop frame $fIdx must have rows", frame.grid.isNotEmpty())
-                val expectedLen = frame.grid.first().length
-                frame.grid.forEachIndexed { rIdx, row ->
-                    assertEquals("Prop $prop frame $fIdx row $rIdx rectangular length", expectedLen, row.length)
-                    row.forEach { ch ->
-                        assertTrue(
-                            "Invalid palette char '$ch' in prop $prop frame $fIdx row $rIdx",
-                            ch in SpriteRenderer.PALETTE,
-                        )
+            layer.rows.forEachIndexed { y, row ->
+                assertEquals("Row $y length mismatch for $pose", 24, row.length)
+                row.forEachIndexed { x, ch ->
+                    assertTrue("Invalid char '$ch' in $pose ($x,$y)", ch in validChars)
+                    if (ch == 'W' || ch == 'S') {
+                        assertTrue("Fill pixel at edge ($x,$y) in $pose must have '#' outline", x in 1..22 && y in 1..22)
+                        for ((dx, dy) in dirs) {
+                            val neighbor = layer.rows[y + dy][x + dx]
+                            assertTrue(
+                                "Fill pixel '$ch' at ($x,$y) in $pose borders transparent '.' at (${x + dx},${y + dy})",
+                                neighbor != '.'
+                            )
+                        }
                     }
                 }
             }
-
-            val basePose = if (prop == PetProp.PARACHUTE) PetPose.FALLING else PetPose.IDLE
-            val baseEmotion = if (prop == PetProp.PARACHUTE) PetEmotion.SURPRISED else PetEmotion.IDLE
-            val baseline = if (prop == PetProp.PARACHUTE) baseFalling else baseIdle
-            val composited = SpriteRenderer.composePixels(
-                PetAppearance(
-                    pose = basePose,
-                    emotion = baseEmotion,
-                    props = setOf(prop),
-                    propFrame = 0,
-                ),
-            ).toList()
-
-            assertNotEquals("Prop $prop must visibly alter pixels", baseline, composited)
         }
     }
 
     @Test
-    fun coverEyesSuppressesFaceLayerCleanly() {
-        val normalCover = SpriteRenderer.composePixels(
-            PetAppearance(PetPose.COVER_EYES, PetEmotion.SHY),
-        ).toList()
-        val surprisedCover = SpriteRenderer.composePixels(
-            PetAppearance(PetPose.COVER_EYES, PetEmotion.SURPRISED),
-        ).toList()
-        assertEquals(normalCover, surprisedCover)
+    fun groundedStandingAndSittingPosesTouchRow23() {
+        val nonBottomAnchored = setOf(
+            PetPose.HANG_CAMERA,
+            PetPose.TYPING_LEFT,
+            PetPose.TYPING_RIGHT
+        )
+        for (pose in PetPose.values()) {
+            if (pose in nonBottomAnchored) continue
+            val row23 = BaseSprites.BODY_LAYERS.getValue(pose).rows[23]
+            assertTrue(
+                "Grounded pose $pose should sit cleanly on row 23",
+                row23.any { it != '.' }
+            )
+        }
+    }
+
+    @Test
+    fun all17EmotionsGazeAndBlinkFacesAre12x6() {
+        assertEquals(17, PetEmotion.values().size)
+        val validChars = setOf('.', '#', 'W', 'S', 'G')
+
+        fun checkFace(label: String, rows: List<String>) {
+            assertEquals("$label row count", 6, rows.size)
+            rows.forEachIndexed { y, row ->
+                assertEquals("$label row $y width", 12, row.length)
+                row.forEach { ch ->
+                    assertTrue("Invalid char '$ch' in $label", ch in validChars)
+                }
+            }
+        }
+
+        checkFace("BLINK", BaseSprites.BLINK_FACE_LAYER.rows)
+        for (gaze in EyeLookDirection.values()) {
+            val layer = BaseSprites.GAZE_FACE_LAYERS[gaze]
+            assertNotNull("Missing gaze $gaze", layer)
+            checkFace("GAZE_$gaze", layer!!.rows)
+        }
+        for (emotion in PetEmotion.values()) {
+            val layer = BaseSprites.FACE_LAYERS[emotion]
+            assertNotNull("Missing emotion $emotion", layer)
+            checkFace("EMOTION_$emotion", layer!!.rows)
+        }
+    }
+
+    @Test
+    fun allPropsHaveValidOverlaysWithin24x24Canvas() {
+        val validChars = setOf('.', '#', 'W', 'S', 'G')
+        for (prop in PetProp.values()) {
+            if (prop == PetProp.NONE) continue
+            val overlay = SpriteRenderer.findPropOverlay(prop)
+            assertNotNull("Missing PropOverlay for $prop", overlay)
+            overlay!!
+            assertTrue("$prop topRow ${overlay.topRow} out of bounds", overlay.topRow >= 0)
+            assertTrue(
+                "$prop extends past bottom (${overlay.topRow + overlay.rows.size})",
+                overlay.topRow + overlay.rows.size <= SpritePalette.GRID_SIZE
+            )
+            assertTrue("$prop leftCol ${overlay.leftCol} out of bounds", overlay.leftCol >= 0)
+            overlay.rows.forEachIndexed { idx, row ->
+                assertTrue(
+                    "$prop row $idx exceeds width 24 (${overlay.leftCol + row.length})",
+                    overlay.leftCol + row.length <= SpritePalette.GRID_SIZE
+                )
+                row.forEach { ch ->
+                    assertTrue("Invalid char '$ch' in prop $prop", ch in validChars)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun composePixelsProduces576ArgbBufferAndSupportsPropsAndOffsets() {
+        val pixels = SpriteRenderer.composePixels(
+            PetAppearance(
+                pose = PetPose.IDLE,
+                emotion = PetEmotion.SINGING,
+                prop = PetProp.HEADPHONES,
+                secondaryProp = PetProp.MUSIC_NOTE_A,
+                offsetYpx = -1
+            )
+        )
+        assertEquals(24 * 24, pixels.size)
+        assertTrue(pixels.any { it == SpritePalette.BLACK })
+        assertTrue(pixels.any { it == SpritePalette.WHITE })
     }
 }

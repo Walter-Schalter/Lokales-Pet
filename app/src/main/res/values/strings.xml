@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel-Pet</string>
     <string name="dashboard_title">Pixel-Pet</string>
-    <string name="dashboard_subtitle">Phase 2 · Android 17 (API 37)</string>
+    <string name="dashboard_subtitle">Phase 4 · Kamera-Homebase · Android 17</string>
 
     <string name="service_badge_running">Aktiv</string>
     <string name="service_badge_paused">Pausiert</string>
@@ -13,7 +13,7 @@
     <string name="status_optional">Empfohlen</string>
 
     <string name="step_overlay_title">1. Über anderen Apps anzeigen</string>
-    <string name="step_overlay_desc">Erforderlich, damit das Pixel-Pet über deinen Apps schweben und an den Displayrändern entlangklettern kann.</string>
+    <string name="step_overlay_desc">Erforderlich, damit das Pixel-Pet über deinen Apps an der Frontkamera leben und bei Tastatur-Eingaben herunterschauen kann.</string>
     <string name="btn_overlay_grant">Berechtigung öffnen</string>
 
     <string name="step_notifications_title">2. Benachrichtigungen</string>
@@ -25,49 +25,48 @@
     <string name="btn_battery_grant">Akku-Status öffnen</string>
 
     <string name="step_accessibility_title">4. Eingabehilfe / Accessibility</string>
-    <string name="step_accessibility_desc">Erkennt Tastatur-Oberkanten, Passwortfelder (Diskretion), Scroll-Bewegung, Vollbild und UI-Kanten.</string>
+    <string name="step_accessibility_desc">Erkennt Tastatur- &amp; Textfeld-Oberkante, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Benachrichtigungs-Impulse und Lese-Apps.</string>
     <string name="step_accessibility_hint">Falls ausgegraut: Erst hier antippen, dann in den App-Infos oben rechts über das Drei-Punkte-Menü \'Eingeschränkte Einstellungen zulassen\' aktivieren. Zudem muss unter Android 17 der optionale \'Erweiterte Schutz\' (Advanced Protection) deaktiviert sein.</string>
     <string name="btn_accessibility_open">Eingabehilfe öffnen</string>
     <string name="btn_app_info_open">App-Infos</string>
 
-    <string name="appearance_title">Darstellung &amp; Ruheplatz</string>
+    <string name="appearance_title">Darstellung &amp; Kamera-Homebase</string>
     <string name="label_pet_size">Größe</string>
     <string name="format_pet_size_dp">%1$d dp</string>
     <string name="label_pet_opacity">Deckkraft</string>
     <string name="format_pet_opacity_percent">%1$d %%</string>
-    <string name="label_park_mode">Bevorzugter Ruheplatz</string>
-    <string name="park_mode_alternating">Wechselnd</string>
-    <string name="park_mode_camera">Nur Kamera</string>
-    <string name="park_mode_side">Nur Rand</string>
+    <string name="label_camera_side">Kamera-Homebase</string>
+    <string name="camera_side_left">Links neben Kamera</string>
+    <string name="camera_side_right">Rechts neben Kamera</string>
 
-    <string name="interaction_title">Aktivität &amp; Interaktion</string>
+    <string name="interaction_title">Tagesform &amp; Interaktion</string>
     <string name="label_activity_level">Aktivitäts-Level</string>
     <string name="activity_level_calm">Ruhig</string>
     <string name="activity_level_normal">Normal</string>
-    <string name="activity_level_hyperactive">Hyperaktiv</string>
+    <string name="activity_level_hyperactive">Lebhaft</string>
     <string name="label_touch_interaction">Touch-Interaktion erlauben (Streicheln/Ziehen/Antippen)</string>
     <string name="desc_touch_interaction">Standardmäßig AUS (100 % klickdurchlässig). Im Tastatur-Modus bleibt Klickdurchlässigkeit immer aktiv.</string>
-    <string name="label_auto_ghost">Auto-Ghost beim Tippen</string>
-    <string name="desc_auto_ghost">Reduziert die Deckkraft beim Tippen kurzzeitig auf 45 % und blendet nach ca. 2 Sekunden Ruhe wieder weich ein.</string>
 
-    <string name="behaviors_title">Verhalten &amp; Trigger</string>
-    <string name="label_free_roam">Freies Bewegen (Free-Roam &amp; Querungen)</string>
-    <string name="desc_free_roam">Klettern, Rutschen, Seil-Schwung, Fallschirm-Segeln, Sprinten &amp; kurze UI-Zwischenstopps.</string>
-    <string name="label_keyboard_mode">Tastatur-Modus (Hämmern, Sprint &amp; Ausdauer)</string>
-    <string name="desc_keyboard_mode">Bongo-Cat-Takt auf der Tastaturkante, schnelles Tasten-Flitzen und Passwort-Diskretion.</string>
-    <string name="label_music_headphones">Musik-Kopfhörer</string>
-    <string name="desc_music_headphones">Setzt bei aktiver Musikwiedergabe Pixel-Kopfhörer auf und wippt im Takt mit Noten.</string>
+    <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
+    <string name="label_homebase_triggers">Kamera-, Lese- &amp; System-Trigger</string>
+    <string name="desc_homebase_triggers">Entsperren-Gruß, Benachrichtigungen, Ladekabel (4 Sek.), Lautstärke &gt; 85 %, Lese-Modus (Browser/Mihon/Reader) &amp; Doomscrolling.</string>
+    <string name="label_keyboard_mode">Tastatur-Modus (Feste Position &amp; Ausdauer)</string>
+    <string name="desc_keyboard_mode">Ruhiger Platz über der Eingabeleiste (wächst bei Mehrzeilern mit), Erschöpfung nach ~15 Sek. &amp; Passwort-Diskretion.</string>
+    <string name="label_music_headphones">Musik-Modus</string>
+    <string name="desc_music_headphones">Entspanntes Wippen mit Kopfhörern, Luftgitarre, Mini-DJ, Dirigent oder Sonnenbrille.</string>
     <string name="label_shake_reaction">Schüttel-Reaktion</string>
     <string name="desc_shake_reaction">Sparsam nur bei aktivem Display: kräftiges Schütteln sorgt für schwindelige Augen (@_@).</string>
     <string name="label_night_mode">Nachtmodus (Schlafmütze)</string>
     <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze und schnelleren Nickerchen.</string>
     <string name="label_fullscreen_auto_hide">Vollbild-Auto-Hide</string>
-    <string name="desc_fullscreen_auto_hide">Taucht in Querformat-Videos/Spielen komplett ab; darf im Hochformat-Video mit Popcorn in der Ecke sitzen.</string>
-    <string name="label_micro_rare_events">Seltene Events &amp; Mikro-Aktivitäten</string>
-    <string name="desc_micro_rare_events">Jonglieren, Liegestütze, Fernglas, Kaffeepause, Kamera-Abrutscher, Angeln &amp; Pixel-Insekt.</string>
+    <string name="desc_fullscreen_auto_hide">Blendet im Querformat-Vollbild komplett aus.</string>
+    <string name="label_portrait_popcorn">Hochformat-Popcorn-Modus</string>
+    <string name="desc_portrait_popcorn">Sitzt in Hochformat-Video-Apps (YouTube/Shorts/TikTok/Reels) mit kleiner Popcorn-Tüte oben in der Ecke.</string>
+    <string name="label_micro_rare_events">20+ Aktivitäten &amp; Ultra-Rare-Events</string>
+    <string name="desc_micro_rare_events">Kamera-Posen, Sport, Snacks, Meditation, Tageszeit-Routinen, Tagesform-Stimmung &amp; extrem seltene Überraschungen.</string>
 
     <string name="controls_title">Steuerung</string>
-    <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend zu pausieren.</string>
+    <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend auf 0 FPS zu pausieren.</string>
     <string name="btn_start_pet">Pixel-Pet starten</string>
     <string name="btn_stop_pet">Pixel-Pet stoppen</string>
     <string name="btn_pause_pet">Pausieren</string>
@@ -81,12 +80,12 @@
     <string name="notification_title_active">Pixel-Pet</string>
     <string name="notification_text_active">Companion ist aktiv</string>
     <string name="notification_title_paused">Pixel-Pet</string>
-    <string name="notification_text_paused">Companion pausiert</string>
+    <string name="notification_text_paused">Companion pausiert (0 FPS)</string>
     <string name="notification_action_pause">Pausieren</string>
     <string name="notification_action_enable">Aktivieren</string>
 
     <string name="accessibility_service_label">Pixel-Pet Kontext- &amp; Kanten-Erkennung</string>
-    <string name="accessibility_service_description">Erkennt Tastaturkanten, Passwortfelder (damit das Pet wegschaut), Scroll-Events, Vollbildstatus und Eingabefelder als Sitzkante. Es werden niemals Texte gespeichert oder übertragen.</string>
+    <string name="accessibility_service_description">Erkennt Tastatur- &amp; Textfeld-Oberkanten, Passwortfelder, Scroll-Rate, Vollbildstatus, Reader-Apps und Benachrichtigungs-Impulse. Es werden niemals Texte gespeichert oder übertragen.</string>
 
     <string name="tile_label">Pixel-Pet</string>
     <string name="tile_state_active">Aktiv</string>

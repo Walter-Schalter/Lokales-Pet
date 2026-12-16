@@ -1,129 +1,140 @@
 package com.pixelpet.companion.state
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.updateAndGet
 
 /**
- * Process-wide reactive bridge between [PetOverlayService], [PetAccessibilityService],
- * [PetTileService], and [com.pixelpet.companion.ui.MainActivity].
+ * Snapshot of observed UI / Accessibility state shared across services.
+ * Strictly avoids storing any text content, URLs, or notification messages.
+ */
+data class AccessibilityWorldSnapshot(
+    val activePackageName: String = "",
+    val appCategory: AppCategory = AppCategory.GENERAL,
+    val keyboardBounds: KeyboardBounds? = null,
+    val focusedLedge: LedgeBounds? = null,
+    val isPasswordFieldFocused: Boolean = false,
+    val isFullscreenApp: Boolean = false,
+    val isPortraitVideoApp: Boolean = false,
+    val lastTypingEventUptimeMs: Long = 0L,
+    val lastScrollEventUptimeMs: Long = 0L,
+    val lastNotificationEventUptimeMs: Long = 0L,
+    val isAccessibilityConnected: Boolean = false
+)
+
+/**
+ * Neutral signal pulses emitted from AccessibilityService or sensors.
+ */
+sealed interface WorldSignal {
+    data class TypingImpulse(val uptimeMs: Long) : WorldSignal
+    data class ScrollImpulse(val uptimeMs: Long) : WorldSignal
+    data class NotificationPulse(val uptimeMs: Long, val burstCount: Int) : WorldSignal
+}
+
+/**
+ * Process-wide reactive bridge between PetAccessibilityService, PetOverlayService,
+ * PetTileService, and MainActivity.
  */
 object PetWorldState {
 
-    private val _isServiceRunning = MutableStateFlow(false)
-    val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
+    private val _overlayRunning = MutableStateFlow(false)
+    val overlayRunning: StateFlow<Boolean> = _overlayRunning.asStateFlow()
+    val isServiceRunning: StateFlow<Boolean> get() = overlayRunning
 
-    private val _isPetPaused = MutableStateFlow(false)
-    val isPetPaused: StateFlow<Boolean> = _isPetPaused.asStateFlow()
-
-    private val _isAccessibilityConnected = MutableStateFlow(false)
-    val isAccessibilityConnected: StateFlow<Boolean> = _isAccessibilityConnected.asStateFlow()
-
-    private val _activeLedge = MutableStateFlow<LedgeBounds?>(null)
-    val activeLedge: StateFlow<LedgeBounds?> = _activeLedge.asStateFlow()
-
-    private val _keyboardBounds = MutableStateFlow<KeyboardBounds?>(null)
-    val keyboardBounds: StateFlow<KeyboardBounds?> = _keyboardBounds.asStateFlow()
-
-    private val _isPasswordFieldFocused = MutableStateFlow(false)
-    val isPasswordFieldFocused: StateFlow<Boolean> = _isPasswordFieldFocused.asStateFlow()
-
-    private val _activeForegroundPackage = MutableStateFlow<String?>(null)
-    val activeForegroundPackage: StateFlow<String?> = _activeForegroundPackage.asStateFlow()
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+    val isPetPaused: StateFlow<Boolean> get() = paused
 
     private val _settings = MutableStateFlow(PetSettings())
     val settings: StateFlow<PetSettings> = _settings.asStateFlow()
 
-    private val _lastTypingEventUptimeMs = MutableStateFlow(0L)
-    val lastTypingEventUptimeMs: StateFlow<Long> = _lastTypingEventUptimeMs.asStateFlow()
+    private val _accessibilityWorld = MutableStateFlow(AccessibilityWorldSnapshot())
+    val accessibilityWorld: StateFlow<AccessibilityWorldSnapshot> = _accessibilityWorld.asStateFlow()
 
-    private val _lastScrollEventUptimeMs = MutableStateFlow(0L)
-    val lastScrollEventUptimeMs: StateFlow<Long> = _lastScrollEventUptimeMs.asStateFlow()
+    private val _signals = MutableSharedFlow<WorldSignal>(extraBufferCapacity = 64)
+    val signals: SharedFlow<WorldSignal> = _signals.asSharedFlow()
 
-    private val _isSystemStatusBarHidden = MutableStateFlow(false)
-    val isSystemStatusBarHidden: StateFlow<Boolean> = _isSystemStatusBarHidden.asStateFlow()
-
-    fun setServiceRunning(running: Boolean) {
-        _isServiceRunning.value = running
+    fun setOverlayRunning(running: Boolean) {
+        _overlayRunning.value = running
     }
 
     fun setPaused(paused: Boolean) {
-        _isPetPaused.value = paused
+        _paused.value = paused
     }
 
     fun togglePaused(): Boolean {
-        return _isPetPaused.updateAndGet { !it }
+        val next = !_paused.value
+        _paused.value = next
+        return next
+    }
+
+    fun updateSettings(newSettings: PetSettings) {
+        _settings.value = newSettings
     }
 
     fun setAccessibilityConnected(connected: Boolean) {
-        _isAccessibilityConnected.value = connected
-        if (!connected) {
-            _activeLedge.value = null
-            _keyboardBounds.value = null
-            _isPasswordFieldFocused.value = false
-            _isSystemStatusBarHidden.value = false
-        }
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            isAccessibilityConnected = connected
+        )
     }
 
-    fun updateActiveLedge(ledge: LedgeBounds?) {
-        val current = _activeLedge.value
-        if (current == null && ledge == null) return
-        if (current != null && current.isSimilarTo(ledge)) return
-        _activeLedge.value = ledge
+    fun updateWindowInspection(
+        activePackageName: String,
+        appCategory: AppCategory,
+        keyboardBounds: KeyboardBounds?,
+        focusedLedge: LedgeBounds?,
+        isPasswordFieldFocused: Boolean,
+        isFullscreenApp: Boolean,
+        isPortraitVideoApp: Boolean
+    ) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            activePackageName = activePackageName,
+            appCategory = appCategory,
+            keyboardBounds = keyboardBounds,
+            focusedLedge = focusedLedge,
+            isPasswordFieldFocused = isPasswordFieldFocused,
+            isFullscreenApp = isFullscreenApp,
+            isPortraitVideoApp = isPortraitVideoApp
+        )
     }
 
-    fun updateKeyboardBounds(bounds: KeyboardBounds?) {
-        val current = _keyboardBounds.value
-        if (current == null && bounds == null) return
-        if (current != null && current.isSimilarTo(bounds)) return
-        _keyboardBounds.value = bounds
+    fun updatePasswordFocus(isPasswordFocused: Boolean) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            isPasswordFieldFocused = isPasswordFocused
+        )
     }
 
-    fun setPasswordFieldFocused(focused: Boolean) {
-        if (_isPasswordFieldFocused.value != focused) {
-            _isPasswordFieldFocused.value = focused
-        }
+    fun updateFocusedLedge(ledge: LedgeBounds?) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            focusedLedge = ledge
+        )
     }
 
-    fun updateForegroundPackage(packageName: String?) {
-        if (_activeForegroundPackage.value != packageName) {
-            _activeForegroundPackage.value = packageName
-        }
+    fun recordTypingEvent(uptimeMs: Long) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            lastTypingEventUptimeMs = uptimeMs
+        )
+        _signals.tryEmit(WorldSignal.TypingImpulse(uptimeMs))
     }
 
-    fun setSystemStatusBarHidden(hidden: Boolean) {
-        if (_isSystemStatusBarHidden.value != hidden) {
-            _isSystemStatusBarHidden.value = hidden
-        }
+    fun recordScrollEvent(uptimeMs: Long) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            lastScrollEventUptimeMs = uptimeMs
+        )
+        _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs))
     }
 
-    fun updateSettings(settings: PetSettings) {
-        val normalized = settings.normalized()
-        if (_settings.value != normalized) {
-            _settings.value = normalized
-        }
+    fun recordNotificationEvent(uptimeMs: Long, burstCount: Int = 1) {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(
+            lastNotificationEventUptimeMs = uptimeMs
+        )
+        _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount))
     }
 
-    fun notifyTypingActivity(uptimeMs: Long) {
-        val next = maxOf(uptimeMs, _lastTypingEventUptimeMs.value + 1L)
-        _lastTypingEventUptimeMs.value = next
-    }
-
-    fun notifyScrollActivity(uptimeMs: Long) {
-        val next = maxOf(uptimeMs, _lastScrollEventUptimeMs.value + 1L)
-        _lastScrollEventUptimeMs.value = next
-    }
-
-    fun resetOnServiceStop() {
-        _isServiceRunning.value = false
-        _isPetPaused.value = false
-        _activeLedge.value = null
-        _keyboardBounds.value = null
-        _isPasswordFieldFocused.value = false
-        _activeForegroundPackage.value = null
-        _lastTypingEventUptimeMs.value = 0L
-        _lastScrollEventUptimeMs.value = 0L
-        _isSystemStatusBarHidden.value = false
+    fun resetAccessibilityState() {
+        _accessibilityWorld.value = AccessibilityWorldSnapshot(isAccessibilityConnected = false)
     }
 }
