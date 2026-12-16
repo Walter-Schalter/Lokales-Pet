@@ -53,7 +53,7 @@ jobs:
 
       - name: Build signed Release APK
         env:
-          KEYSTORE_FILE: release.jks
+          KEYSTORE_FILE: ${{ github.workspace }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
