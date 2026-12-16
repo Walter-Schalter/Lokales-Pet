@@ -8,31 +8,38 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.MicroCompanionSpriteProvider
+import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetDirection
-import com.pixelpet.companion.engine.PetSpriteFrame
+import com.pixelpet.companion.engine.PetEmotion
+import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.engine.PetSpriteProvider
-import com.pixelpet.companion.engine.ProceduralPetSpriteProvider
 import kotlin.math.hypot
 
 /**
- * Lightweight native Canvas View rendering the 16x16 pixel-art pet with nearest-neighbor scaling
- * and raw-screen-coordinate touch tracking for drag & throw gestures.
+ * Lightweight native Canvas View rendering the 24x24 Micro-Companion with crisp nearest-neighbor
+ * scaling (no anti-aliasing) and raw-screen-coordinate touch tracking for tap, drag & throw.
  */
 class PetView(
     context: Context,
-    private val spriteProvider: PetSpriteProvider = ProceduralPetSpriteProvider(),
+    private val spriteProvider: PetSpriteProvider = MicroCompanionSpriteProvider(),
 ) : View(context) {
 
     interface PetInteractionListener {
+        fun onTouchDown()
         fun onDragStarted()
         fun onDragMoved(newXPx: Float, newYPx: Float)
         fun onDragEnded(throwVxPxPerSec: Float, throwVyPxPerSec: Float)
+        fun onTapped()
     }
 
     var interactionListener: PetInteractionListener? = null
     var windowOriginProvider: (() -> Pair<Int, Int>)? = null
 
-    private var currentFrame: PetSpriteFrame = PetSpriteFrame.IDLE
+    private var currentAppearance: PetAppearance = PetAppearance(
+        pose = PetPose.IDLE,
+        emotion = PetEmotion.IDLE,
+    )
     private var currentDirection: PetDirection = PetDirection.RIGHT
 
     private val pixelPaint = Paint().apply {
@@ -61,20 +68,20 @@ class PetView(
     }
 
     /**
-     * Only triggers a redraw when the visible sprite frame or facing direction actually changed.
+     * Only triggers a redraw when the visible pose, emotion, blink state, Zzz, or direction changed.
      */
-    fun render(frame: PetSpriteFrame, direction: PetDirection) {
-        if (currentFrame == frame && currentDirection == direction) {
+    fun render(appearance: PetAppearance, direction: PetDirection) {
+        if (currentAppearance == appearance && currentDirection == direction) {
             return
         }
-        currentFrame = frame
+        currentAppearance = appearance
         currentDirection = direction
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val bitmap = spriteProvider.getBitmap(currentFrame)
+        val bitmap = spriteProvider.getBitmap(currentAppearance)
         if (bitmap.isRecycled) return
 
         destRect.set(0, 0, width, height)
@@ -98,7 +105,7 @@ class PetView(
                 startWindowY = winY.toFloat()
                 hasDraggedBeyondSlop = false
                 resetSamples(event.rawX, event.rawY, event.eventTime)
-                interactionListener?.onDragStarted()
+                interactionListener?.onTouchDown()
                 return true
             }
 
@@ -108,25 +115,35 @@ class PetView(
                 val dy = event.rawY - downRawY
                 if (!hasDraggedBeyondSlop && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
                     hasDraggedBeyondSlop = true
+                    interactionListener?.onDragStarted()
                 }
-                interactionListener?.onDragMoved(
-                    newXPx = startWindowX + dx,
-                    newYPx = startWindowY + dy,
-                )
+                if (hasDraggedBeyondSlop) {
+                    interactionListener?.onDragMoved(
+                        newXPx = startWindowX + dx,
+                        newYPx = startWindowY + dy,
+                    )
+                }
                 return true
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 recordSample(event.rawX, event.rawY, event.eventTime)
-                val (vx, vy) = if (hasDraggedBeyondSlop && event.actionMasked == MotionEvent.ACTION_UP) {
-                    computeThrowVelocityPxPerSec()
+                if (hasDraggedBeyondSlop) {
+                    val (vx, vy) = computeThrowVelocityPxPerSec()
+                    interactionListener?.onDragEnded(vx, vy)
                 } else {
-                    0f to 0f
-                }
-                if (!hasDraggedBeyondSlop && event.actionMasked == MotionEvent.ACTION_UP) {
                     performClick()
+                    interactionListener?.onTapped()
                 }
-                interactionListener?.onDragEnded(vx, vy)
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                if (hasDraggedBeyondSlop) {
+                    interactionListener?.onDragEnded(0f, 0f)
+                } else {
+                    interactionListener?.onTapped()
+                }
                 return true
             }
         }

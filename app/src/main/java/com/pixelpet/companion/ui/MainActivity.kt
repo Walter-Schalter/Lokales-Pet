@@ -26,35 +26,52 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
-import com.pixelpet.companion.engine.PetSpriteFrame
-import com.pixelpet.companion.engine.ProceduralPetSpriteProvider
+import com.pixelpet.companion.engine.MicroCompanionSpriteProvider
+import com.pixelpet.companion.engine.PetAppearance
+import com.pixelpet.companion.engine.PetEmotion
+import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
+import com.pixelpet.companion.state.PetPreferences
+import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
- * Dark One UI setup & control dashboard guiding the user through Galaxy S25 Ultra / Android 17
- * permissions (Overlay, Notifications, Battery Optimization, Accessibility).
+ * Dark One UI setup & live-configuration dashboard for Galaxy S25 Ultra / Android 17
+ * (permissions, live size/opacity sliders, Auto-Ghost toggle, and overlay service control).
  */
 class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val previewSpriteProvider = ProceduralPetSpriteProvider()
+    private val previewSpriteProvider = MicroCompanionSpriteProvider()
 
+    private lateinit var ivPetPreview: ImageView
     private lateinit var tvServiceBadge: TextView
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvNotificationStatus: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
 
+    private lateinit var tvSizeValue: TextView
+    private lateinit var tvOpacityValue: TextView
+    private lateinit var sliderPetSize: Slider
+    private lateinit var sliderPetOpacity: Slider
+    private lateinit var switchAutoGhost: MaterialSwitch
+
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
+
+    private var currentSettings: PetSettings = PetSettings()
+    private var isApplyingUiSettings: Boolean = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -69,6 +86,7 @@ class MainActivity : AppCompatActivity() {
 
         bindViews()
         setupPreviewAvatar()
+        loadAndBindSettings()
         setupListeners()
         observeWorldState()
         handleTileLaunchIntent(intent)
@@ -119,21 +137,66 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        ivPetPreview = findViewById(R.id.ivPetPreview)
         tvServiceBadge = findViewById(R.id.tvServiceBadge)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         tvNotificationStatus = findViewById(R.id.tvNotificationStatus)
         tvBatteryStatus = findViewById(R.id.tvBatteryStatus)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
+
+        tvSizeValue = findViewById(R.id.tvSizeValue)
+        tvOpacityValue = findViewById(R.id.tvOpacityValue)
+        sliderPetSize = findViewById(R.id.sliderPetSize)
+        sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
+        switchAutoGhost = findViewById(R.id.switchAutoGhost)
+
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
     }
 
     private fun setupPreviewAvatar() {
-        val ivPetPreview = findViewById<ImageView>(R.id.ivPetPreview)
-        val source = previewSpriteProvider.getBitmap(PetSpriteFrame.IDLE)
+        val source = previewSpriteProvider.getBitmap(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.IDLE),
+        )
         val sizePx = (52 * resources.displayMetrics.density).toInt().coerceAtLeast(32)
         val scaled = Bitmap.createScaledBitmap(source, sizePx, sizePx, false)
         ivPetPreview.setImageBitmap(scaled)
+    }
+
+    private fun loadAndBindSettings() {
+        currentSettings = PetPreferences.load(this)
+        PetWorldState.updateSettings(currentSettings)
+        applySettingsToControls(currentSettings)
+    }
+
+    private fun applySettingsToControls(settings: PetSettings) {
+        isApplyingUiSettings = true
+        try {
+            val sizeDp = settings.clampedSizeDp
+            val opacityPercent = settings.clampedOpacityPercent
+            sliderPetSize.value = sizeDp.toFloat().coerceIn(sliderPetSize.valueFrom, sliderPetSize.valueTo)
+            sliderPetOpacity.value = opacityPercent.toFloat().coerceIn(sliderPetOpacity.valueFrom, sliderPetOpacity.valueTo)
+            switchAutoGhost.isChecked = settings.autoGhostEnabled
+            tvSizeValue.text = getString(R.string.format_pet_size_dp, sizeDp)
+            tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, opacityPercent)
+            ivPetPreview.alpha = settings.baseAlpha
+        } finally {
+            isApplyingUiSettings = false
+        }
+    }
+
+    private fun commitLiveSettings(updated: PetSettings) {
+        val normalized = PetSettings(
+            sizeDp = updated.clampedSizeDp,
+            opacityPercent = updated.clampedOpacityPercent,
+            autoGhostEnabled = updated.autoGhostEnabled,
+        )
+        currentSettings = normalized
+        tvSizeValue.text = getString(R.string.format_pet_size_dp, normalized.sizeDp)
+        tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, normalized.opacityPercent)
+        ivPetPreview.alpha = normalized.baseAlpha
+        PetWorldState.updateSettings(normalized)
+        PetPreferences.save(this, normalized)
     }
 
     private fun setupListeners() {
@@ -155,6 +218,21 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<MaterialButton>(R.id.btnOpenAppInfo).setOnClickListener {
             openAppDetailsSettings()
+        }
+
+        sliderPetSize.addOnChangeListener { _, value, _ ->
+            if (isApplyingUiSettings) return@addOnChangeListener
+            commitLiveSettings(currentSettings.copy(sizeDp = value.roundToInt()))
+        }
+
+        sliderPetOpacity.addOnChangeListener { _, value, _ ->
+            if (isApplyingUiSettings) return@addOnChangeListener
+            commitLiveSettings(currentSettings.copy(opacityPercent = value.roundToInt()))
+        }
+
+        switchAutoGhost.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(autoGhostEnabled = isChecked))
         }
 
         btnToggleService.setOnClickListener {
@@ -317,10 +395,6 @@ class MainActivity : AppCompatActivity() {
                 this,
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                return
-            }
             if (!granted) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 return

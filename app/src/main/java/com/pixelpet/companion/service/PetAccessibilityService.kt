@@ -13,7 +13,7 @@ import com.pixelpet.companion.state.PetWorldState
 
 /**
  * Battery-conscious AccessibilityService that inspects ONLY whitelisted foreground apps
- * to detect visible editable text inputs as perch ledges for the pixel pet.
+ * to detect visible editable text inputs as perch ledges and typing events for Auto-Ghost.
  */
 class PetAccessibilityService : AccessibilityService() {
 
@@ -29,7 +29,27 @@ class PetAccessibilityService : AccessibilityService() {
         if (event == null) return
 
         val now = SystemClock.uptimeMillis()
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+        val eventType = event.eventType
+
+        if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        ) {
+            val eventPkg = event.packageName?.toString()
+            val activePkg = PetWorldState.activeForegroundPackage.value
+            if (eventPkg in WHITELISTED_PACKAGES || activePkg in WHITELISTED_PACKAGES) {
+                if (isTypingEventFromEditableInput(event)) {
+                    PetWorldState.notifyTypingActivity(now)
+                    if (PetWorldState.activeLedge.value != null) {
+                        return
+                    }
+                }
+            }
+            if (PetWorldState.activeLedge.value != null) {
+                return
+            }
+        }
+
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             now - lastContentScanUptimeMs < CONTENT_SCAN_THROTTLE_MS
         ) {
             return
@@ -71,6 +91,23 @@ class PetAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         PetWorldState.setAccessibilityConnected(false)
         super.onDestroy()
+    }
+
+    private fun isTypingEventFromEditableInput(event: AccessibilityEvent): Boolean {
+        val eventClass = event.className?.toString()
+        if (eventClass != null && eventClass in EDITABLE_CLASS_NAMES) {
+            return true
+        }
+        val source = event.source
+        if (source != null) {
+            return try {
+                source.isEditable
+            } finally {
+                source.safeRecycle()
+            }
+        }
+        return event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+            PetWorldState.activeLedge.value != null
     }
 
     private fun resolveActiveApplicationRoot(): AccessibilityNodeInfo? {

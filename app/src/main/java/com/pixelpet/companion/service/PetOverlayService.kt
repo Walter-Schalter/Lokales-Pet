@@ -30,6 +30,9 @@ import androidx.core.content.ContextCompat
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.PetEngine
 import com.pixelpet.companion.engine.PetScreenBounds
+import com.pixelpet.companion.engine.PetState
+import com.pixelpet.companion.state.PetPreferences
+import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
 import com.pixelpet.companion.ui.MainActivity
 import com.pixelpet.companion.ui.PetView
@@ -41,9 +44,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Foreground overlay service hosting the floating 64dp x 64dp [PetView].
- * Uses explicit specialUse foreground type for Android 14-17 and drops to 0% CPU when paused,
- * resting, or when the screen is off.
+ * Foreground overlay service hosting the floating Micro-Companion [PetView] (default 30dp).
+ * Supports live size/opacity adjustments, Auto-Ghost on typing, specialUse foreground promotion
+ * for Android 14-17, and 0% CPU standby stop on ACTION_SCREEN_OFF or Quick Settings pause.
  */
 class PetOverlayService : Service() {
 
@@ -56,13 +59,17 @@ class PetOverlayService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private var density: Float = 1f
     private var petSizePx: Int = 0
+    private var currentSettings: PetSettings = PetSettings()
     private var isOverlayAttached: Boolean = false
     private var isReceiverRegistered: Boolean = false
     private var isScreenOn: Boolean = true
     private var isPaused: Boolean = false
+    private var isGhostActive: Boolean = false
     private var isFrameLoopScheduled: Boolean = false
-    private var isWakeScheduled: Boolean = false
+    private var isEventScheduled: Boolean = false
+    private var isGhostRestoreScheduled: Boolean = false
     private var lastFrameUptimeMs: Long = 0L
 
     private val screenStateReceiver = object : BroadcastReceiver() {
@@ -99,12 +106,23 @@ class PetOverlayService : Service() {
         }
     }
 
-    private val wakeRunnable = Runnable {
-        isWakeScheduled = false
+    private val eventRunnable = Runnable {
+        isEventScheduled = false
         if (!isScreenOn || isPaused || !isOverlayAttached) return@Runnable
-        engine.onWakeUpFromRest()
+        engine.onScheduledEventFired()
         lastFrameUptimeMs = SystemClock.uptimeMillis()
         applySnapshotAndSchedule()
+    }
+
+    private val ghostRestoreRunnable = Runnable {
+        isGhostRestoreScheduled = false
+        isGhostActive = false
+        if (!isScreenOn || isPaused || !isOverlayAttached) return@Runnable
+        petView.animate().cancel()
+        petView.animate()
+            .alpha(currentSettings.baseAlpha)
+            .setDuration(GHOST_FADE_IN_MS)
+            .start()
     }
 
     override fun onCreate() {
@@ -116,8 +134,11 @@ class PetOverlayService : Service() {
         isScreenOn = powerManager?.isInteractive ?: true
         isPaused = PetWorldState.isPetPaused.value
 
-        val density = resources.displayMetrics.density
-        petSizePx = (PET_SIZE_DP * density).roundToInt().coerceAtLeast(16)
+        density = resources.displayMetrics.density
+        currentSettings = PetPreferences.load(this)
+        PetWorldState.updateSettings(currentSettings)
+
+        petSizePx = dpToPx(currentSettings.clampedSizeDp)
         val screenBounds = readScreenBounds()
 
         engine = PetEngine(
@@ -128,10 +149,19 @@ class PetOverlayService : Service() {
 
         overlayParams = createOverlayLayoutParams(engine.snapshot().x, engine.snapshot().y)
         petView = PetView(this).apply {
+            alpha = currentSettings.baseAlpha
             windowOriginProvider = { overlayParams.x to overlayParams.y }
             interactionListener = object : PetView.PetInteractionListener {
+                override fun onTouchDown() {
+                    stopLoopAndTimers()
+                    restoreAlphaImmediately()
+                    engine.onTouchDown()
+                    applySnapshotToWindowAndView()
+                }
+
                 override fun onDragStarted() {
                     stopLoopAndTimers()
+                    restoreAlphaImmediately()
                     engine.onDragStart()
                     applySnapshotToWindowAndView()
                 }
@@ -142,8 +172,15 @@ class PetOverlayService : Service() {
                 }
 
                 override fun onDragEnded(throwVxPxPerSec: Float, throwVyPxPerSec: Float) {
+                    cancelEventTimer()
                     engine.onDragEnd(throwVxPxPerSec, throwVyPxPerSec)
                     lastFrameUptimeMs = SystemClock.uptimeMillis()
+                    applySnapshotAndSchedule()
+                }
+
+                override fun onTapped() {
+                    cancelEventTimer()
+                    engine.onTapped()
                     applySnapshotAndSchedule()
                 }
             }
@@ -177,6 +214,7 @@ class PetOverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!isOverlayAttached) return
+        density = resources.displayMetrics.density
         engine.updateScreenBounds(readScreenBounds())
         applySnapshotAndSchedule()
     }
@@ -227,12 +265,15 @@ class PetOverlayService : Service() {
     private fun attachOverlayIfNeeded() {
         if (isOverlayAttached) return
         val snapshot = engine.snapshot()
+        overlayParams.width = petSizePx
+        overlayParams.height = petSizePx
         overlayParams.x = snapshot.x
         overlayParams.y = snapshot.y
+        petView.alpha = currentSettings.baseAlpha
         petView.visibility = if (isPaused) View.GONE else View.VISIBLE
         windowManager.addView(petView, overlayParams)
         isOverlayAttached = true
-        petView.render(snapshot.frame, snapshot.direction)
+        petView.render(snapshot.appearance, snapshot.direction)
     }
 
     private fun observeWorldState() {
@@ -251,12 +292,95 @@ class PetOverlayService : Service() {
 
         serviceScope.launch {
             PetWorldState.activeLedge.collect { ledge ->
+                cancelEventTimer()
                 engine.updateActiveLedge(ledge)
                 if (isOverlayAttached && isScreenOn && !isPaused) {
                     lastFrameUptimeMs = SystemClock.uptimeMillis()
                     applySnapshotAndSchedule()
                 }
             }
+        }
+
+        serviceScope.launch {
+            PetWorldState.settings.collect { newSettings ->
+                applyLiveSettings(newSettings)
+            }
+        }
+
+        serviceScope.launch {
+            PetWorldState.lastTypingEventUptimeMs.collect { uptimeMs ->
+                if (uptimeMs > 0L) {
+                    onTypingActivityObserved()
+                }
+            }
+        }
+    }
+
+    private fun applyLiveSettings(newSettings: PetSettings) {
+        val newSizePx = dpToPx(newSettings.clampedSizeDp)
+        val sizeChanged = newSizePx != petSizePx
+        currentSettings = newSettings
+
+        if (sizeChanged) {
+            petSizePx = newSizePx
+            engine.updatePetSize(newSizePx)
+            val snapshot = engine.snapshot()
+            overlayParams.width = newSizePx
+            overlayParams.height = newSizePx
+            overlayParams.x = snapshot.x
+            overlayParams.y = snapshot.y
+            if (isOverlayAttached) {
+                try {
+                    windowManager.updateViewLayout(petView, overlayParams)
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+        }
+
+        if (!newSettings.autoGhostEnabled && isGhostActive) {
+            cancelGhostTimer()
+            isGhostActive = false
+        }
+
+        petView.animate().cancel()
+        petView.alpha = effectiveTargetAlpha()
+    }
+
+    private fun onTypingActivityObserved() {
+        if (!currentSettings.autoGhostEnabled ||
+            !isScreenOn ||
+            isPaused ||
+            !isOverlayAttached ||
+            engine.state == PetState.DRAGGING
+        ) {
+            return
+        }
+
+        isGhostActive = true
+        val targetGhostAlpha = minOf(currentSettings.baseAlpha, PetPreferences.AUTO_GHOST_ALPHA)
+        petView.animate().cancel()
+        petView.animate()
+            .alpha(targetGhostAlpha)
+            .setDuration(GHOST_FADE_OUT_MS)
+            .start()
+
+        cancelGhostTimer()
+        isGhostRestoreScheduled = true
+        mainHandler.postDelayed(ghostRestoreRunnable, PetPreferences.AUTO_GHOST_RESTORE_DELAY_MS)
+    }
+
+    private fun restoreAlphaImmediately() {
+        cancelGhostTimer()
+        isGhostActive = false
+        petView.animate().cancel()
+        petView.alpha = currentSettings.baseAlpha
+    }
+
+    private fun effectiveTargetAlpha(): Float {
+        return if (isGhostActive && currentSettings.autoGhostEnabled) {
+            minOf(currentSettings.baseAlpha, PetPreferences.AUTO_GHOST_ALPHA)
+        } else {
+            currentSettings.baseAlpha
         }
     }
 
@@ -274,6 +398,7 @@ class PetOverlayService : Service() {
         if (petView.visibility != View.VISIBLE) {
             petView.visibility = View.VISIBLE
         }
+        petView.alpha = effectiveTargetAlpha()
         lastFrameUptimeMs = SystemClock.uptimeMillis()
         applySnapshotAndSchedule()
     }
@@ -288,28 +413,34 @@ class PetOverlayService : Service() {
         }
 
         if (engine.isAnimating) {
-            cancelWakeTimer()
+            cancelEventTimer()
             if (!isFrameLoopScheduled) {
                 isFrameLoopScheduled = true
                 mainHandler.postDelayed(frameRunnable, FRAME_INTERVAL_MS)
             }
         } else {
             cancelFrameLoop()
-            val wakeDelayMs = engine.nextRestWakeDelayMs()
-            if (wakeDelayMs != null) {
-                if (!isWakeScheduled) {
-                    isWakeScheduled = true
-                    mainHandler.postDelayed(wakeRunnable, wakeDelayMs)
+            val eventDelayMs = engine.nextScheduledEventDelayMs()
+            if (eventDelayMs != null) {
+                if (!isEventScheduled) {
+                    isEventScheduled = true
+                    mainHandler.postDelayed(eventRunnable, eventDelayMs)
                 }
             } else {
-                cancelWakeTimer()
+                cancelEventTimer()
             }
         }
     }
 
     private fun applySnapshotToWindowAndView() {
         val snapshot = engine.snapshot()
-        if (overlayParams.x != snapshot.x || overlayParams.y != snapshot.y) {
+        if (overlayParams.x != snapshot.x ||
+            overlayParams.y != snapshot.y ||
+            overlayParams.width != petSizePx ||
+            overlayParams.height != petSizePx
+        ) {
+            overlayParams.width = petSizePx
+            overlayParams.height = petSizePx
             overlayParams.x = snapshot.x
             overlayParams.y = snapshot.y
             if (isOverlayAttached) {
@@ -319,12 +450,18 @@ class PetOverlayService : Service() {
                 }
             }
         }
-        petView.render(snapshot.frame, snapshot.direction)
+        petView.render(snapshot.appearance, snapshot.direction)
     }
 
     private fun stopLoopAndTimers() {
         cancelFrameLoop()
-        cancelWakeTimer()
+        cancelEventTimer()
+        cancelGhostTimer()
+        isGhostActive = false
+        if (::petView.isInitialized) {
+            petView.animate().cancel()
+            petView.alpha = currentSettings.baseAlpha
+        }
     }
 
     private fun cancelFrameLoop() {
@@ -335,11 +472,22 @@ class PetOverlayService : Service() {
         lastFrameUptimeMs = 0L
     }
 
-    private fun cancelWakeTimer() {
-        if (isWakeScheduled) {
-            mainHandler.removeCallbacks(wakeRunnable)
-            isWakeScheduled = false
+    private fun cancelEventTimer() {
+        if (isEventScheduled) {
+            mainHandler.removeCallbacks(eventRunnable)
+            isEventScheduled = false
         }
+    }
+
+    private fun cancelGhostTimer() {
+        if (isGhostRestoreScheduled) {
+            mainHandler.removeCallbacks(ghostRestoreRunnable)
+            isGhostRestoreScheduled = false
+        }
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return (dp * density).roundToInt().coerceAtLeast(16)
     }
 
     private fun registerScreenStateReceiver() {
@@ -467,8 +615,9 @@ class PetOverlayService : Service() {
 
         private const val CHANNEL_ID = "pixel_pet_overlay_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val PET_SIZE_DP = 64
         private const val FRAME_INTERVAL_MS = 70L // ~14.3 FPS max during motion
+        private const val GHOST_FADE_OUT_MS = 160L
+        private const val GHOST_FADE_IN_MS = 450L
 
         fun createStartIntent(context: Context): Intent {
             return Intent(context, PetOverlayService::class.java).setAction(ACTION_START)

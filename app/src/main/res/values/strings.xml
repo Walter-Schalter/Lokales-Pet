@@ -30,6 +30,14 @@
     <string name="btn_accessibility_open">Eingabehilfe öffnen</string>
     <string name="btn_app_info_open">App-Infos</string>
 
+    <string name="appearance_title">Darstellung &amp; Verhalten</string>
+    <string name="label_pet_size">Größe</string>
+    <string name="format_pet_size_dp">%1$d dp</string>
+    <string name="label_pet_opacity">Deckkraft</string>
+    <string name="format_pet_opacity_percent">%1$d %%</string>
+    <string name="label_auto_ghost">Auto-Ghost beim Tippen</string>
+    <string name="desc_auto_ghost">Reduziert die Deckkraft beim Tippen kurzzeitig auf 45 % und blendet nach ca. 2 Sekunden Ruhe wieder weich ein.</string>
+
     <string name="controls_title">Steuerung</string>
     <string name="controls_hint">Tipp: Im Quick-Settings-Menü kannst du die Kachel „Pixel-Pet“ hinzufügen, um das Pet jederzeit akkuschonend zu pausieren.</string>
     <string name="btn_start_pet">Pixel-Pet starten</string>

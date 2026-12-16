@@ -27,6 +27,12 @@ object PetWorldState {
     private val _activeForegroundPackage = MutableStateFlow<String?>(null)
     val activeForegroundPackage: StateFlow<String?> = _activeForegroundPackage.asStateFlow()
 
+    private val _settings = MutableStateFlow(PetSettings())
+    val settings: StateFlow<PetSettings> = _settings.asStateFlow()
+
+    private val _lastTypingEventUptimeMs = MutableStateFlow(0L)
+    val lastTypingEventUptimeMs: StateFlow<Long> = _lastTypingEventUptimeMs.asStateFlow()
+
     fun setServiceRunning(running: Boolean) {
         _isServiceRunning.value = running
     }
@@ -59,10 +65,27 @@ object PetWorldState {
         }
     }
 
+    fun updateSettings(settings: PetSettings) {
+        val clamped = PetSettings(
+            sizeDp = settings.clampedSizeDp,
+            opacityPercent = settings.clampedOpacityPercent,
+            autoGhostEnabled = settings.autoGhostEnabled,
+        )
+        if (_settings.value != clamped) {
+            _settings.value = clamped
+        }
+    }
+
+    fun notifyTypingActivity(uptimeMs: Long) {
+        val next = maxOf(uptimeMs, _lastTypingEventUptimeMs.value + 1L)
+        _lastTypingEventUptimeMs.value = next
+    }
+
     fun resetOnServiceStop() {
         _isServiceRunning.value = false
         _isPetPaused.value = false
         _activeLedge.value = null
         _activeForegroundPackage.value = null
+        _lastTypingEventUptimeMs.value = 0L
     }
 }
