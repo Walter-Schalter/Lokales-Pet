@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#0B0E14</color>
+    <color name="surface_card">#151A24</color>
+    <color name="surface_button_secondary">#222A3A</color>
+    <color name="border_subtle">#262E3F</color>
+
+    <color name="accent_primary">#FF9F43</color>
+    <color name="accent_primary_text">#12141A</color>
+
+    <color name="text_primary">#F3F4F6</color>
+    <color name="text_secondary">#9CA3AF</color>
+
+    <color name="status_ok">#22C55E</color>
+    <color name="status_ok_bg">#1A22C55E</color>
+
+    <color name="status_missing">#EF4444</color>
+    <color name="status_missing_bg">#1AEF4444</color>
+
+    <color name="status_paused">#F59E0B</color>
+    <color name="status_paused_bg">#1AF59E0B</color>
+
+    <color name="hint_box_bg">#17F59E0B</color>
+    <color name="hint_box_stroke">#4DF59E0B</color>
+    <color name="hint_box_text">#FDE68A</color>
+</resources>
