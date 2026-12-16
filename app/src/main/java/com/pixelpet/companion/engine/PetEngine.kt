@@ -123,7 +123,7 @@ class PetEngine(
             currentX = clampX(currentX)
             currentY = clampY(currentY)
             if (oldCameraSide != newSettings.cameraSide || oldSize != newSettings.sizeDp) {
-                if (!isKeyboardModeActive() && !isPortraitVideoCornerActive() && !isDragging) {
+                if (!isKeyboardModeActive() && !isDragging) {
                     val (homeX, homeY, homeDir) = computeCameraHomebase()
                     scheduleSmoothPathTo(homeX, homeY, homeDir)
                 }
@@ -716,26 +716,7 @@ class PetEngine(
             return
         }
 
-        // Priority 3: Portrait Video Popcorn Corner
-        if (isPortraitVideoCornerActive()) {
-            val cornerX = if (settings.cameraSide == CameraSide.RIGHT) {
-                maxVisibleX()
-            } else {
-                minVisibleX()
-            }
-            val cornerY = minVisibleY()
-            if (waypoints.isNotEmpty() || distance(currentX, currentY, cornerX, cornerY) > 6f) {
-                if (distance(finalDestinationX, finalDestinationY, cornerX, cornerY) > 6f || waypoints.isEmpty()) {
-                    scheduleSmoothPathTo(cornerX, cornerY, if (settings.cameraSide == CameraSide.RIGHT) PetDirection.LEFT else PetDirection.RIGHT)
-                }
-                state = PetState.MOVING_TO_TARGET
-                return
-            }
-            state = PetState.PORTRAIT_VIDEO_CORNER
-            return
-        }
-
-        // Return smoothly to Camera Homebase whenever not already anchored there
+        // Return smoothly to Camera Homebase whenever not already anchored there (only keyboard leaves homebase)
         val (homeX, homeY, homeDir) = computeCameraHomebase()
         if (waypoints.isNotEmpty() || distance(currentX, currentY, homeX, homeY) > 6f) {
             if (distance(finalDestinationX, finalDestinationY, homeX, homeY) > 6f || waypoints.isEmpty()) {
@@ -745,6 +726,12 @@ class PetEngine(
             return
         }
         direction = postArrivalDirection ?: homeDir
+
+        // Priority 3: Portrait Video Popcorn Mode (stays at Camera Homebase)
+        if (isPortraitVideoCornerActive()) {
+            state = PetState.PORTRAIT_VIDEO_CORNER
+            return
+        }
 
         // Priority 4a: Touch interaction (if toggle enabled)
         if (interactionKind != null && nowMs < interactionEndsAtMs && isTouchAllowedNow()) {

@@ -245,4 +245,58 @@ class PetEngineTest {
         assertEquals(LoopMode.STOPPED_0_FPS, screenOffSnap.loopMode)
         assertNull(engine.recommendedWakeDelayMs(now))
     }
+
+    @Test
+    fun popcornAndMusicStayOnCameraHomebaseAndNoAngryDailyMood() {
+        var now = 80_000L
+        val director = BehaviorDirector(Random(9))
+        director.forceDailyMoodForTest(DailyMood.PLAYFUL, now)
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 18 to 0 },
+            director = director,
+            random = Random(9)
+        )
+        engine.updateScreenBounds(testScreen())
+        val (homeX, homeY, _) = engine.computeCameraHomebase()
+
+        // DailyMood.PLAYFUL must use friendly face, never >:) (PetEmotion.PLAYFUL)
+        assertTrue(DailyMood.values().none { it.defaultEmotion == PetEmotion.PLAYFUL })
+        assertEquals(PetEmotion.HAPPY, engine.currentSnapshot(now).appearance.emotion)
+
+        // Portrait Video Popcorn mode stays anchored on Camera Homebase (not top-right corner)
+        engine.updateAccessibilityWorld(
+            packageName = "com.zhiliaoapp.musically",
+            category = AppCategory.PORTRAIT_VIDEO,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = true
+        )
+        repeat(30) {
+            now += 16L
+            engine.tick(now)
+        }
+        val popcornSnap = engine.currentSnapshot(now)
+        assertEquals(PetState.PORTRAIT_VIDEO_CORNER, popcornSnap.state)
+        assertEquals(homeX, popcornSnap.xPx, 2f)
+        assertEquals(homeY, popcornSnap.yPx, 2f)
+
+        // Music mode also stays anchored on Camera Homebase
+        engine.updateAccessibilityWorld(
+            packageName = "com.spotify.music",
+            category = AppCategory.GENERAL,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val musicSnap = engine.tick(now)
+        assertEquals(PetState.MUSIC_VIBING, musicSnap.state)
+        assertEquals(homeX, musicSnap.xPx, 2f)
+        assertEquals(homeY, musicSnap.yPx, 2f)
+    }
 }

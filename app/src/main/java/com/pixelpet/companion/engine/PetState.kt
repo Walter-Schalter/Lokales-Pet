@@ -60,7 +60,7 @@ enum class PetEdge {
 enum class DailyMood(val defaultEmotion: PetEmotion) {
     ACTIVE(PetEmotion.HAPPY),
     RELAXED(PetEmotion.NEUTRAL),
-    PLAYFUL(PetEmotion.PLAYFUL),
+    PLAYFUL(PetEmotion.HAPPY),
     SLEEPY(PetEmotion.ANNOYED)
 }
 
