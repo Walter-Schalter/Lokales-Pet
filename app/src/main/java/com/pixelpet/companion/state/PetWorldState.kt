@@ -23,7 +23,12 @@ object PetWorldState {
     private val _activeLedge = MutableStateFlow<LedgeBounds?>(null)
     val activeLedge: StateFlow<LedgeBounds?> = _activeLedge.asStateFlow()
 
-    // Phase 2 hook: allows PetEngine mood / context triggers per active foreground app.
+    private val _keyboardBounds = MutableStateFlow<KeyboardBounds?>(null)
+    val keyboardBounds: StateFlow<KeyboardBounds?> = _keyboardBounds.asStateFlow()
+
+    private val _isPasswordFieldFocused = MutableStateFlow(false)
+    val isPasswordFieldFocused: StateFlow<Boolean> = _isPasswordFieldFocused.asStateFlow()
+
     private val _activeForegroundPackage = MutableStateFlow<String?>(null)
     val activeForegroundPackage: StateFlow<String?> = _activeForegroundPackage.asStateFlow()
 
@@ -32,6 +37,12 @@ object PetWorldState {
 
     private val _lastTypingEventUptimeMs = MutableStateFlow(0L)
     val lastTypingEventUptimeMs: StateFlow<Long> = _lastTypingEventUptimeMs.asStateFlow()
+
+    private val _lastScrollEventUptimeMs = MutableStateFlow(0L)
+    val lastScrollEventUptimeMs: StateFlow<Long> = _lastScrollEventUptimeMs.asStateFlow()
+
+    private val _isSystemStatusBarHidden = MutableStateFlow(false)
+    val isSystemStatusBarHidden: StateFlow<Boolean> = _isSystemStatusBarHidden.asStateFlow()
 
     fun setServiceRunning(running: Boolean) {
         _isServiceRunning.value = running
@@ -49,6 +60,9 @@ object PetWorldState {
         _isAccessibilityConnected.value = connected
         if (!connected) {
             _activeLedge.value = null
+            _keyboardBounds.value = null
+            _isPasswordFieldFocused.value = false
+            _isSystemStatusBarHidden.value = false
         }
     }
 
@@ -59,21 +73,35 @@ object PetWorldState {
         _activeLedge.value = ledge
     }
 
+    fun updateKeyboardBounds(bounds: KeyboardBounds?) {
+        val current = _keyboardBounds.value
+        if (current == null && bounds == null) return
+        if (current != null && current.isSimilarTo(bounds)) return
+        _keyboardBounds.value = bounds
+    }
+
+    fun setPasswordFieldFocused(focused: Boolean) {
+        if (_isPasswordFieldFocused.value != focused) {
+            _isPasswordFieldFocused.value = focused
+        }
+    }
+
     fun updateForegroundPackage(packageName: String?) {
         if (_activeForegroundPackage.value != packageName) {
             _activeForegroundPackage.value = packageName
         }
     }
 
+    fun setSystemStatusBarHidden(hidden: Boolean) {
+        if (_isSystemStatusBarHidden.value != hidden) {
+            _isSystemStatusBarHidden.value = hidden
+        }
+    }
+
     fun updateSettings(settings: PetSettings) {
-        val clamped = PetSettings(
-            sizeDp = settings.clampedSizeDp,
-            opacityPercent = settings.clampedOpacityPercent,
-            autoGhostEnabled = settings.autoGhostEnabled,
-            parkMode = settings.parkMode,
-        )
-        if (_settings.value != clamped) {
-            _settings.value = clamped
+        val normalized = settings.normalized()
+        if (_settings.value != normalized) {
+            _settings.value = normalized
         }
     }
 
@@ -82,11 +110,20 @@ object PetWorldState {
         _lastTypingEventUptimeMs.value = next
     }
 
+    fun notifyScrollActivity(uptimeMs: Long) {
+        val next = maxOf(uptimeMs, _lastScrollEventUptimeMs.value + 1L)
+        _lastScrollEventUptimeMs.value = next
+    }
+
     fun resetOnServiceStop() {
         _isServiceRunning.value = false
         _isPetPaused.value = false
         _activeLedge.value = null
+        _keyboardBounds.value = null
+        _isPasswordFieldFocused.value = false
         _activeForegroundPackage.value = null
         _lastTypingEventUptimeMs.value = 0L
+        _lastScrollEventUptimeMs.value = 0L
+        _isSystemStatusBarHidden.value = false
     }
 }

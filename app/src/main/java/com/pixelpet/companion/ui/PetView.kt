@@ -8,25 +8,28 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import com.pixelpet.companion.R
-import com.pixelpet.companion.engine.MicroCompanionSpriteProvider
 import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetDirection
 import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.engine.PetSpriteProvider
+import com.pixelpet.companion.engine.SpriteRenderer
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.sign
 
 /**
  * Lightweight native Canvas View rendering the 24x24 Micro-Companion with crisp nearest-neighbor
- * scaling (no anti-aliasing) and raw-screen-coordinate touch tracking for tap, drag & throw.
+ * scaling (no anti-aliasing) and gesture disambiguation for tap, petting (rubbing), and drag/throw.
  */
 class PetView(
     context: Context,
-    private val spriteProvider: PetSpriteProvider = MicroCompanionSpriteProvider(),
+    private val spriteProvider: PetSpriteProvider = SpriteRenderer(),
 ) : View(context) {
 
     interface PetInteractionListener {
         fun onTouchDown()
+        fun onPetted()
         fun onDragStarted()
         fun onDragMoved(newXPx: Float, newYPx: Float)
         fun onDragEnded(throwVxPxPerSec: Float, throwVyPxPerSec: Float)
@@ -52,9 +55,16 @@ class PetView(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var downRawX = 0f
     private var downRawY = 0f
+    private var prevRawX = 0f
+    private var prevRawY = 0f
     private var startWindowX = 0f
     private var startWindowY = 0f
+    private var totalTravelPx = 0f
+    private var lastHorizontalSign = 0f
+    private var horizontalAccumPx = 0f
+    private var directionReversals = 0
     private var hasDraggedBeyondSlop = false
+    private var petTriggeredInSequence = false
 
     private val sampleRawX = FloatArray(VELOCITY_SAMPLE_COUNT)
     private val sampleRawY = FloatArray(VELOCITY_SAMPLE_COUNT)
@@ -68,7 +78,7 @@ class PetView(
     }
 
     /**
-     * Only triggers a redraw when the visible pose, emotion, blink state, Zzz, or direction changed.
+     * Only triggers a redraw when the visible pose, emotion, blink state, gaze, props, or direction changed.
      */
     fun render(appearance: PetAppearance, direction: PetDirection) {
         if (currentAppearance == appearance && currentDirection == direction) {
@@ -96,14 +106,24 @@ class PetView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val dragThreshold = maxOf(touchSlop * 2.5f, width * 0.85f)
+        val strokeReversalThreshold = maxOf(touchSlop * 0.6f, width * 0.2f)
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
                 downRawY = event.rawY
+                prevRawX = event.rawX
+                prevRawY = event.rawY
                 val (winX, winY) = windowOriginProvider?.invoke() ?: (0 to 0)
                 startWindowX = winX.toFloat()
                 startWindowY = winY.toFloat()
+                totalTravelPx = 0f
+                lastHorizontalSign = 0f
+                horizontalAccumPx = 0f
+                directionReversals = 0
                 hasDraggedBeyondSlop = false
+                petTriggeredInSequence = false
                 resetSamples(event.rawX, event.rawY, event.eventTime)
                 interactionListener?.onTouchDown()
                 return true
@@ -111,16 +131,45 @@ class PetView(
 
             MotionEvent.ACTION_MOVE -> {
                 recordSample(event.rawX, event.rawY, event.eventTime)
-                val dx = event.rawX - downRawX
-                val dy = event.rawY - downRawY
-                if (!hasDraggedBeyondSlop && hypot(dx.toDouble(), dy.toDouble()) > touchSlop) {
+                val stepDx = event.rawX - prevRawX
+                val stepDy = event.rawY - prevRawY
+                prevRawX = event.rawX
+                prevRawY = event.rawY
+                totalTravelPx += hypot(stepDx.toDouble(), stepDy.toDouble()).toFloat()
+
+                if (!hasDraggedBeyondSlop && !petTriggeredInSequence) {
+                    if (abs(stepDx) > 1.5f) {
+                        val s = sign(stepDx)
+                        if (lastHorizontalSign == 0f) {
+                            lastHorizontalSign = s
+                            horizontalAccumPx = abs(stepDx)
+                        } else if (s == lastHorizontalSign) {
+                            horizontalAccumPx += abs(stepDx)
+                        } else if (horizontalAccumPx >= strokeReversalThreshold) {
+                            directionReversals++
+                            lastHorizontalSign = s
+                            horizontalAccumPx = abs(stepDx)
+                        }
+                    }
+
+                    if (directionReversals >= 1) {
+                        petTriggeredInSequence = true
+                        interactionListener?.onPetted()
+                        return true
+                    }
+                }
+
+                val netDx = event.rawX - downRawX
+                val netDy = event.rawY - downRawY
+                val netDist = hypot(netDx.toDouble(), netDy.toDouble()).toFloat()
+                if (!petTriggeredInSequence && !hasDraggedBeyondSlop && netDist >= dragThreshold) {
                     hasDraggedBeyondSlop = true
                     interactionListener?.onDragStarted()
                 }
                 if (hasDraggedBeyondSlop) {
                     interactionListener?.onDragMoved(
-                        newXPx = startWindowX + dx,
-                        newYPx = startWindowY + dy,
+                        newXPx = startWindowX + netDx,
+                        newYPx = startWindowY + netDy,
                     )
                 }
                 return true
@@ -128,12 +177,22 @@ class PetView(
 
             MotionEvent.ACTION_UP -> {
                 recordSample(event.rawX, event.rawY, event.eventTime)
-                if (hasDraggedBeyondSlop) {
-                    val (vx, vy) = computeThrowVelocityPxPerSec()
-                    interactionListener?.onDragEnded(vx, vy)
-                } else {
-                    performClick()
-                    interactionListener?.onTapped()
+                when {
+                    hasDraggedBeyondSlop -> {
+                        val (vx, vy) = computeThrowVelocityPxPerSec()
+                        interactionListener?.onDragEnded(vx, vy)
+                    }
+
+                    petTriggeredInSequence -> Unit
+
+                    totalTravelPx > touchSlop -> {
+                        interactionListener?.onPetted()
+                    }
+
+                    else -> {
+                        performClick()
+                        interactionListener?.onTapped()
+                    }
                 }
                 return true
             }
@@ -141,8 +200,6 @@ class PetView(
             MotionEvent.ACTION_CANCEL -> {
                 if (hasDraggedBeyondSlop) {
                     interactionListener?.onDragEnded(0f, 0f)
-                } else {
-                    interactionListener?.onTapped()
                 }
                 return true
             }

@@ -1,16 +1,20 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.state.ActivityLevel
+import com.pixelpet.companion.state.AppCategory
+import com.pixelpet.companion.state.AppCategoryClassifier
+import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetParkMode
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class PetEngineTest {
 
@@ -25,257 +29,381 @@ class PetEngineTest {
         cutoutRect = cutout,
     )
 
-    private class DeterministicPolicy(
-        private val blinkDelayMs: Long = 3_000L,
-        private val ambientDelayMs: Long = 5_000L,
-        private val parkSwitchDelayMs: Long = 240_000L,
-        private val sideHeightFraction: Float = 0.25f,
-        private val nextActivity: AmbientActivity = AmbientActivity.PEEK,
-        private val tapReaction: PetEmotion = PetEmotion.HAPPY,
-    ) : PetBehaviorPolicy {
-        var activityQueue: ArrayDeque<AmbientActivity> = ArrayDeque()
-
-        override fun nextBlinkDelayMs(): Long = blinkDelayMs
-        override fun nextAmbientDecisionDelayMs(state: PetState): Long = ambientDelayMs
-        override fun nextParkSwitchDelayMs(): Long = parkSwitchDelayMs
-        override fun nextSidePeekHeightFraction(): Float = sideHeightFraction
-
-        override fun chooseNextIdleActivity(onLedge: Boolean, parkSpot: PetParkSpot): AmbientActivity {
-            return if (activityQueue.isNotEmpty()) activityQueue.removeFirst() else nextActivity
-        }
-
-        override fun chooseTapReactionEmotion(): PetEmotion = tapReaction
+    private fun newEngine(
+        settings: PetSettings = PetSettings(),
+        seed: Int = 42,
+    ): PetEngine {
+        return PetEngine(
+            petSizePx = petSizePx,
+            density = density,
+            initialBounds = bounds,
+            initialSettings = settings,
+            director = BehaviorDirector(Random(seed)),
+            random = Random(seed),
+        )
     }
 
     @Test
-    fun settingsDefaultsAndClampingMatchSpec() {
+    fun settingsDefaultsIncludeTouchDisabledByDefaultAndAllPhase2TogglesEnabled() {
         val defaults = PetSettings()
         assertEquals(30, defaults.sizeDp)
         assertEquals(100, defaults.opacityPercent)
         assertTrue(defaults.autoGhostEnabled)
         assertEquals(PetParkMode.ALTERNATING, defaults.parkMode)
-        assertEquals(1.0f, defaults.baseAlpha, 0.001f)
+        assertEquals(ActivityLevel.NORMAL, defaults.activityLevel)
+        assertFalse("Touch interaction MUST be OFF by default for 100% click-through", defaults.touchInteractionEnabled)
+        assertTrue(defaults.freeRoamEnabled)
+        assertTrue(defaults.keyboardModeEnabled)
+        assertTrue(defaults.musicHeadphonesEnabled)
+        assertTrue(defaults.shakeReactionEnabled)
+        assertTrue(defaults.nightModeEnabled)
+        assertTrue(defaults.fullscreenAutoHideEnabled)
+        assertTrue(defaults.microAndRareEventsEnabled)
         assertEquals(0.45f, PetPreferences.AUTO_GHOST_ALPHA, 0.001f)
 
-        val tooSmall = PetSettings(sizeDp = 10, opacityPercent = 5, autoGhostEnabled = false, parkMode = PetParkMode.CAMERA_ONLY)
-        assertEquals(24, tooSmall.clampedSizeDp)
-        assertEquals(30, tooSmall.clampedOpacityPercent)
-        assertEquals(PetParkMode.CAMERA_ONLY, tooSmall.parkMode)
-
-        val tooLarge = PetSettings(sizeDp = 99, opacityPercent = 150, parkMode = PetParkMode.SIDE_ONLY)
-        assertEquals(56, tooLarge.clampedSizeDp)
-        assertEquals(100, tooLarge.clampedOpacityPercent)
-        assertEquals(PetParkMode.SIDE_ONLY, tooLarge.parkMode)
+        val clamped = PetSettings(sizeDp = 10, opacityPercent = 15, touchInteractionEnabled = true).normalized()
+        assertEquals(24, clamped.sizeDp)
+        assertEquals(30, clamped.opacityPercent)
+        assertTrue(clamped.touchInteractionEnabled)
     }
 
     @Test
-    fun all24x24BodyAndFaceLayersHaveExactDimensionsAndSeparateComposition() {
-        assertEquals(PetPose.entries.size, MicroCompanionSpriteProvider.BODY_LAYERS.size)
-        assertEquals(PetEmotion.entries.size, MicroCompanionSpriteProvider.FACE_LAYERS.size)
-
-        val groundedPoses = setOf(
-            PetPose.IDLE,
-            PetPose.WALK_1,
-            PetPose.WALK_2,
-            PetPose.WALK_3,
-            PetPose.PEEKING,
-            PetPose.SLEEPING,
-            PetPose.READING,
-            PetPose.SHY,
-        )
-
-        MicroCompanionSpriteProvider.BODY_LAYERS.forEach { (pose, body) ->
-            assertEquals("Pose $pose height", 24, body.grid.size)
-            body.grid.forEachIndexed { rowIdx, row ->
-                assertEquals("Pose $pose row $rowIdx length", 24, row.length)
-                row.forEach { ch ->
-                    assertTrue(
-                        "Invalid palette char '$ch' in $pose row $rowIdx",
-                        ch in MicroCompanionSpriteProvider.PALETTE,
-                    )
-                }
-            }
-            if (pose in groundedPoses) {
-                assertTrue("Grounded pose $pose must touch row 23", body.grid[23].any { it != '.' })
-            }
-        }
-
-        val allFaceGrids = MicroCompanionSpriteProvider.FACE_LAYERS.values +
-            listOf(MicroCompanionSpriteProvider.BLINK_FACE_LAYER)
-        allFaceGrids.forEachIndexed { idx, faceGrid ->
-            assertEquals("Face grid $idx height", 6, faceGrid.size)
-            faceGrid.forEachIndexed { rowIdx, row ->
-                assertEquals("Face grid $idx row $rowIdx length", 12, row.length)
-                row.forEach { ch ->
-                    assertTrue(
-                        "Invalid palette char '$ch' in face $idx row $rowIdx",
-                        ch in MicroCompanionSpriteProvider.PALETTE,
-                    )
-                }
-            }
-        }
-
-        val idlePixels = MicroCompanionSpriteProvider.composePixels(PetAppearance(PetPose.PEEKING, PetEmotion.IDLE))
-        val surprisedPixels = MicroCompanionSpriteProvider.composePixels(PetAppearance(PetPose.PEEKING, PetEmotion.SURPRISED))
-        assertNotEquals(idlePixels.toList(), surprisedPixels.toList())
-    }
-
-    @Test
-    fun startsDockedBesideCameraCutoutWith4dpGapAtZeroFps() {
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
-        assertEquals(PetState.IDLE, engine.state)
+    fun startsDockedBesideCameraCutoutAtEventDrivenZeroFps() {
+        val engine = newEngine()
+        val snap = engine.snapshot()
+        assertEquals(PetState.IDLE, snap.state)
+        assertEquals(LoopMode.EVENT_DRIVEN, snap.loopMode)
         assertFalse(engine.isAnimating)
         assertEquals(PetParkSpot.CAMERA_RIGHT, engine.currentParkSpot)
-
-        val expectedX = cutout.right + (4 * density).toInt()
-        val expectedY = cutout.centerY - petSizePx / 2
-        assertEquals(expectedX, engine.snapshot().x)
-        assertEquals(expectedY, engine.snapshot().y)
+        assertEquals(cutout.right + (4 * density).toInt(), snap.x)
+        assertEquals(cutout.centerY - petSizePx / 2, snap.y)
         assertNotNull(engine.nextScheduledEventDelayMs())
     }
 
     @Test
-    fun sideOnlyModeParksInUpperThirdHalfPeekingWithFacingDirection() {
-        val policy = DeterministicPolicy(sideHeightFraction = 0.28f)
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.SIDE_ONLY, policy)
-        assertEquals(PetState.IDLE, engine.state)
-        assertFalse(engine.isAnimating)
-        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
-        assertEquals(PetDirection.LEFT, engine.direction)
+    fun keyboardModeBongoCatStaminaExhaustionKeySprintAndForcedClickThrough() {
+        val engine = newEngine()
+        val kb = KeyboardBounds(left = 0, top = 1480, right = 1080, bottom = 2400)
+        engine.updateKeyboardBounds(kb, nowMs = 1_000L)
 
-        val snapshot = engine.snapshot()
-        assertTrue("Side-peek right must protrude partially off-screen", snapshot.x > bounds.widthPx - petSizePx)
-        assertTrue("Side-peek y must be in 20%-35% band", snapshot.y in (bounds.heightPx * 20 / 100)..(bounds.heightPx * 35 / 100))
+        // First typing impulse enters Bongo-Cat on top edge of keyboard
+        engine.onTypingImpulse(nowMs = 1_100L)
+        var snap = engine.snapshot()
+        assertEquals(PetState.KEYBOARD_TYPING, snap.state)
+        assertEquals(LoopMode.STATIONARY_7_FPS, snap.loopMode)
+        assertTrue("Keyboard mode must always force FLAG_NOT_TOUCHABLE", snap.forceNotTouchable)
+        assertEquals(kb.top - petSizePx, snap.y)
+        val firstPose = snap.appearance.pose
+        assertTrue(firstPose == PetPose.BONGO_LEFT || firstPose == PetPose.BONGO_RIGHT)
 
-        // Drag to left side -> snaps to SIDE_LEFT facing RIGHT
-        engine.onDragStart()
-        engine.onDragMove(10f, 600f)
-        engine.onDragEnd(0f, 0f)
-        assertEquals(PetState.GLIDING, engine.state)
-        assertTrue(engine.isAnimating)
+        // Second impulse alternates paws
+        engine.onTypingImpulse(nowMs = 1_450L)
+        val secondPose = engine.snapshot().appearance.pose
+        assertTrue(secondPose == PetPose.BONGO_LEFT || secondPose == PetPose.BONGO_RIGHT)
+        assertTrue(firstPose != secondPose)
 
-        repeat(100) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(1f / 60f)
+        // 5-15s continuous typing shows sweat drops
+        var t = 2_000L
+        while (t <= 7_000L) {
+            engine.onTypingImpulse(nowMs = t)
+            t += 1_000L
         }
-        assertEquals(PetState.IDLE, engine.state)
-        assertFalse(engine.isAnimating)
-        assertEquals(PetParkSpot.SIDE_LEFT, engine.currentParkSpot)
-        assertEquals(PetDirection.RIGHT, engine.direction)
-        assertTrue("Side-peek left must have negative x for half-peek", engine.snapshot().x < 0)
-    }
-
-    @Test
-    fun alternatingParkSwitchGlidesSmoothlyFromCameraToSideAndStopsAtZeroFps() {
-        val policy = DeterministicPolicy(
-            blinkDelayMs = 10_000L,
-            ambientDelayMs = 10_000L,
-            parkSwitchDelayMs = 1_000L,
+        assertTrue(
+            "Sweat drops should appear after 5s typing",
+            PetProp.SWEAT_DROPS in engine.snapshot().appearance.props,
         )
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, policy)
-        assertEquals(PetParkSpot.CAMERA_RIGHT, engine.currentParkSpot)
-        assertEquals(1_000L, engine.nextScheduledEventDelayMs())
 
-        engine.onScheduledEventFired()
-        assertEquals(PetState.GLIDING, engine.state)
-        assertTrue(engine.isAnimating)
+        // Rapid burst (>= 5 events in 1.2s) triggers KEY_SPRINT with 65% opacity
+        engine.onTypingImpulse(nowMs = 7_100L)
+        engine.onTypingImpulse(nowMs = 7_200L)
+        engine.onTypingImpulse(nowMs = 7_300L)
+        engine.onTypingImpulse(nowMs = 7_400L)
+        engine.onTypingImpulse(nowMs = 7_500L)
+        snap = engine.snapshot()
+        assertEquals(KeyboardSubMode.KEY_SPRINT, engine.keyboardSubMode)
+        assertEquals(LoopMode.ACTIVE_60_FPS, snap.loopMode)
+        assertEquals(0.65f, snap.alphaMultiplier, 0.01f)
+        assertTrue(snap.forceNotTouchable)
 
-        repeat(120) {
-            if (engine.state == PetState.IDLE) return@repeat
+        // Finish sprint back to bongo
+        repeat(80) {
+            if (engine.keyboardSubMode == KeyboardSubMode.BONGO_POUND) return@repeat
             engine.step(1f / 60f)
         }
-        assertEquals(PetState.IDLE, engine.state)
-        assertFalse(engine.isAnimating)
-        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
+        assertEquals(KeyboardSubMode.BONGO_POUND, engine.keyboardSubMode)
+
+        // Continue steady typing past 15s -> KEYBOARD_EXHAUSTED for 5-8s
+        var steadyT = 9_000L
+        while (steadyT <= 17_500L && engine.state != PetState.KEYBOARD_EXHAUSTED) {
+            engine.onTypingImpulse(nowMs = steadyT)
+            steadyT += 1_000L
+        }
+        snap = engine.snapshot()
+        assertEquals(PetState.KEYBOARD_EXHAUSTED, snap.state)
+        assertEquals(PetEmotion.EXHAUSTED, snap.appearance.emotion)
+        assertTrue(PetProp.SWEAT_DROPS in snap.appearance.props)
+        assertTrue(snap.forceNotTouchable)
+        assertEquals(LoopMode.STATIONARY_7_FPS, snap.loopMode)
     }
 
     @Test
-    fun dragReleaseSnapsToNearestParkSpotRespectingParkMode() {
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
-        engine.onDragStart()
-        assertEquals(PetState.DRAGGING, engine.state)
-        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
-        assertNull(engine.nextScheduledEventDelayMs())
+    fun passwordFocusImmediatelyCoversEyesAndHidesUntilCleared() {
+        val engine = newEngine()
+        val kb = KeyboardBounds(left = 0, top = 1480, right = 1080, bottom = 2400)
+        engine.updateKeyboardBounds(kb, nowMs = 500L)
+        engine.onTypingImpulse(nowMs = 600L)
+        assertEquals(PetState.KEYBOARD_TYPING, engine.state)
 
-        // Release near left edge -> snaps to SIDE_LEFT
-        engine.onDragMove(40f, 650f)
-        engine.onDragEnd(0f, 0f)
-        assertEquals(PetState.GLIDING, engine.state)
+        engine.setPasswordFieldFocused(true, nowMs = 700L)
+        val hiddenSnap = engine.snapshot()
+        assertEquals(PetState.PASSWORD_HIDE, hiddenSnap.state)
+        assertEquals(PetPose.COVER_EYES, hiddenSnap.appearance.pose)
+        assertTrue(hiddenSnap.forceNotTouchable)
+        assertTrue("Must move up off the password/keyboard area", hiddenSnap.y < bounds.heightPx * 0.4f)
 
-        repeat(120) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(1f / 60f)
-        }
-        assertEquals(PetParkSpot.SIDE_LEFT, engine.currentParkSpot)
+        // Typing impulses while in password field must NOT exit PASSWORD_HIDE
+        engine.onTypingImpulse(nowMs = 900L)
+        assertEquals(PetState.PASSWORD_HIDE, engine.state)
 
-        // Switching park mode live to CAMERA_ONLY immediately glides back to camera
-        engine.updateParkMode(PetParkMode.CAMERA_ONLY)
-        assertEquals(PetState.GLIDING, engine.state)
-        repeat(120) {
-            if (engine.state == PetState.IDLE) return@repeat
-            engine.step(1f / 60f)
-        }
+        engine.setPasswordFieldFocused(false, nowMs = 1_500L)
         assertEquals(PetState.IDLE, engine.state)
-        assertTrue(engine.currentParkSpot == PetParkSpot.CAMERA_LEFT || engine.currentParkSpot == PetParkSpot.CAMERA_RIGHT)
     }
 
     @Test
-    fun ledgeExcursionPeeksFlushAndReturnsToAlternatingParkSpotWhenLedgeClears() {
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.ALTERNATING, DeterministicPolicy())
-        val ledge = LedgeBounds(100, 1500, 980, 1620, "com.whatsapp", true)
-        engine.updateActiveLedge(ledge)
+    fun scrollDodgeDimsAndDropsFromUiLedgeToSafeSideEdge() {
+        val engine = newEngine()
+        val ledge = LedgeBounds(100, 1200, 980, 1300, "com.whatsapp", true)
+        engine.updateActiveLedge(ledge, nowMs = 1_000L)
 
-        repeat(300) {
-            if (engine.state == PetState.PEEKING) return@repeat
+        // Drag onto ledge and drop
+        engine.onDragStart(1_100L)
+        engine.onDragMove(500f, 1000f)
+        engine.onDragEnd(0f, 50f, 1_200L)
+        repeat(160) {
+            if (engine.state == PetState.UI_PERCH) return@repeat
             engine.step(1f / 60f)
         }
-        assertEquals(PetState.PEEKING, engine.state)
+        assertEquals(PetState.UI_PERCH, engine.state)
+        assertEquals(LoopMode.STATIONARY_7_FPS, engine.loopMode)
         assertEquals(ledge.top - petSizePx, engine.snapshot().y)
-        assertFalse(engine.isAnimating)
 
-        // Removing ledge glides to alternating park spot (SIDE_RIGHT) instead of bottom floor
-        engine.updateActiveLedge(null)
-        assertEquals(PetState.GLIDING, engine.state)
-        repeat(150) {
+        // Scroll event dims to 50% and drops surprised off the scrolled ledge
+        engine.onScrollObserved(nowMs = 5_000L, isDoomscrollBurst = false)
+        assertEquals(PetState.FALLING, engine.state)
+        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
+        assertEquals(0.50f, engine.snapshot().alphaMultiplier, 0.01f)
+
+        repeat(180) {
             if (engine.state == PetState.IDLE) return@repeat
             engine.step(1f / 60f)
         }
         assertEquals(PetState.IDLE, engine.state)
-        assertEquals(PetParkSpot.SIDE_RIGHT, engine.currentParkSpot)
-    }
-
-    @Test
-    fun discreteBlinkAndCameraPeekWorkAtZeroFps() {
-        val policy = DeterministicPolicy(
-            blinkDelayMs = 3_000L,
-            ambientDelayMs = 5_000L,
-            parkSwitchDelayMs = 240_000L,
-            nextActivity = AmbientActivity.PEEK,
+        assertTrue(
+            "Smart-Dodge must keep resting spot above bottom 25% thumb zone",
+            engine.snapshot().y <= bounds.heightPx * 0.75f,
         )
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.CAMERA_ONLY, policy)
-        assertEquals(3_000L, engine.nextScheduledEventDelayMs())
-
-        // Blink start -> Blink end
-        engine.onScheduledEventFired()
-        assertTrue(engine.snapshot().appearance.isBlinking)
-        assertEquals(140L, engine.nextScheduledEventDelayMs())
-
-        engine.onScheduledEventFired()
-        assertFalse(engine.snapshot().appearance.isBlinking)
-        assertFalse(engine.isAnimating)
-
-        // Next event is ambient PEEK behind camera
-        engine.onScheduledEventFired()
-        assertEquals(PetState.PEEKING, engine.state)
-        assertEquals(PetPose.PEEKING, engine.snapshot().appearance.pose)
-        assertFalse(engine.isAnimating)
     }
 
     @Test
-    fun updatePetSizeRealignsCameraAndLedgeCleanly() {
-        val engine = PetEngine(petSizePx, density, bounds, PetParkMode.CAMERA_ONLY, DeterministicPolicy())
-        engine.updatePetSize(120)
-        assertEquals(cutout.right + (4 * density).toInt(), engine.snapshot().x)
+    fun pettingShowsHeartAndFourRapidTapsHideBehindCamera() {
+        val engine = newEngine()
+
+        // Petting -> SHY + HEART
+        engine.onPetted(nowMs = 1_000L)
+        val pettedSnap = engine.snapshot()
+        assertEquals(PetEmotion.SHY, pettedSnap.appearance.emotion)
+        assertTrue(PetProp.HEART in pettedSnap.appearance.props)
+
+        // 4 rapid taps -> ANNOYED_HIDE (-_-) then darts behind camera
+        engine.onTapped(nowMs = 2_000L)
+        engine.onTapped(nowMs = 2_250L)
+        engine.onTapped(nowMs = 2_500L)
+        engine.onTapped(nowMs = 2_750L)
+        assertEquals(PetState.ANNOYED_HIDE, engine.state)
+        assertEquals(PetEmotion.ANNOYED, engine.snapshot().appearance.emotion)
+
+        // Advance stationary annoyed phase -> dart to camera -> hiding
+        var t = 2_750L
+        repeat(15) {
+            t += 140L
+            engine.stepStationaryFrame(0.14f, nowMs = t)
+        }
+        repeat(60) {
+            if (engine.loopMode == LoopMode.EVENT_DRIVEN) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.ANNOYED_HIDE, engine.state)
+        assertEquals(0.50f, engine.snapshot().alphaMultiplier, 0.01f)
+        assertEquals(cutout.centerX - petSizePx / 2, engine.snapshot().x)
+    }
+
+    @Test
+    fun musicBatteryShakeNightFullscreenAndPortraitPopcornTriggersWork() {
+        val engine = newEngine()
+
+        // Music -> Headphones + periodic notes
+        engine.updateAudioState(musicActive = true, nowMs = 1_000L)
+        assertEquals(PetState.MUSIC_VIBING, engine.state)
+        assertTrue(PetProp.HEADPHONES in engine.snapshot().appearance.props)
+        assertEquals(LoopMode.STATIONARY_7_FPS, engine.loopMode)
+
+        engine.updateAudioState(musicActive = false, nowMs = 2_000L)
         assertEquals(PetState.IDLE, engine.state)
+
+        // Night mode -> Nightcap prop
+        engine.updateTimeOfDay(hour = 23, minute = 45)
+        assertTrue(PetProp.NIGHTCAP in engine.snapshot().appearance.props)
+        engine.updateTimeOfDay(hour = 12, minute = 0)
+        assertFalse(PetProp.NIGHTCAP in engine.snapshot().appearance.props)
+
+        // Power connected -> Lightning energy jump
+        engine.updateBatteryState(percent = 12, charging = true, justConnectedPower = true, nowMs = 3_000L)
+        assertEquals(PetState.BATTERY_CHARGE, engine.state)
+        assertTrue(PetProp.LIGHTNING in engine.snapshot().appearance.props)
+        repeat(90) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+
+        // Shake -> Dizzy (@_@)
+        engine.onShakeDetected(nowMs = 10_000L)
+        assertEquals(PetState.DIZZY, engine.state)
+        assertEquals(PetEmotion.DIZZY, engine.snapshot().appearance.emotion)
+        repeat(25) {
+            engine.stepStationaryFrame(0.14f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+
+        // Portrait YouTube -> Tiny Popcorn corner
+        engine.updateForegroundContext("com.google.android.youtube", statusBarHidden = false, nowMs = 20_000L)
+        val popcornSnap = engine.snapshot()
+        assertEquals(PetState.VIDEO_POPCORN, popcornSnap.state)
+        assertTrue(PetProp.POPCORN in popcornSnap.appearance.props)
+        assertTrue(popcornSnap.sizeScale < 1f)
+        assertTrue(popcornSnap.isVisible)
+
+        // Landscape fullscreen -> HIDDEN_FULLSCREEN at 0 FPS
+        val landscapeBounds = PetScreenBounds(2400, 1080, topInsetPx = 0, bottomInsetPx = 0, cutoutRect = null)
+        engine.updateScreenBounds(landscapeBounds, nowMs = 21_000L)
+        val hiddenSnap = engine.snapshot()
+        assertEquals(PetState.HIDDEN_FULLSCREEN, hiddenSnap.state)
+        assertFalse(hiddenSnap.isVisible)
+        assertEquals(LoopMode.STOPPED_0_FPS, hiddenSnap.loopMode)
+        assertNull(engine.nextScheduledEventDelayMs())
+    }
+
+    @Test
+    fun shakeDetectorScrollTrackerAndAppClassifierBehaveAccurately() {
+        val shake = ShakeDetector()
+        assertFalse(shake.onAcceleration(0f, 9.81f, 0f, 100L))
+        assertFalse(shake.onAcceleration(26f, 0f, 0f, 200L)) // 1st spike
+        assertTrue(shake.onAcceleration(-26f, 0f, 0f, 320L)) // 2nd spike >= 80ms later
+        assertFalse(shake.onAcceleration(26f, 0f, 0f, 500L)) // cooldown active
+
+        val scroll = ScrollTracker()
+        var burstCount = 0
+        for (i in 0 until 12) {
+            val res = scroll.onScrollEvent(nowMs = 1_000L + i * 250L)
+            assertTrue(res.shouldDim)
+            if (res.isDoomscrollBurst) burstCount++
+        }
+        assertEquals(1, burstCount)
+
+        assertEquals(AppCategory.BROWSER_OR_READER, AppCategoryClassifier.classify("com.android.chrome"))
+        assertEquals(AppCategory.PORTRAIT_VIDEO, AppCategoryClassifier.classify("com.google.android.youtube"))
+        assertEquals(AppCategory.FULLSCREEN_VIDEO_OR_GAME, AppCategoryClassifier.classify("com.netflix.mediaclient"))
+        assertEquals(AppCategory.FULLSCREEN_VIDEO_OR_GAME, AppCategoryClassifier.classify("com.supercell.clashroyale"))
+        assertEquals(AppCategory.GENERAL, AppCategoryClassifier.classify("com.whatsapp"))
+    }
+
+    @Test
+    fun browserReadingModeDoomscrollShockLowBatteryAndScrollDimRestoreWork() {
+        val engine = newEngine(settings = PetSettings(activityLevel = ActivityLevel.HYPERACTIVE))
+
+        // Browser reading mode when idle in Chrome
+        engine.updateForegroundContext("com.android.chrome", statusBarHidden = false, nowMs = 1_000L)
+        var pickedReading = false
+        repeat(80) {
+            if (engine.nextScheduledEventDelayMs() != null) {
+                engine.onScheduledEventFired()
+            }
+            if (engine.state == PetState.READING) {
+                pickedReading = true
+                return@repeat
+            }
+            if (engine.loopMode == LoopMode.ACTIVE_60_FPS) {
+                repeat(300) {
+                    if (engine.state == PetState.IDLE) return@repeat
+                    engine.step(1f / 60f)
+                }
+            } else if (engine.loopMode == LoopMode.STATIONARY_7_FPS && engine.state != PetState.READING) {
+                repeat(150) {
+                    if (engine.state == PetState.IDLE) return@repeat
+                    engine.stepStationaryFrame(0.14f)
+                }
+            }
+        }
+        assertTrue("Browser idle should eventually trigger READING mode", pickedReading)
+        val readProps = engine.snapshot().appearance.props
+        assertTrue(PetProp.BOOK in readProps || PetProp.BOOK_FLIP in readProps)
+
+        // Reset back to IDLE via drag snap
+        engine.updateForegroundContext("com.whatsapp", statusBarHidden = false)
+        engine.onDragStart()
+        engine.onDragEnd(0f, 0f)
+        repeat(120) {
+            if (engine.state == PetState.IDLE) return@repeat
+            engine.step(1f / 60f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+
+        // Scroll dim in EVENT_DRIVEN mode restores back to 1.0f after 1.4s
+        engine.onScrollObserved(isDoomscrollBurst = false)
+        assertEquals(0.50f, engine.snapshot().alphaMultiplier, 0.01f)
+        val restoreDelay = engine.nextScheduledEventDelayMs()
+        assertNotNull(restoreDelay)
+        assertTrue("Scroll dim restore must be scheduled promptly (<= 1.5s)", restoreDelay!! <= 1_500L)
+        engine.onScheduledEventFired()
+        assertEquals(1.0f, engine.snapshot().alphaMultiplier, 0.01f)
+
+        // Doomscroll burst -> DOOMSCROLL_SHOCK (SURPRISED -> SEASICK)
+        engine.onScrollObserved(isDoomscrollBurst = true)
+        assertEquals(PetState.DOOMSCROLL_SHOCK, engine.state)
+        assertEquals(PetEmotion.SURPRISED, engine.snapshot().appearance.emotion)
+        repeat(12) {
+            engine.stepStationaryFrame(0.14f)
+        }
+        assertEquals(PetEmotion.SEASICK, engine.snapshot().appearance.emotion)
+        repeat(20) {
+            engine.stepStationaryFrame(0.14f)
+        }
+        assertEquals(PetState.IDLE, engine.state)
+
+        // Low battery (<15%, not charging) triggers BATTERY_LOW with TIRED emotion
+        engine.updateBatteryState(percent = 10, charging = false, justConnectedPower = false)
+        var pickedBatteryLow = false
+        repeat(100) {
+            if (engine.nextScheduledEventDelayMs() != null) {
+                engine.onScheduledEventFired()
+            }
+            if (engine.state == PetState.BATTERY_LOW) {
+                pickedBatteryLow = true
+                return@repeat
+            }
+            if (engine.loopMode == LoopMode.ACTIVE_60_FPS) {
+                repeat(320) {
+                    if (engine.state == PetState.IDLE) return@repeat
+                    engine.step(1f / 60f)
+                }
+            } else if (engine.loopMode == LoopMode.STATIONARY_7_FPS) {
+                repeat(150) {
+                    if (engine.state == PetState.IDLE) return@repeat
+                    engine.stepStationaryFrame(0.14f)
+                }
+            }
+        }
+        assertTrue("Low battery (<15%) should trigger BATTERY_LOW crawl", pickedBatteryLow)
+        assertEquals(PetEmotion.TIRED, engine.snapshot().appearance.emotion)
     }
 }

@@ -8,12 +8,16 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetWorldState
 
 /**
- * Battery-conscious AccessibilityService that inspects ONLY whitelisted foreground apps
- * to detect visible editable text inputs as perch ledges and typing events for Auto-Ghost.
+ * Privacy-preserving, battery-conscious AccessibilityService for Phase 2:
+ * - Detects visible IME keyboard bounds (without reading any typed characters)
+ * - Detects password input focus so the pet immediately turns away / hides eyes
+ * - Detects typing pulses, scroll impulses, foreground app package, and status-bar fullscreen state
+ * - Finds visible editable input ledges for occasional UI perching
  */
 class PetAccessibilityService : AccessibilityService() {
 
@@ -31,23 +35,42 @@ class PetAccessibilityService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         val eventType = event.eventType
 
+        // Fast path 1: Scroll impulses (auto-dim + ledge dodge + doomscroll burst tracking)
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            PetWorldState.notifyScrollActivity(now)
+            return
+        }
+
+        // Fast path 2: Typing & password field detection (never reads event.text)
         if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+            eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED
         ) {
-            val eventPkg = event.packageName?.toString()
-            val activePkg = PetWorldState.activeForegroundPackage.value
-            if (eventPkg in WHITELISTED_PACKAGES || activePkg in WHITELISTED_PACKAGES) {
-                if (isTypingEventFromEditableInput(event)) {
-                    PetWorldState.notifyTypingActivity(now)
-                    if (PetWorldState.activeLedge.value != null) {
-                        return
-                    }
-                }
+            val isPassword = isEventFromPasswordNode(event)
+            if (isPassword) {
+                PetWorldState.setPasswordFieldFocused(true)
+                inspectWindows()
+                return
             }
-            if (PetWorldState.activeLedge.value != null) {
+
+            if (eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && !isEventFromEditableInput(event)) {
+                PetWorldState.setPasswordFieldFocused(false)
+            } else if (eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                PetWorldState.setPasswordFieldFocused(false)
+                PetWorldState.notifyTypingActivity(now)
+            } else if (isEventFromEditableInput(event)) {
+                PetWorldState.setPasswordFieldFocused(false)
+            }
+
+            if (eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED &&
+                PetWorldState.keyboardBounds.value != null
+            ) {
                 return
             }
         }
+
+        // Fast path 3: Window layout inspection (IME keyboard + status bar visibility)
+        inspectWindows()
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             now - lastContentScanUptimeMs < CONTENT_SCAN_THROTTLE_MS
@@ -60,6 +83,7 @@ class PetAccessibilityService : AccessibilityService() {
         if (rootNode == null) {
             PetWorldState.updateForegroundPackage(null)
             PetWorldState.updateActiveLedge(null)
+            PetWorldState.setPasswordFieldFocused(false)
             return
         }
 
@@ -67,13 +91,9 @@ class PetAccessibilityService : AccessibilityService() {
             val packageName = rootNode.packageName?.toString()
             PetWorldState.updateForegroundPackage(packageName)
 
-            if (packageName == null || packageName !in WHITELISTED_PACKAGES) {
-                PetWorldState.updateActiveLedge(null)
-                return
-            }
-
-            val ledge = findBestInputLedge(rootNode, packageName)
-            PetWorldState.updateActiveLedge(ledge)
+            val scan = scanApplicationTree(rootNode, packageName ?: "", PetWorldState.keyboardBounds.value)
+            PetWorldState.setPasswordFieldFocused(scan.hasFocusedPasswordField)
+            PetWorldState.updateActiveLedge(scan.bestLedge)
         } finally {
             rootNode.safeRecycle()
         }
@@ -81,6 +101,8 @@ class PetAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         PetWorldState.updateActiveLedge(null)
+        PetWorldState.updateKeyboardBounds(null)
+        PetWorldState.setPasswordFieldFocused(false)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -93,7 +115,61 @@ class PetAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun isTypingEventFromEditableInput(event: AccessibilityEvent): Boolean {
+    private fun inspectWindows() {
+        val windowList = windows ?: return
+        val density = resources.displayMetrics.density
+        val displayHeight = resources.displayMetrics.heightPixels
+        val minKeyboardHeightPx = (MIN_KEYBOARD_HEIGHT_DP * density).toInt()
+        val maxStatusBarHeightPx = (MAX_STATUS_BAR_HEIGHT_DP * density).toInt()
+
+        var detectedKeyboard: KeyboardBounds? = null
+        var hasTopSystemBar = false
+        var appCoversEntireHeight = false
+        val rect = Rect()
+
+        for (window in windowList) {
+            window.getBoundsInScreen(rect)
+            when (window.type) {
+                AccessibilityWindowInfo.TYPE_INPUT_METHOD -> {
+                    if (rect.height() >= minKeyboardHeightPx && rect.width() > 0) {
+                        detectedKeyboard = KeyboardBounds(
+                            left = rect.left,
+                            top = rect.top,
+                            right = rect.right,
+                            bottom = rect.bottom,
+                        )
+                    }
+                }
+
+                AccessibilityWindowInfo.TYPE_SYSTEM -> {
+                    if (rect.top <= 4 && rect.height() in 1..maxStatusBarHeightPx) {
+                        hasTopSystemBar = true
+                    }
+                }
+
+                AccessibilityWindowInfo.TYPE_APPLICATION -> {
+                    if (rect.top <= 2 && rect.bottom >= displayHeight - 2) {
+                        appCoversEntireHeight = true
+                    }
+                }
+            }
+        }
+
+        PetWorldState.updateKeyboardBounds(detectedKeyboard)
+        PetWorldState.setSystemStatusBarHidden(!hasTopSystemBar && appCoversEntireHeight)
+    }
+
+    private fun isEventFromPasswordNode(event: AccessibilityEvent): Boolean {
+        if (event.isPassword) return true
+        val source = event.source ?: return false
+        return try {
+            source.isPassword
+        } finally {
+            source.safeRecycle()
+        }
+    }
+
+    private fun isEventFromEditableInput(event: AccessibilityEvent): Boolean {
         val eventClass = event.className?.toString()
         if (eventClass != null && eventClass in EDITABLE_CLASS_NAMES) {
             return true
@@ -133,18 +209,28 @@ class PetAccessibilityService : AccessibilityService() {
         return appWindow.root
     }
 
-    private fun findBestInputLedge(root: AccessibilityNodeInfo, packageName: String): LedgeBounds? {
+    private data class TreeScanResult(
+        val bestLedge: LedgeBounds?,
+        val hasFocusedPasswordField: Boolean,
+    )
+
+    private fun scanApplicationTree(
+        root: AccessibilityNodeInfo,
+        packageName: String,
+        keyboard: KeyboardBounds?,
+    ): TreeScanResult {
         val density = resources.displayMetrics.density
         val minWidthPx = (MIN_LEDGE_WIDTH_DP * density).toInt()
         val minHeightPx = (MIN_LEDGE_HEIGHT_DP * density).toInt()
         val minTopPx = (MIN_LEDGE_TOP_DP * density).toInt()
-        val maxBottomPx = resources.displayMetrics.heightPixels
+        val maxBottomPx = keyboard?.top ?: resources.displayMetrics.heightPixels
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
 
         var visited = 0
         var bestCandidate: LedgeBounds? = null
+        var hasFocusedPassword = false
         val rect = Rect()
 
         while (queue.isNotEmpty() && visited < MAX_TRAVERSAL_NODES) {
@@ -153,8 +239,10 @@ class PetAccessibilityService : AccessibilityService() {
 
             val isRoot = node === root
             try {
-                val isVisible = node.isVisibleToUser
-                if (isVisible) {
+                if (node.isVisibleToUser) {
+                    if (node.isPassword && node.isFocused) {
+                        hasFocusedPassword = true
+                    }
                     if (isCandidateTextField(node)) {
                         node.getBoundsInScreen(rect)
                         if (rect.width() >= minWidthPx &&
@@ -197,7 +285,10 @@ class PetAccessibilityService : AccessibilityService() {
             }
         }
 
-        return bestCandidate
+        return TreeScanResult(
+            bestLedge = bestCandidate,
+            hasFocusedPasswordField = hasFocusedPassword,
+        )
     }
 
     private fun isCandidateTextField(node: AccessibilityNodeInfo): Boolean {
@@ -225,13 +316,6 @@ class PetAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        val WHITELISTED_PACKAGES: Set<String> = setOf(
-            "com.whatsapp",
-            "com.google.android.apps.bard",
-            "com.google.android.googlequicksearchbox",
-            "com.android.chrome",
-        )
-
         private val EDITABLE_CLASS_NAMES: Set<String> = setOf(
             "android.widget.EditText",
             "androidx.appcompat.widget.AppCompatEditText",
@@ -239,10 +323,12 @@ class PetAccessibilityService : AccessibilityService() {
             "android.widget.MultiAutoCompleteTextView",
         )
 
-        private const val CONTENT_SCAN_THROTTLE_MS = 180L
-        private const val MAX_TRAVERSAL_NODES = 160
+        private const val CONTENT_SCAN_THROTTLE_MS = 220L
+        private const val MAX_TRAVERSAL_NODES = 120
         private const val MIN_LEDGE_WIDTH_DP = 100f
         private const val MIN_LEDGE_HEIGHT_DP = 20f
         private const val MIN_LEDGE_TOP_DP = 48f
+        private const val MIN_KEYBOARD_HEIGHT_DP = 100f
+        private const val MAX_STATUS_BAR_HEIGHT_DP = 120f
     }
 }

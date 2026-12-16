@@ -30,12 +30,13 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
-import com.pixelpet.companion.engine.MicroCompanionSpriteProvider
 import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
+import com.pixelpet.companion.engine.SpriteRenderer
 import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
+import com.pixelpet.companion.state.ActivityLevel
 import com.pixelpet.companion.state.PetParkMode
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
@@ -49,12 +50,12 @@ import kotlin.math.roundToInt
 
 /**
  * Dark One UI setup & live-configuration dashboard for Galaxy S25 Ultra / Android 17
- * (permissions, live size/opacity sliders, Auto-Ghost toggle, and overlay service control).
+ * (permissions, live appearance/activity/touch/behavior settings, and overlay service control).
  */
 class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val previewSpriteProvider = MicroCompanionSpriteProvider()
+    private val previewSpriteProvider = SpriteRenderer()
 
     private lateinit var ivPetPreview: ImageView
     private lateinit var tvServiceBadge: TextView
@@ -67,8 +68,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOpacityValue: TextView
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
-    private lateinit var switchAutoGhost: MaterialSwitch
     private lateinit var toggleParkMode: MaterialButtonToggleGroup
+
+    private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
+    private lateinit var switchTouchInteraction: MaterialSwitch
+    private lateinit var switchAutoGhost: MaterialSwitch
+
+    private lateinit var switchFreeRoam: MaterialSwitch
+    private lateinit var switchKeyboardMode: MaterialSwitch
+    private lateinit var switchMusicHeadphones: MaterialSwitch
+    private lateinit var switchShakeReaction: MaterialSwitch
+    private lateinit var switchNightMode: MaterialSwitch
+    private lateinit var switchFullscreenAutoHide: MaterialSwitch
+    private lateinit var switchMicroAndRareEvents: MaterialSwitch
 
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
@@ -151,8 +163,19 @@ class MainActivity : AppCompatActivity() {
         tvOpacityValue = findViewById(R.id.tvOpacityValue)
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
-        switchAutoGhost = findViewById(R.id.switchAutoGhost)
         toggleParkMode = findViewById(R.id.toggleParkMode)
+
+        toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
+        switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
+        switchAutoGhost = findViewById(R.id.switchAutoGhost)
+
+        switchFreeRoam = findViewById(R.id.switchFreeRoam)
+        switchKeyboardMode = findViewById(R.id.switchKeyboardMode)
+        switchMusicHeadphones = findViewById(R.id.switchMusicHeadphones)
+        switchShakeReaction = findViewById(R.id.switchShakeReaction)
+        switchNightMode = findViewById(R.id.switchNightMode)
+        switchFullscreenAutoHide = findViewById(R.id.switchFullscreenAutoHide)
+        switchMicroAndRareEvents = findViewById(R.id.switchMicroAndRareEvents)
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
@@ -180,13 +203,31 @@ class MainActivity : AppCompatActivity() {
             val opacityPercent = settings.clampedOpacityPercent
             sliderPetSize.value = sizeDp.toFloat().coerceIn(sliderPetSize.valueFrom, sliderPetSize.valueTo)
             sliderPetOpacity.value = opacityPercent.toFloat().coerceIn(sliderPetOpacity.valueFrom, sliderPetOpacity.valueTo)
-            switchAutoGhost.isChecked = settings.autoGhostEnabled
-            val checkedButtonId = when (settings.parkMode) {
+
+            val checkedParkId = when (settings.parkMode) {
                 PetParkMode.ALTERNATING -> R.id.btnParkAlternating
                 PetParkMode.CAMERA_ONLY -> R.id.btnParkCamera
                 PetParkMode.SIDE_ONLY -> R.id.btnParkSide
             }
-            toggleParkMode.check(checkedButtonId)
+            toggleParkMode.check(checkedParkId)
+
+            val checkedActivityId = when (settings.activityLevel) {
+                ActivityLevel.CALM -> R.id.btnActivityCalm
+                ActivityLevel.NORMAL -> R.id.btnActivityNormal
+                ActivityLevel.HYPERACTIVE -> R.id.btnActivityHyperactive
+            }
+            toggleActivityLevel.check(checkedActivityId)
+
+            switchTouchInteraction.isChecked = settings.touchInteractionEnabled
+            switchAutoGhost.isChecked = settings.autoGhostEnabled
+            switchFreeRoam.isChecked = settings.freeRoamEnabled
+            switchKeyboardMode.isChecked = settings.keyboardModeEnabled
+            switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled
+            switchShakeReaction.isChecked = settings.shakeReactionEnabled
+            switchNightMode.isChecked = settings.nightModeEnabled
+            switchFullscreenAutoHide.isChecked = settings.fullscreenAutoHideEnabled
+            switchMicroAndRareEvents.isChecked = settings.microAndRareEventsEnabled
+
             tvSizeValue.text = getString(R.string.format_pet_size_dp, sizeDp)
             tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, opacityPercent)
             ivPetPreview.alpha = settings.baseAlpha
@@ -196,12 +237,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun commitLiveSettings(updated: PetSettings) {
-        val normalized = PetSettings(
-            sizeDp = updated.clampedSizeDp,
-            opacityPercent = updated.clampedOpacityPercent,
-            autoGhostEnabled = updated.autoGhostEnabled,
-            parkMode = updated.parkMode,
-        )
+        val normalized = updated.normalized()
         currentSettings = normalized
         tvSizeValue.text = getString(R.string.format_pet_size_dp, normalized.sizeDp)
         tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, normalized.opacityPercent)
@@ -241,11 +277,6 @@ class MainActivity : AppCompatActivity() {
             commitLiveSettings(currentSettings.copy(opacityPercent = value.roundToInt()))
         }
 
-        switchAutoGhost.setOnCheckedChangeListener { _, isChecked ->
-            if (isApplyingUiSettings) return@setOnCheckedChangeListener
-            commitLiveSettings(currentSettings.copy(autoGhostEnabled = isChecked))
-        }
-
         toggleParkMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isApplyingUiSettings || !isChecked) return@addOnButtonCheckedListener
             val mode = when (checkedId) {
@@ -254,6 +285,61 @@ class MainActivity : AppCompatActivity() {
                 else -> PetParkMode.ALTERNATING
             }
             commitLiveSettings(currentSettings.copy(parkMode = mode))
+        }
+
+        toggleActivityLevel.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isApplyingUiSettings || !isChecked) return@addOnButtonCheckedListener
+            val level = when (checkedId) {
+                R.id.btnActivityCalm -> ActivityLevel.CALM
+                R.id.btnActivityHyperactive -> ActivityLevel.HYPERACTIVE
+                else -> ActivityLevel.NORMAL
+            }
+            commitLiveSettings(currentSettings.copy(activityLevel = level))
+        }
+
+        switchTouchInteraction.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(touchInteractionEnabled = isChecked))
+        }
+
+        switchAutoGhost.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(autoGhostEnabled = isChecked))
+        }
+
+        switchFreeRoam.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(freeRoamEnabled = isChecked))
+        }
+
+        switchKeyboardMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(keyboardModeEnabled = isChecked))
+        }
+
+        switchMusicHeadphones.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(musicHeadphonesEnabled = isChecked))
+        }
+
+        switchShakeReaction.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(shakeReactionEnabled = isChecked))
+        }
+
+        switchNightMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(nightModeEnabled = isChecked))
+        }
+
+        switchFullscreenAutoHide.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(fullscreenAutoHideEnabled = isChecked))
+        }
+
+        switchMicroAndRareEvents.setOnCheckedChangeListener { _, isChecked ->
+            if (isApplyingUiSettings) return@setOnCheckedChangeListener
+            commitLiveSettings(currentSettings.copy(microAndRareEventsEnabled = isChecked))
         }
 
         btnToggleService.setOnClickListener {
