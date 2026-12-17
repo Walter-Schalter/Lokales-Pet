@@ -4,6 +4,41 @@ Android-App (Kotlin, klassische Views, Netzwerk nur für Live-Wetter in `Weather
 als Overlay in der Statusleiste und reagiert auf die gerade offene App, Sensoren und Systemereignisse.
 Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 
+## Arbeitsweise für Claude (Tokens sparen)
+
+- Diese Datei ist die Übersicht: **nicht das ganze Repo lesen.** Erst die Tabelle „Wo finde ich was“ nutzen,
+  dann gezielt mit `grep -n` suchen und nur die betroffenen Abschnitte lesen.
+- `PetEngine.kt` (~3850 Zeilen), `BaseSprites.kt` und `PropSprites.kt` **nie komplett lesen**, sondern nur die
+  gesuchte Funktion bzw. das gesuchte Sprite per `grep -n` anspringen.
+- Nach jedem fertigen Feature: Abschnitt „Stand“ unten und ggf. „Wo finde ich was“ aktualisieren.
+
+## Wo finde ich was
+
+| Ich will … | Datei / Stelle |
+|---|---|
+| neue Reaktion auf eine App | Paket → Kategorie: `state/WorldContext.kt` (`AppCategoryClassifier`), Kategorie → Verhalten: `PetEngine.maybeTriggerAppContextReaction`, Animation: `behaviors/AppContextBehaviors.kt` |
+| neues Verhalten/Animation | `behaviors/*.kt` (Keyframes), registrieren in `behaviors/BehaviorRegistry.kt` (`ALL`), Auswahl/Gewichtung in `engine/BehaviorDirector.kt` |
+| neuen Sensor/System-Trigger | `triggers/<Name>TriggerMonitor.kt` → `triggers/TriggerEvent.kt`, Reaktion in `behaviors/TriggerBehaviors.kt`, Verarbeitung `PetEngine.onTrigger` |
+| Aussehen/Pixel-Art | `sprites/BaseSprites.kt` (Körper), `EmoteSprites`, `PropSprites`, `OutfitSprites`, `VisitorSprites`, `RareEventSprites`, `IdleActivitySprites`; Farben `sprites/PetPalette.kt` |
+| Outfits/Jahreszeiten/Feiertage | `sprites/OutfitSprites.kt`, `triggers/SeasonAndHolidayResolver.kt`, UI `ui/WardrobeSection.kt` |
+| Einstellungen/Rechte-Screen | `ui/MainActivity.kt`, `res/layout/activity_main.xml`, Werte in `state/PetPreferences.kt` |
+| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt`, `PetOverlayService.readScreenBounds()` |
+| Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
+| Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
+| Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
+
+## Stand (v0.8.0, Dez. 2026)
+
+Umgesetzt: App-Erkennung mit Kategorien (Browser, Hochkant-Video, Maps, Messenger, Kamera, Banking/Shopping,
+Spiele, Arbeit, Fotos, Fitness, Kalender/Uhr, Einstellungen), Tastatur-Ledge, Verstecken bei Passwortfeld/Vollbild,
+~200 Verhaltensdefinitionen (Idle, Wohnzimmer, Rituale, Besucher, Portal, Zero-G, Neige-Ball, Raritäten,
+Wiedersehen/Geschenke, Saisonales, Wetter), viele Sensor-Trigger (Akku, Bildschirm, Schütteln, Neigen, Wiegen,
+Licht, Bluetooth, Kamera/Taschenlampe, Klingelton/DND, S-Pen, Netz, Live-Wetter, Tipp-/Scroll-Rhythmus,
+Benachrichtigungen, Copy/Paste, Trink-/Bewegungserinnerung), Garderobe mit Jahreszeit-/Feiertags-Outfits,
+Quick-Settings-Kachel, Action-Bar, CI mit signiertem APK-Release.
+
+Offen / Ideen: _(hier eintragen)_
+
 ## Build & Tests
 
 - `gradle testDebugUnitTest` – JVM-Unit-Tests (`app/src/test/...`: PetEngine, SpriteRenderer, BehaviorDirector, Triggers)
