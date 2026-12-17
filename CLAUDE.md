@@ -37,7 +37,48 @@ Licht, Bluetooth, Kamera/Taschenlampe, Klingelton/DND, S-Pen, Netz, Live-Wetter,
 Benachrichtigungen, Copy/Paste, Trink-/Bewegungserinnerung), Garderobe mit Jahreszeit-/Feiertags-Outfits,
 Quick-Settings-Kachel, Action-Bar, CI mit signiertem APK-Release.
 
-Offen / Ideen: _(hier eintragen)_
+## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
+
+### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts)
+- Links = Zuhause (größte freie Fläche): gesammelte Gegenstände, Schlafplatz.
+- Rechts = Aussichtspunkt (wenig Platz bis Empfang/Akku/Uhr): kurz sitzen,
+  zur vollen Stunde auf die Uhr schauen, bei wenig Akku ans Akku-Icon lehnen.
+- Benachrichtigungs-Icons links = Besuch im Zuhause: Pet räumt Sachen zur Seite,
+  setzt sich neben neue Icons/stupst sie an; bei vielen Icons kurz nach rechts ausweichen.
+- Umbau: `ZoneGeometry` von einer Zone auf zwei Zonen (links/rechts der Kamera).
+
+### 2. Kalibrierung in der App (5 Regler)
+- Linke Zone Anfang, Kamera links, Kamera rechts, Kamera Höhe, Rechte Zone Ende
+  (ersetzt `rightZoneLimitPercent`).
+- Startwerte aus Android-Cutout, −/+ Knöpfe für Pixel-Feinschritte.
+- Live-Vorschau: farbige Linien in der Statusleiste (Kalibrierlinie in
+  `StatusBarZoneOverlayView` erweitern).
+- Testlauf-Knopf: jede Seitenwechsel-Variante einzeln abspielen.
+- Pet darf nie über das Kameraloch gezeichnet werden.
+
+### 3. Seitenwechsel-Varianten (zufällig, gewichtet)
+- Tunnel (Hauptvariante): krabbelt ins Loch, an Kamerakanten abgeschnitten
+  (Clipping), in der Mitte nur leuchtende Augen, ploppt drüben raus.
+- Tür: Pixel-Tür ploppt vor der Kamera auf, Pet geht durch, Tür verschwindet
+  mit Staubwölkchen (`DustPuffSystem`).
+- Untendurch: flach robbend unter dem Loch durch.
+- Drübersprung: Anlauf, Bogen, Landung mit Wackler.
+- Abwechslung: manchmal zögern/reinschauen/umdrehen; nachts eher Tür,
+  morgens verschlafen zu kurz springen; bei Regen lieber Tunnel;
+  selten kommt zuerst ein Marienkäfer aus dem Loch und Pet erschrickt.
+
+### 4. Eigenes Zuhause
+- Pet sammelt über Wochen kleine Pixel-Gegenstände (ohne Zutun des Nutzers),
+  räumt ab und zu um. Kein Tamagotchi: keine Bedürfnisse, keine Strafen.
+
+### 5. Alltag lernen
+- Merkt sich Gewohnheiten (welche App wann zuerst, wann Handy abends weg)
+  und passt sich an: wartet morgens schon, gähnt abends zur gewohnten Zeit.
+- Nur lokal speichern, nur Paketnamen + Uhrzeiten (Datenschutz-Konvention).
+
+### 6. Kleine Erfolge mitfeiern
+- Kurzer Freudensprung z. B. bei Wecker sofort aus oder Handy weglegen nach
+  langem Scrollen. Keine Punkte, kein Belohnungssystem.
 
 ## Build & Tests
 
