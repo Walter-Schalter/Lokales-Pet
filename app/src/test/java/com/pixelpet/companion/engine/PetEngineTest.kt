@@ -545,4 +545,306 @@ class PetEngineTest {
         assertEquals(WeatherCondition.NEUTRAL, engine.activeWeatherCondition())
         assertEquals(WeatherCondition.NEUTRAL, engine.currentSnapshot(now).weatherCondition)
     }
+
+    @Test
+    fun zeroGActivatesAstronautHelmetFloatsSpinsHidesShadowAndLandsSoftlyWithDust() {
+        var now = 600_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 13 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(51)),
+            random = Random(51)
+        )
+        engine.updateScreenBounds(testScreen())
+        val floorY = engine.computeCameraHomebase().second
+
+        engine.executeQuickCommand(PetQuickCommand.TriggerZeroG)
+        assertTrue(engine.isZeroGActive())
+
+        val initial = engine.tick(now)
+        assertEquals(PetState.ZERO_G, initial.state)
+        assertEquals(PetProp.ASTRONAUT_HELMET, initial.appearance.prop)
+        assertEquals(LoopMode.MOVING_60_FPS, initial.loopMode)
+        assertTrue("Takeoff should emit crisp dust puffs", initial.zoneOverlay.dustPuffs.isNotEmpty())
+
+        var sawFloatingAboveFloor = false
+        var sawZeroShadow = false
+        var sawRotation = false
+        repeat(80) {
+            now += 50L
+            val snap = engine.tick(now)
+            if (snap.yPx < floorY - 2f) sawFloatingAboveFloor = true
+            if (snap.shadowScale < 0.05f) sawZeroShadow = true
+            if (snap.rotationDeg > 5f) sawRotation = true
+            assertTrue(snap.xPx >= engine.minStatusBarZoneX() - 0.5f)
+            assertTrue(snap.xPx <= engine.maxStatusBarZoneX() + 0.5f)
+        }
+        assertTrue("Pet should float upward in Zero-G", sawFloatingAboveFloor)
+        assertTrue("Ground shadow should fade out during Zero-G float", sawZeroShadow)
+        assertTrue("Pet should gently rotate in Zero-G", sawRotation)
+
+        // Advance past 10s duration -> soft landing + shadow restored
+        repeat(130) {
+            now += 55L
+            engine.tick(now)
+        }
+        val landed = engine.tick(now)
+        assertFalse("Zero-G should complete after ~10s", engine.isZeroGActive())
+        assertNotEquals(PetState.ZERO_G, landed.state)
+        assertEquals(0f, landed.rotationDeg, 0.01f)
+        assertEquals(1f, landed.shadowScale, 0.05f)
+        assertEquals(floorY, landed.yPx, 1f)
+    }
+
+    @Test
+    fun tiltBallTogglePhysicsChasingKickingAndDustWorkWithinStatusBarZone() {
+        var now = 700_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 15 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(53)),
+            random = Random(53)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+        assertTrue(engine.isBallGameActive())
+        assertTrue(engine.liveStatus(now).isBallGameActive)
+
+        val startSnap = engine.tick(now + 16L)
+        now += 16L
+        assertEquals(PetState.TILT_BALL_PLAY, startSnap.state)
+        assertEquals(LoopMode.MOVING_60_FPS, startSnap.loopMode)
+        val initialBall = startSnap.zoneOverlay.ball
+        assertTrue("Expected ZoneBall when ball game active", initialBall != null)
+
+        // Tilt phone toward right edge and let companion sprint/kick ball
+        engine.onTrigger(TriggerEvent.TiltGravityUpdate(0.95f))
+        var sawMovement = false
+        var sawDust = false
+        var sawCheer = false
+        val startPetX = startSnap.xPx
+        repeat(120) {
+            now += 32L
+            val snap = engine.tick(now)
+            val ball = snap.zoneOverlay.ball
+            if (ball != null) {
+                assertTrue(ball.xPx >= engine.minStatusBarZoneX() - 1f)
+                assertTrue(ball.xPx <= engine.maxStatusBarZoneX() + 106f)
+            }
+            if (kotlin.math.abs(snap.xPx - startPetX) > 10f) sawMovement = true
+            if (snap.zoneOverlay.dustPuffs.isNotEmpty()) sawDust = true
+            if (snap.appearance.pose == PetPose.WAVE_BOTH) sawCheer = true
+        }
+        assertTrue("Companion should chase ball across status bar zone", sawMovement)
+        assertTrue("Sprinting/kicking/bouncing should emit dust puffs", sawDust || sawCheer)
+
+        // Second toggle cleanly packs ball away
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+        assertFalse(engine.isBallGameActive())
+        val afterStop = engine.tick(now + 16L)
+        assertNull(afterStop.zoneOverlay.ball)
+    }
+
+    @Test
+    fun spontaneousInvitationsFulfillJoyfullyAndForgetWithoutPunishmentOnTimeout() {
+        var now = 800_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 16 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(59)),
+            random = Random(59)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        // Invite RPS -> Waiting with INVITE_RPS bubble -> user plays RPS -> Cheers!
+        assertEquals(InvitationKind.RPS, engine.triggerInvitationIfAvailable(now, InvitationKind.RPS))
+        val waiting = engine.tick(now)
+        assertEquals(PetState.INVITATION_WAITING, waiting.state)
+        assertEquals(PetEmote.INVITE_RPS, waiting.appearance.emote)
+
+        engine.executeQuickCommand(PetQuickCommand.RockPaperScissors(RpsChoice.SCISSORS))
+        val cheer = engine.tick(now)
+        assertNull(engine.activeInvitationKind())
+        assertEquals(PetState.INVITATION_CHEER, cheer.state)
+        assertEquals("invite_fulfilled_cheer", cheer.activeBehaviorId)
+
+        now += 4_000L
+        engine.tick(now)
+
+        // Invite BALL -> user throws ball -> Cheers AND automatically launches Tilt Ball session
+        assertEquals(InvitationKind.BALL, engine.triggerInvitationIfAvailable(now, InvitationKind.BALL))
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+        assertEquals(PetState.INVITATION_CHEER, engine.currentSnapshot(now).state)
+        now += 3_200L
+        val ballAfterCheer = engine.tick(now)
+        assertTrue("Ball game should activate right after invitation cheer", engine.isBallGameActive())
+        assertEquals(PetState.TILT_BALL_PLAY, ballAfterCheer.state)
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+
+        // Timeout after 20s silently forgets without penalty
+        now += 1_000L
+        assertEquals(InvitationKind.SNACK, engine.triggerInvitationIfAvailable(now, InvitationKind.SNACK))
+        assertEquals(InvitationKind.SNACK, engine.activeInvitationKind())
+        now += 21_000L
+        val afterTimeout = engine.tick(now)
+        assertNull(engine.activeInvitationKind())
+        assertNotEquals(PetState.INVITATION_WAITING, afterTimeout.state)
+    }
+
+    @Test
+    fun liveBluetoothHeadphonesLightPeekabooGentleRockAndContextReactionsWork() {
+        var now = 900_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { LocalDate.of(2026, 5, 10) },
+            director = BehaviorDirector(Random(61)),
+            random = Random(61)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        // Live Bluetooth headphones overlay + disconnect take-off gesture
+        engine.onTrigger(TriggerEvent.BluetoothAudioStateChanged(connected = true, changedNow = true))
+        assertTrue(engine.isBluetoothHeadphonesOn())
+        assertTrue(engine.liveStatus(now).bluetoothHeadphonesOn)
+        val btConnected = engine.tick(now)
+        assertTrue(btConnected.appearance.wearBluetoothHeadphones)
+
+        now += 4_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.BluetoothAudioStateChanged(connected = false, changedNow = true))
+        assertFalse(engine.isBluetoothHeadphonesOn())
+        val btRemoved = engine.tick(now)
+        assertEquals("bt_headphones_remove", btRemoved.activeBehaviorId)
+        assertFalse(btRemoved.appearance.wearBluetoothHeadphones)
+
+        now += 3_000L
+        engine.tick(now)
+
+        // Ambient light peekaboo & bright sun
+        engine.onTrigger(TriggerEvent.LightShadowStart)
+        assertEquals(PetState.LIGHT_PEEKABOO, engine.currentSnapshot(now).state)
+        now += 900L
+        engine.onTrigger(TriggerEvent.LightPeekabooReveal)
+        val peekaboo = engine.tick(now)
+        assertEquals("light_peekaboo_giggle", peekaboo.activeBehaviorId)
+        now += 4_500L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.LightBrightSun)
+        assertEquals("light_bright_sun", engine.currentSnapshot(now).activeBehaviorId)
+
+        now += 6_500L
+        engine.tick(now)
+
+        // Gentle rocking vs shake
+        engine.onTrigger(TriggerEvent.GentleRockDetected)
+        val rock = engine.tick(now)
+        assertEquals(PetState.GENTLE_ROCKING, rock.state)
+        assertEquals(PetEmotion.RELAXED_CLOSED, rock.appearance.emotion)
+
+        now += 5_500L
+        engine.tick(now)
+
+        // Call ringing -> in call -> idle
+        engine.onTrigger(TriggerEvent.CallStateChanged(CallAudioState.RINGING))
+        assertEquals(PetState.CALL_RINGING, engine.currentSnapshot(now).state)
+        now += 1_000L
+        engine.onTrigger(TriggerEvent.CallStateChanged(CallAudioState.IN_CALL))
+        assertEquals(PetState.CALL_IN_PROGRESS, engine.currentSnapshot(now).state)
+        now += 1_000L
+        engine.onTrigger(TriggerEvent.CallStateChanged(CallAudioState.IDLE))
+        assertNotEquals(PetState.CALL_IN_PROGRESS, engine.tick(now).state)
+
+        // Volume rapid tap, screenshot, media track skip, copy/paste visual courier, camera app
+        engine.onTrigger(TriggerEvent.VolumeRapidTap)
+        assertEquals("sys_volume_bounce", engine.currentSnapshot(now).activeBehaviorId)
+
+        now += 3_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.ScreenshotTaken)
+        assertEquals(PetState.CAMERA_SELFIE_POSE, engine.currentSnapshot(now).state)
+
+        now += 4_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        engine.onTrigger(TriggerEvent.MediaTrackChanged)
+        assertEquals("music_song_skip_stumble", engine.currentSnapshot(now).activeBehaviorId)
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(false))
+
+        now += 3_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.ClipboardVisualAction(isPaste = false))
+        assertEquals("sys_copy_grab_note", engine.currentSnapshot(now).activeBehaviorId)
+        now += 3_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.ClipboardVisualAction(isPaste = true))
+        assertEquals("sys_paste_drop_note", engine.currentSnapshot(now).activeBehaviorId)
+
+        now += 3_000L
+        engine.tick(now)
+        engine.updateAccessibilityWorld(
+            packageName = "com.sec.android.app.camera",
+            category = AppCategory.CAMERA_APP,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        assertEquals(PetState.CAMERA_SELFIE_POSE, engine.currentSnapshot(now).state)
+    }
+
+    @Test
+    fun morningAlarmSyncOncePerDayAndDaytimeFastChargeCheerWorkProperly() {
+        var hourMinute = 7 to 30
+        var today = LocalDate.of(2026, 5, 11)
+        var now = 1_000_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { hourMinute },
+            dateProvider = { today },
+            director = BehaviorDirector(Random(67)),
+            random = Random(67),
+            dailyEventTracker = DailyEventTracker()
+        )
+        engine.updateScreenBounds(testScreen())
+
+        // Morning alarm dismissed between 05:00-10:30 triggers bed-head & coffee sync max 1x/day
+        engine.onTrigger(TriggerEvent.MorningAlarmDismissed)
+        val syncSnap = engine.tick(now)
+        assertEquals(PetState.MORNING_SYNC, syncSnap.state)
+        assertEquals("ritual_morning_alarm_sync", syncSnap.activeBehaviorId)
+
+        now += 8_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.MorningAlarmDismissed)
+        assertNotEquals(PetState.MORNING_SYNC, engine.currentSnapshot(now).state)
+
+        // Ignored outside morning window even on next day
+        today = today.plusDays(1)
+        hourMinute = 14 to 0
+        engine.onTrigger(TriggerEvent.MorningAlarmDismissed)
+        assertNotEquals(PetState.MORNING_SYNC, engine.currentSnapshot(now).state)
+
+        // Daytime fast charging cheers periodically with dumbbells or hamster wheel once free/rested
+        engine.onTrigger(TriggerEvent.BatteryLevelChanged(percent = 55, isCharging = true, isFastCharging = true))
+        var sawFastChargeCheer = false
+        var seenPropStageValid = false
+        repeat(30) {
+            now += 1_500L
+            val chargeSnap = engine.tick(now)
+            if (chargeSnap.state == PetState.FAST_CHARGE_CHEER) {
+                sawFastChargeCheer = true
+                if (chargeSnap.appearance.propTransitionStage in 0..2) {
+                    seenPropStageValid = true
+                }
+            }
+        }
+        assertTrue("Expected daytime fast-charge cheer with dumbbells/hamster wheel", sawFastChargeCheer)
+        assertTrue(seenPropStageValid)
+    }
 }

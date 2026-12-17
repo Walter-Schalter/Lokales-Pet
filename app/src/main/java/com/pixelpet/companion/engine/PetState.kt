@@ -49,7 +49,18 @@ enum class PetState {
     TILT_REACTION,
     GLASS_KNOCK,
     LATE_NIGHT_EMPATHY,
-    SEASONAL_EVENT
+    SEASONAL_EVENT,
+    // v0.7.0 Aktiver Mitbewohner & Polish
+    TILT_BALL_PLAY,
+    ZERO_G,
+    GENTLE_ROCKING,
+    INVITATION_WAITING,
+    INVITATION_CHEER,
+    LIGHT_PEEKABOO,
+    CALL_RINGING,
+    CALL_IN_PROGRESS,
+    MORNING_SYNC,
+    FAST_CHARGE_CHEER
 }
 
 /**
@@ -63,7 +74,24 @@ enum class PetEmote {
     MUSIC_NOTE,  // ♪
     ZZZ,         // zZ
     STAR,        // ★
-    DOTS         // ...
+    DOTS,        // ...
+    INVITE_RPS,  // Schere-Stein-Papier Einladung
+    INVITE_SNACK,// Snack Einladung
+    INVITE_BALL, // Ball-Spiel Einladung
+    INVITE_ROCK  // Schüttel-/Wiege-Einladung
+}
+
+enum class CallAudioState {
+    IDLE,
+    RINGING,
+    IN_CALL
+}
+
+enum class InvitationKind {
+    RPS,
+    SNACK,
+    BALL,
+    SHAKE_OR_ROCK
 }
 
 /**
@@ -268,7 +296,12 @@ enum class BehaviorCategory {
     PORTAL,
     RARE_EVENT,
     SLEEP,
-    INTERACTION
+    INTERACTION,
+    LIGHT_REACTION,
+    CALL_COMPANION,
+    CLIPBOARD_COURIER,
+    INVITATION,
+    APP_CAMERA
 }
 
 enum class EyeLookDirection {
@@ -341,7 +374,9 @@ enum class PetPose {
     SELFIE_POSE,
     SHUSH_FINGER,
     KNOCK_GLASS,
-    UPSIDE_DOWN_CAMERA
+    UPSIDE_DOWN_CAMERA,
+    PEEK_BANNER_DOWN,
+    PEACE_SIGN
 }
 
 /**
@@ -569,7 +604,21 @@ enum class PetProp {
     BUTTERFLY_NET,
     BUTTERFLY_ON_HEAD,
     HULA_HOOP_LEFT,
-    HULA_HOOP_RIGHT
+    HULA_HOOP_RIGHT,
+    // v0.7.0 Aktiver Mitbewohner & Polish
+    FLASHLIGHT_CONE_A,
+    FLASHLIGHT_CONE_B,
+    ASTRONAUT_HELMET,
+    HEADPHONES_OFF,
+    RETRO_PHONE_A,
+    RETRO_PHONE_B,
+    COPY_NOTE_AIR,
+    COPY_NOTE_HOLD,
+    COPY_NOTE_DROP,
+    EXPLORER_HAT,
+    BED_HEAD,
+    HAMSTER_WHEEL_A,
+    HAMSTER_WHEEL_B
 }
 
 /**
@@ -587,7 +636,9 @@ data class PetAppearance(
     val isBlinking: Boolean = false,
     val blinkPhase: BlinkPhase = BlinkPhase.NONE,
     val offsetXpx: Int = 0,
-    val offsetYpx: Int = 0
+    val offsetYpx: Int = 0,
+    val wearBluetoothHeadphones: Boolean = false,
+    val propTransitionStage: Int = 0
 )
 
 /**
@@ -618,6 +669,20 @@ data class ZoneButterfly(
     val flapFrame: Int = 0
 )
 
+data class ZoneDustPuff(
+    val xPx: Float,
+    val yPx: Float,
+    val progress: Float,
+    val sizeScale: Float = 1f
+)
+
+data class ZoneBall(
+    val xPx: Float,
+    val yPx: Float,
+    val radiusPx: Float,
+    val spinPhase: Int = 0
+)
+
 data class ZoneVisitorSnapshot(
     val kind: VisitorKind,
     val frame: VisitorFrame,
@@ -635,7 +700,9 @@ data class ZoneOverlaySnapshot(
     val bubbles: List<ZoneBubble> = emptyList(),
     val ladybug: ZoneLadybug? = null,
     val butterfly: ZoneButterfly? = null,
-    val portalFlashAtCamera: Boolean = false
+    val portalFlashAtCamera: Boolean = false,
+    val dustPuffs: List<ZoneDustPuff> = emptyList(),
+    val ball: ZoneBall? = null
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -644,7 +711,9 @@ data class ZoneOverlaySnapshot(
             bubbles.isNotEmpty() ||
             ladybug != null ||
             butterfly != null ||
-            portalFlashAtCamera
+            portalFlashAtCamera ||
+            dustPuffs.isNotEmpty() ||
+            ball != null
 }
 
 /**
@@ -683,7 +752,9 @@ data class PetRenderSnapshot(
     val dailyMood: DailyMood = DailyMood.ACTIVE,
     val isNapMode: Boolean = false,
     val weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
-    val zoneOverlay: ZoneOverlaySnapshot = ZoneOverlaySnapshot()
+    val zoneOverlay: ZoneOverlaySnapshot = ZoneOverlaySnapshot(),
+    val shadowScale: Float = 1f,
+    val rotationDeg: Float = 0f
 )
 
 enum class RpsChoice(val germanLabel: String) {
@@ -711,6 +782,8 @@ sealed interface PetQuickCommand {
     data object PetOrSnack : PetQuickCommand
     data object CycleOutfit : PetQuickCommand
     data object TriggerTrick : PetQuickCommand
+    data object ToggleBallGame : PetQuickCommand
+    data object TriggerZeroG : PetQuickCommand
 }
 
 /**
@@ -723,5 +796,8 @@ data class PetLiveStatus(
     val isPaused: Boolean = false,
     val isSleeping: Boolean = false,
     val isSPenOut: Boolean = false,
-    val batteryPercent: Int = 100
+    val batteryPercent: Int = 100,
+    val isBallGameActive: Boolean = false,
+    val isZeroGActive: Boolean = false,
+    val bluetoothHeadphonesOn: Boolean = false
 )

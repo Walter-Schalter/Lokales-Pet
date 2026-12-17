@@ -64,6 +64,21 @@ object AppContextBehaviors {
                 kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.COMPASS, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.LEFT, durationMs = 550L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.COMPASS, direction = PetDirection.RIGHT, durationMs = 550L)
             )
+        ),
+        BehaviorDefinition(
+            id = "app_maps_explorer_hat",
+            category = BehaviorCategory.APP_MAPS,
+            targetState = PetState.APP_CONTEXT_REACT,
+            minDurationMs = 4_200L,
+            maxDurationMs = 5_400L,
+            cooldownMs = 25_000L,
+            weight = 1.2,
+            frameIntervalMs = 250L,
+            suppressOutfit = true,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.EXPLORER_HAT, secondaryProp = PetProp.COMPASS, suppressOutfit = true, durationMs = 580L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.EXPLORER_HAT, secondaryProp = PetProp.MAP_FOLDED, suppressOutfit = true, durationMs = 580L)
+            )
         )
     )
 

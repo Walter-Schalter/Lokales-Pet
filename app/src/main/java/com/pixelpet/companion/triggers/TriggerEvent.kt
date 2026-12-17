@@ -1,5 +1,6 @@
 package com.pixelpet.companion.triggers
 
+import com.pixelpet.companion.engine.CallAudioState
 import com.pixelpet.companion.engine.TiltDirection
 import com.pixelpet.companion.engine.WeatherCondition
 
@@ -14,10 +15,16 @@ sealed interface TriggerEvent {
     data class MusicPlaybackChanged(val isPlaying: Boolean) : TriggerEvent
     data class HighVolumeDetected(val volumeRatio: Float) : TriggerEvent
     data object PowerConnected : TriggerEvent
-    data class BatteryLevelChanged(val percent: Int, val isCharging: Boolean) : TriggerEvent
+    data class BatteryLevelChanged(
+        val percent: Int,
+        val isCharging: Boolean,
+        val isFastCharging: Boolean = false
+    ) : TriggerEvent
     data object BatteryFullReached : TriggerEvent
     data object ShakeDetected : TriggerEvent
     data class TiltDetected(val direction: TiltDirection) : TriggerEvent
+    data class TiltGravityUpdate(val normalizedX: Float) : TriggerEvent
+    data object GentleRockDetected : TriggerEvent
     data object DoomscrollDetected : TriggerEvent
     data object TypingImpulse : TriggerEvent
     data object ScrollActivity : TriggerEvent
@@ -26,10 +33,22 @@ sealed interface TriggerEvent {
     data class BackCameraActiveChanged(val active: Boolean) : TriggerEvent
     data class TorchChanged(val enabled: Boolean) : TriggerEvent
     data object BluetoothAudioConnected : TriggerEvent
+    data class BluetoothAudioStateChanged(val connected: Boolean, val changedNow: Boolean = true) : TriggerEvent
     data class AirplaneModeChanged(val enabled: Boolean) : TriggerEvent
     data class ConnectivityChanged(val isOffline: Boolean) : TriggerEvent
     data class QuietModeChanged(val isQuiet: Boolean, val triggeredNow: Boolean) : TriggerEvent
     data class SPenStateChanged(val isOut: Boolean, val changedNow: Boolean = true) : TriggerEvent
     data object DeviceMotionDetected : TriggerEvent
     data class WeatherChanged(val condition: WeatherCondition) : TriggerEvent
+    data object LightShadowStart : TriggerEvent
+    data object LightPeekabooReveal : TriggerEvent
+    data object LightDarkExplore : TriggerEvent
+    data object LightBrightSun : TriggerEvent
+    data object ScreenshotTaken : TriggerEvent
+    data class CallStateChanged(val state: CallAudioState) : TriggerEvent
+    data object VolumeRapidTap : TriggerEvent
+    data object VolumeMaxReached : TriggerEvent
+    data object MediaTrackChanged : TriggerEvent
+    data class ClipboardVisualAction(val isPaste: Boolean) : TriggerEvent
+    data object MorningAlarmDismissed : TriggerEvent
 }

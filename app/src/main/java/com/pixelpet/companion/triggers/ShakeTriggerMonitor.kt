@@ -20,11 +20,14 @@ class ShakeTriggerMonitor(
     private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val shakeDetector = ShakeDetector()
     private val tiltDetector = TiltDetector()
+    private val gentleRockDetector = GentleRockDetector()
 
     private var registered = false
     private var listenShake = false
     private var listenTilt = false
     private var listenStillness = false
+    private var listenBallTilt = false
+    private var listenRocking = false
     private var currentDelay = -1
 
     private var hasMotionBaseline = false
@@ -32,20 +35,25 @@ class ShakeTriggerMonitor(
     private var prevMotionY = 0f
     private var prevMotionZ = 0f
     private var lastMotionEmitMs = 0L
+    private var lastBallTiltEmitMs = 0L
 
     fun updateActive(
         listenShake: Boolean,
         listenTilt: Boolean = false,
-        listenStillness: Boolean = false
+        listenStillness: Boolean = false,
+        listenBallTilt: Boolean = false,
+        listenRocking: Boolean = false
     ) {
         this.listenShake = listenShake
         this.listenTilt = listenTilt
         this.listenStillness = listenStillness
-        val shouldListen = listenShake || listenTilt || listenStillness
-        val desiredDelay = if (listenShake || listenTilt) {
-            SensorManager.SENSOR_DELAY_UI
-        } else {
-            SensorManager.SENSOR_DELAY_NORMAL
+        this.listenBallTilt = listenBallTilt
+        this.listenRocking = listenRocking
+        val shouldListen = listenShake || listenTilt || listenStillness || listenBallTilt || listenRocking
+        val desiredDelay = when {
+            listenBallTilt -> SensorManager.SENSOR_DELAY_GAME
+            listenShake || listenTilt || listenRocking -> SensorManager.SENSOR_DELAY_UI
+            else -> SensorManager.SENSOR_DELAY_NORMAL
         }
         if (!shouldListen) {
             stop()
@@ -58,6 +66,7 @@ class ShakeTriggerMonitor(
         val sensor = accelerometer ?: return
         shakeDetector.reset()
         tiltDetector.reset()
+        gentleRockDetector.reset()
         hasMotionBaseline = false
         currentDelay = desiredDelay
         registered = sensorManager?.registerListener(this, sensor, desiredDelay) == true
@@ -71,6 +80,7 @@ class ShakeTriggerMonitor(
         hasMotionBaseline = false
         shakeDetector.reset()
         tiltDetector.reset()
+        gentleRockDetector.reset()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -80,12 +90,24 @@ class ShakeTriggerMonitor(
         val z = event.values[2]
         val now = SystemClock.uptimeMillis()
 
+        if (listenBallTilt && now - lastBallTiltEmitMs >= BALL_TILT_THROTTLE_MS) {
+            lastBallTiltEmitMs = now
+            onTrigger(TriggerEvent.TiltGravityUpdate(TiltDetector.computeNormalizedTiltX(x, y, z)))
+        }
+
         if (listenShake && shakeDetector.onSample(x, y, z, now)) {
+            gentleRockDetector.reset()
             lastMotionEmitMs = now
             onTrigger(TriggerEvent.ShakeDetected)
             return
         }
-        if (listenTilt) {
+
+        if (listenRocking && gentleRockDetector.onSample(x, y, z, now)) {
+            lastMotionEmitMs = now
+            onTrigger(TriggerEvent.GentleRockDetected)
+        }
+
+        if (listenTilt && !listenBallTilt) {
             tiltDetector.onSample(x, y, z, now)?.let { dir ->
                 lastMotionEmitMs = now
                 onTrigger(TriggerEvent.TiltDetected(dir))
@@ -115,4 +137,8 @@ class ShakeTriggerMonitor(
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    companion object {
+        private const val BALL_TILT_THROTTLE_MS = 24L
+    }
 }

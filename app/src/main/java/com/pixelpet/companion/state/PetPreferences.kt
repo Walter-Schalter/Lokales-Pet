@@ -222,6 +222,13 @@ class PetPreferences(context: Context) {
         prefs.edit().putString(KEY_LAST_VISITOR_KIND, kind.name).apply()
     }
 
+    fun getLastMorningSyncDateIso(): String =
+        prefs.getString(KEY_LAST_MORNING_SYNC_DATE, "").orEmpty()
+
+    fun setLastMorningSyncDateIso(dateIso: String) {
+        prefs.edit().putString(KEY_LAST_MORNING_SYNC_DATE, dateIso).apply()
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -260,6 +267,7 @@ class PetPreferences(context: Context) {
         private const val KEY_LAST_GIFT_DATE = "last_gift_date"
         private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
         private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"
+        private const val KEY_LAST_MORNING_SYNC_DATE = "last_morning_sync_date"
         private const val KEY_PAUSED = "pet_paused"
         private const val KEY_OVERLAY_DESIRED = "overlay_desired_active"
     }

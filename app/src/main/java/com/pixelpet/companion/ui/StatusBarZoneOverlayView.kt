@@ -247,6 +247,49 @@ class StatusBarZoneOverlayView(
             }
         }
 
+        // 7b. Crisp 1-2px dust puffs on jump, landing, sprint, kick & braking
+        for (puff in zoneOverlay.dustPuffs) {
+            val alphaByte = ((1f - puff.progress).coerceIn(0f, 1f) * 205f).roundToInt()
+            if (alphaByte <= 8) continue
+            val half = (px * (0.7f + puff.sizeScale * 0.45f)).coerceAtLeast(1.5f)
+            val x = puff.xPx
+            val y = puff.yPx
+            pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or ((alphaByte / 3) shl 24)
+            canvas.drawRect(x - half - 1f, y - half - 1f, x + half + 1f, y + half + 1f, pixelPaint)
+            pixelPaint.color = (PetPalette.BODY_SHADOW and 0x00FFFFFF) or (alphaByte shl 24)
+            canvas.drawRect(x - half, y - half, x + half, y + half, pixelPaint)
+            pixelPaint.color = (PetPalette.BODY_CREAM and 0x00FFFFFF) or (alphaByte shl 24)
+            canvas.drawRect(x - half * 0.5f, y - half * 0.5f, x + half * 0.5f, y + half * 0.5f, pixelPaint)
+        }
+
+        // 7c. Interactive tilt play ball (crisp cozy pixel ball with rotating stripe)
+        zoneOverlay.ball?.let { ball ->
+            val r = ball.radiusPx.coerceAtLeast(2.5f * px)
+            val cx = ball.xPx
+            val cy = ball.yPx
+            val floorDist = (petFloorYPx - (cy + r)).coerceAtLeast(0f)
+            if (floorDist < 3f * px) {
+                pixelPaint.color = 0x33000000
+                canvas.drawRect(cx - r * 0.8f, petFloorYPx - px, cx + r * 0.8f, petFloorYPx, pixelPaint)
+            }
+            pixelPaint.color = PetPalette.OUTLINE
+            canvas.drawRect(cx - r, cy - r + px * 0.5f, cx + r, cy + r - px * 0.5f, pixelPaint)
+            canvas.drawRect(cx - r + px * 0.5f, cy - r, cx + r - px * 0.5f, cy + r, pixelPaint)
+            val inner = (r - px * 0.7f).coerceAtLeast(px)
+            pixelPaint.color = PetPalette.WARM_RED
+            canvas.drawRect(cx - inner, cy - inner, cx + inner, cy + inner, pixelPaint)
+            val phase = ((ball.spinPhase % 4) + 4) % 4
+            pixelPaint.color = PetPalette.STEEL_BLUE
+            when (phase) {
+                0, 2 -> canvas.drawRect(cx - inner, cy - px * 0.45f, cx + inner, cy + px * 0.45f, pixelPaint)
+                else -> canvas.drawRect(cx - px * 0.45f, cy - inner, cx + px * 0.45f, cy + inner, pixelPaint)
+            }
+            pixelPaint.color = PetPalette.BODY_CREAM
+            val sx = if (phase < 2) cx - inner * 0.55f else cx + inner * 0.1f
+            val sy = if (phase % 2 == 0) cy - inner * 0.55f else cy + inner * 0.1f
+            canvas.drawRect(sx, sy, sx + px, sy + px, pixelPaint)
+        }
+
         // 8. Live right-boundary calibration guide line (2dp crisp vertical marker at maxX right edge)
         if (calibrationVisible && calibrationAlpha > 0.01f) {
             val lineW = (2f * density).coerceAtLeast(2f)

@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
+import com.pixelpet.companion.behaviors.ActiveRoommateBehaviors
 import com.pixelpet.companion.behaviors.AppContextBehaviors
 import com.pixelpet.companion.behaviors.BehaviorRegistry
 import com.pixelpet.companion.behaviors.IdleActivityBehaviors
@@ -11,6 +12,7 @@ import com.pixelpet.companion.behaviors.ReunionAndGiftBehaviors
 import com.pixelpet.companion.behaviors.SeasonalBehaviors
 import com.pixelpet.companion.behaviors.TriggerBehaviors
 import com.pixelpet.companion.behaviors.WeatherBehaviors
+import com.pixelpet.companion.state.ActivityLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -25,7 +27,7 @@ class BehaviorDirectorTest {
     @Test
     fun registryContainsExpandedMusicKeyboardSocialReadingAppAndSeasonalPools() {
         assertEquals(5, TriggerBehaviors.UNLOCK_VARIANTS.size)
-        assertEquals(4, TriggerBehaviors.NOTIFICATION_VARIANTS.size)
+        assertEquals(5, TriggerBehaviors.NOTIFICATION_VARIANTS.size)
         assertEquals(8, TriggerBehaviors.MUSIC_VARIANTS.size)
         assertEquals(4, TriggerBehaviors.CHARGING_VARIANTS.size)
         assertEquals(2, TriggerBehaviors.BATTERY_FULL_VARIANTS.size)
@@ -36,7 +38,7 @@ class BehaviorDirectorTest {
         assertEquals(2, TriggerBehaviors.HARDWARE_TORCH_VARIANTS.size)
         assertEquals(3, TriggerBehaviors.HARDWARE_CONNECTIVITY_VARIANTS.size)
 
-        assertEquals(2, AppContextBehaviors.MAPS_VARIANTS.size)
+        assertEquals(3, AppContextBehaviors.MAPS_VARIANTS.size)
         assertEquals(1, AppContextBehaviors.SETTINGS_VARIANTS.size)
         assertEquals(1, AppContextBehaviors.SHOPPING_BANKING_VARIANTS.size)
         assertEquals(1, AppContextBehaviors.CLOCK_CALENDAR_VARIANTS.size)
@@ -44,6 +46,10 @@ class BehaviorDirectorTest {
 
         assertEquals(4, SeasonalBehaviors.SEASONAL_VARIANTS.size)
         assertEquals(8, SeasonalBehaviors.HOLIDAY_VARIANTS.size)
+        assertEquals(19, ActiveRoommateBehaviors.ALL.size)
+        ActiveRoommateBehaviors.ALL.forEach { def ->
+            assertNotNull("ActiveRoommate behavior ${def.id} must be registered", BehaviorRegistry.get(def.id))
+        }
 
         // All continuous sessions hold 25-45s rotation band
         val sessionPools =
@@ -252,5 +258,43 @@ class BehaviorDirectorTest {
             }
         }
         assertTrue("Expected rain weather behavior to be selected during active rain", sawRain)
+    }
+
+    @Test
+    fun naturalCircadianRhythmScalesSpeedRestAndActivityWeightsSubtly() {
+        assertEquals(BehaviorDirector.CircadianPhase.MORNING_COZY, BehaviorDirector.circadianPhaseFor(7, 30))
+        assertEquals(BehaviorDirector.CircadianPhase.DAYTIME_ACTIVE, BehaviorDirector.circadianPhaseFor(14, 0))
+        assertEquals(BehaviorDirector.CircadianPhase.LATE_EVENING_CALM, BehaviorDirector.circadianPhaseFor(22, 0))
+        assertEquals(BehaviorDirector.CircadianPhase.LATE_EVENING_CALM, BehaviorDirector.circadianPhaseFor(2, 0))
+
+        // Speed & rest scales: daytime fastest/shortest pauses, late evening calmest/longest pauses
+        val daySpeed = BehaviorDirector.movementSpeedScale(14, 0)
+        val morningSpeed = BehaviorDirector.movementSpeedScale(7, 30)
+        val nightSpeed = BehaviorDirector.movementSpeedScale(23, 0)
+        assertTrue(daySpeed > morningSpeed && morningSpeed > nightSpeed)
+
+        val dayRest = BehaviorDirector.circadianRestScale(14, 0)
+        val morningRest = BehaviorDirector.circadianRestScale(7, 30)
+        val nightRest = BehaviorDirector.circadianRestScale(23, 0)
+        assertTrue(nightRest > morningRest && morningRest > dayRest)
+
+        val director = BehaviorDirector(Random(33))
+        val dayIdlePause = director.idleRestDurationMs(ActivityLevel.NORMAL, TimeOfDaySlot.DAYTIME, nightModeEnabled = false)
+        val nightIdlePause = director.idleRestDurationMs(ActivityLevel.NORMAL, TimeOfDaySlot.EVENING, nightModeEnabled = false)
+        assertTrue("Evenings/nights should yield calmly relaxed pauses", nightIdlePause >= dayIdlePause || nightIdlePause >= 5_500L)
+
+        // Coffee boosted in morning; chill spots boosted in late evening while patrol sports dampened
+        val coffee = BehaviorRegistry.get("act_morning_coffee")!!
+        val campfire = BehaviorRegistry.get("lr_campfire_marshmallow")!!
+        val skateboard = BehaviorRegistry.get("lr_skateboard")!!
+        assertTrue(
+            BehaviorDirector.circadianWeightMultiplier(coffee, BehaviorDirector.CircadianPhase.MORNING_COZY) > 1.2
+        )
+        assertTrue(
+            BehaviorDirector.circadianWeightMultiplier(campfire, BehaviorDirector.CircadianPhase.LATE_EVENING_CALM) > 1.4
+        )
+        assertTrue(
+            BehaviorDirector.circadianWeightMultiplier(skateboard, BehaviorDirector.CircadianPhase.LATE_EVENING_CALM) < 0.7
+        )
     }
 }

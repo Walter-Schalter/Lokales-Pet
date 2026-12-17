@@ -13,11 +13,14 @@ class DailyEventTracker(
     private val loadLastVisitorDateIso: () -> String = { "" },
     private val saveLastVisitorDateIso: (String) -> Unit = {},
     private val loadLastVisitorKind: () -> VisitorKind? = { null },
-    private val saveLastVisitorKind: (VisitorKind) -> Unit = {}
+    private val saveLastVisitorKind: (VisitorKind) -> Unit = {},
+    private val loadLastMorningSyncDateIso: () -> String = { "" },
+    private val saveLastMorningSyncDateIso: (String) -> Unit = {}
 ) {
     private var lastGiftDateIso: String = loadLastGiftDateIso()
     private var lastVisitorDateIso: String = loadLastVisitorDateIso()
     private var lastVisitorKind: VisitorKind? = loadLastVisitorKind()
+    private var lastMorningSyncDateIso: String = loadLastMorningSyncDateIso()
 
     fun canGiveGiftToday(today: LocalDate): Boolean = lastGiftDateIso != today.toString()
 
@@ -40,5 +43,14 @@ class DailyEventTracker(
         lastVisitorKind = kind
         saveLastVisitorDateIso(iso)
         saveLastVisitorKind(kind)
+    }
+
+    fun canTriggerMorningSyncToday(today: LocalDate): Boolean =
+        lastMorningSyncDateIso != today.toString()
+
+    fun markMorningSyncTriggeredToday(today: LocalDate) {
+        val iso = today.toString()
+        lastMorningSyncDateIso = iso
+        saveLastMorningSyncDateIso(iso)
     }
 }

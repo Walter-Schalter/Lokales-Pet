@@ -73,5 +73,17 @@ class TiltDetector(
         const val DEFAULT_RESET_LATERAL_X = 2.4f
         const val DEFAULT_HOLD_DURATION_MS = 280L
         const val DEFAULT_COOLDOWN_MS = 4_500L
+
+        /**
+         * Returns normalized continuous tilt gravity in [-1f, 1f]:
+         * Android +x = tilted left side down -> negative (-1..0),
+         * Android -x = tilted right side down -> positive (0..+1).
+         */
+        fun computeNormalizedTiltX(x: Float, y: Float, z: Float): Float {
+            if (y < 1.8f && abs(z) > 9.0f) return 0f
+            val absX = abs(x)
+            if (absX < 0.8f) return 0f
+            return (-x / 6.0f).coerceIn(-1f, 1f)
+        }
     }
 }

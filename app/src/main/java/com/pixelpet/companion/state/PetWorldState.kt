@@ -41,6 +41,10 @@ sealed interface WorldSignal {
     data class TypingImpulse(val uptimeMs: Long) : WorldSignal
     data class ScrollImpulse(val uptimeMs: Long) : WorldSignal
     data class NotificationPulse(val uptimeMs: Long, val burstCount: Int) : WorldSignal
+    data object ScreenshotPulse : WorldSignal
+    data object MediaTrackPulse : WorldSignal
+    data class ClipboardPulse(val isPaste: Boolean) : WorldSignal
+    data object AlarmDismissedPulse : WorldSignal
 }
 
 /**
@@ -66,6 +70,9 @@ object PetWorldState {
     private val _zoneCalibration = MutableStateFlow(ZoneCalibrationState())
     val zoneCalibration: StateFlow<ZoneCalibrationState> = _zoneCalibration.asStateFlow()
 
+    private val _bluetoothAudioConnected = MutableStateFlow(false)
+    val bluetoothAudioConnected: StateFlow<Boolean> = _bluetoothAudioConnected.asStateFlow()
+
     private val _signals = MutableSharedFlow<WorldSignal>(extraBufferCapacity = 64)
     val signals: SharedFlow<WorldSignal> = _signals.asSharedFlow()
 
@@ -80,6 +87,10 @@ object PetWorldState {
 
     private val _openActionBarRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val openActionBarRequests: SharedFlow<Unit> = _openActionBarRequests.asSharedFlow()
+
+    fun setBluetoothAudioConnected(connected: Boolean) {
+        _bluetoothAudioConnected.value = connected
+    }
 
     fun updateZoneCalibration(
         isDragging: Boolean,
@@ -180,6 +191,22 @@ object PetWorldState {
             lastNotificationEventUptimeMs = uptimeMs
         )
         _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount))
+    }
+
+    fun recordScreenshotEvent() {
+        _signals.tryEmit(WorldSignal.ScreenshotPulse)
+    }
+
+    fun recordMediaTrackChangedEvent() {
+        _signals.tryEmit(WorldSignal.MediaTrackPulse)
+    }
+
+    fun recordClipboardVisualEvent(isPaste: Boolean) {
+        _signals.tryEmit(WorldSignal.ClipboardPulse(isPaste))
+    }
+
+    fun recordAlarmDismissedEvent() {
+        _signals.tryEmit(WorldSignal.AlarmDismissedPulse)
     }
 
     fun resetAccessibilityState() {

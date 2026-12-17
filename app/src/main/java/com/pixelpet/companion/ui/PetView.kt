@@ -45,12 +45,20 @@ class PetView(
     )
     private var currentDirection: PetDirection = PetDirection.RIGHT
     private var currentEmoteOnLeft: Boolean = false
+    private var currentShadowScale: Float = 1f
+    private var currentRotationDeg: Float = 0f
     private val emoteDestRect = Rect()
 
     private val pixelPaint = Paint().apply {
         isAntiAlias = false
         isFilterBitmap = false
         isDither = false
+    }
+    private val shadowPaint = Paint().apply {
+        isAntiAlias = false
+        isDither = false
+        style = Paint.Style.FILL
+        color = 0x33000000
     }
     private val destRect = Rect()
 
@@ -80,22 +88,29 @@ class PetView(
     }
 
     /**
-     * Only triggers a redraw when the visible pose, emotion, blink state, gaze, props, or direction changed.
+     * Only triggers a redraw when the visible pose, emotion, blink state, gaze, props, shadow, rotation, or direction changed.
      */
     fun render(
         appearance: PetAppearance,
         direction: PetDirection,
-        emoteOnLeft: Boolean = currentEmoteOnLeft
+        emoteOnLeft: Boolean = currentEmoteOnLeft,
+        shadowScale: Float = 1f,
+        rotationDeg: Float = 0f
     ) {
+        val clampedShadow = shadowScale.coerceIn(0f, 1f)
         if (currentAppearance == appearance &&
             currentDirection == direction &&
-            currentEmoteOnLeft == emoteOnLeft
+            currentEmoteOnLeft == emoteOnLeft &&
+            abs(currentShadowScale - clampedShadow) < 0.01f &&
+            abs(currentRotationDeg - rotationDeg) < 0.25f
         ) {
             return
         }
         currentAppearance = appearance
         currentDirection = direction
         currentEmoteOnLeft = emoteOnLeft
+        currentShadowScale = clampedShadow
+        currentRotationDeg = rotationDeg
         invalidate()
     }
 
@@ -108,9 +123,27 @@ class PetView(
         val sideGutterPx = ((width - petSizePx) / 2).coerceAtLeast(0)
         destRect.set(sideGutterPx, 0, sideGutterPx + petSizePx, petSizePx)
 
-        if (currentDirection == PetDirection.LEFT) {
+        val cx = sideGutterPx + petSizePx * 0.5f
+        val cy = petSizePx * 0.5f
+
+        // Subtle 1px ground-contact shadow beneath feet (fades/shrinks on jump & Zero-G)
+        if (currentShadowScale > 0.05f) {
+            val px = (petSizePx / 24f).coerceAtLeast(1.5f)
+            val halfWidth = petSizePx * 0.26f * currentShadowScale
+            val top = (petSizePx.toFloat() - px).coerceAtLeast(0f)
+            canvas.drawRect(cx - halfWidth, top, cx + halfWidth, petSizePx.toFloat(), shadowPaint)
+        }
+
+        val needRotate = abs(currentRotationDeg) > 0.25f
+        val needFlip = currentDirection == PetDirection.LEFT
+        if (needRotate || needFlip) {
             canvas.save()
-            canvas.scale(-1f, 1f, sideGutterPx + petSizePx * 0.5f, petSizePx * 0.5f)
+            if (needRotate) {
+                canvas.rotate(currentRotationDeg, cx, cy)
+            }
+            if (needFlip) {
+                canvas.scale(-1f, 1f, cx, cy)
+            }
             canvas.drawBitmap(bitmap, null, destRect, pixelPaint)
             canvas.restore()
         } else {

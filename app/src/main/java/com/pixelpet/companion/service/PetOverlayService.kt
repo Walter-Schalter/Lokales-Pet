@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.BehaviorDirector
 import com.pixelpet.companion.engine.LoopMode
 import com.pixelpet.companion.engine.PetEngine
 import com.pixelpet.companion.engine.PetLiveStatus
@@ -42,6 +43,7 @@ import com.pixelpet.companion.triggers.BluetoothAudioTriggerMonitor
 import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
 import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
 import com.pixelpet.companion.triggers.DailyEventTracker
+import com.pixelpet.companion.triggers.LightTriggerMonitor
 import com.pixelpet.companion.triggers.NotificationBurstTracker
 import com.pixelpet.companion.triggers.ReunionTriggerTracker
 import com.pixelpet.companion.triggers.RingerAndDndTriggerMonitor
@@ -118,6 +120,7 @@ class PetOverlayService : Service() {
     private lateinit var ringerAndDndMonitor: RingerAndDndTriggerMonitor
     private lateinit var sPenMonitor: SPenTriggerMonitor
     private lateinit var weatherMonitor: WeatherTriggerMonitor
+    private lateinit var lightMonitor: LightTriggerMonitor
     private lateinit var dailyEventTracker: DailyEventTracker
     private lateinit var reunionTracker: ReunionTriggerTracker
     private val scrollTracker = ScrollTracker()
@@ -178,7 +181,9 @@ class PetOverlayService : Service() {
             loadLastVisitorDateIso = { preferences.getLastVisitorDateIso() },
             saveLastVisitorDateIso = { preferences.setLastVisitorDateIso(it) },
             loadLastVisitorKind = { preferences.getLastVisitorKind() },
-            saveLastVisitorKind = { preferences.setLastVisitorKind(it) }
+            saveLastVisitorKind = { preferences.setLastVisitorKind(it) },
+            loadLastMorningSyncDateIso = { preferences.getLastMorningSyncDateIso() },
+            saveLastMorningSyncDateIso = { preferences.setLastMorningSyncDateIso(it) }
         )
         reunionTracker = ReunionTriggerTracker(
             loadLastScreenOffEpochMs = { preferences.getLastScreenOffEpochMs() },
@@ -209,6 +214,20 @@ class PetOverlayService : Service() {
         weatherMonitor = WeatherTriggerMonitor(
             context = this,
             preferences = preferences,
+            onTrigger = ::handleTriggerEvent
+        )
+        lightMonitor = LightTriggerMonitor(
+            context = this,
+            isEveningOrNightProvider = {
+                val cal = Calendar.getInstance()
+                val slot = BehaviorDirector.timeSlotFor(
+                    cal.get(Calendar.HOUR_OF_DAY),
+                    cal.get(Calendar.MINUTE)
+                )
+                (currentSettings.nightModeEnabled && slot == com.pixelpet.companion.engine.TimeOfDaySlot.NIGHT) ||
+                    cal.get(Calendar.HOUR_OF_DAY) >= 20 ||
+                    cal.get(Calendar.HOUR_OF_DAY) < 6
+            },
             onTrigger = ::handleTriggerEvent
         )
         actionBarController = PetActionBarController(
@@ -268,6 +287,9 @@ class PetOverlayService : Service() {
 
     override fun onDestroy() {
         stopOverlayCleanly()
+        if (::lightMonitor.isInitialized) {
+            runCatching { lightMonitor.stop() }
+        }
         if (::weatherMonitor.isInitialized) {
             runCatching { weatherMonitor.stop() }
         }
@@ -433,6 +455,9 @@ class PetOverlayService : Service() {
             runCatching { connectivityMonitor.stop() }
             runCatching { ringerAndDndMonitor.stop() }
             runCatching { sPenMonitor.stop() }
+            if (::lightMonitor.isInitialized) {
+                runCatching { lightMonitor.stop() }
+            }
             if (::weatherMonitor.isInitialized) {
                 runCatching {
                     weatherMonitor.updateState(
@@ -520,6 +545,26 @@ class PetOverlayService : Service() {
                             refreshRenderNow()
                         }
                     }
+
+                    is WorldSignal.ScreenshotPulse -> {
+                        petEngine.onTrigger(TriggerEvent.ScreenshotTaken)
+                        refreshRenderNow()
+                    }
+
+                    is WorldSignal.MediaTrackPulse -> {
+                        petEngine.onTrigger(TriggerEvent.MediaTrackChanged)
+                        refreshRenderNow()
+                    }
+
+                    is WorldSignal.ClipboardPulse -> {
+                        petEngine.onTrigger(TriggerEvent.ClipboardVisualAction(isPaste = signal.isPaste))
+                        refreshRenderNow()
+                    }
+
+                    is WorldSignal.AlarmDismissedPulse -> {
+                        petEngine.onTrigger(TriggerEvent.MorningAlarmDismissed)
+                        refreshRenderNow()
+                    }
                 }
             }
         }
@@ -603,7 +648,7 @@ class PetOverlayService : Service() {
         zv.updateMetrics(
             density = density,
             petSizePx = sizePx,
-            petFloorYPx = snapshot.yPx + sizePx,
+            petFloorYPx = petEngine.statusBarFloorY(),
             minZoneXPx = zoneMinX,
             maxZoneXPx = zoneMaxX,
             boundaryLineXPx = petEngine.rightZoneBoundaryLineX()
@@ -685,10 +730,13 @@ class PetOverlayService : Service() {
     private fun updateSensorActivation() {
         val activeDisplay = isOverlayAttached && isScreenOn && !PetWorldState.paused.value
         val triggersOn = activeDisplay && currentSettings.homebaseTriggersEnabled
+        val ballGameActive = ::petEngine.isInitialized && petEngine.isBallGameActive()
         shakeMonitor.updateActive(
             listenShake = activeDisplay && currentSettings.shakeReactionEnabled,
             listenTilt = triggersOn,
-            listenStillness = triggersOn
+            listenStillness = triggersOn,
+            listenBallTilt = activeDisplay && ballGameActive,
+            listenRocking = activeDisplay && (currentSettings.shakeReactionEnabled || currentSettings.homebaseTriggersEnabled)
         )
         audioAndVolumeMonitor.updateActive(
             activeDisplay && (currentSettings.musicHeadphonesEnabled || currentSettings.homebaseTriggersEnabled)
@@ -697,6 +745,9 @@ class PetOverlayService : Service() {
         bluetoothAudioMonitor.updateActive(triggersOn)
         connectivityMonitor.updateActive(triggersOn)
         ringerAndDndMonitor.updateActive(triggersOn)
+        if (::lightMonitor.isInitialized) {
+            lightMonitor.updateActive(triggersOn)
+        }
         if (::weatherMonitor.isInitialized) {
             weatherMonitor.updateState(
                 enabled = currentSettings.liveWeatherEnabled,
@@ -745,7 +796,13 @@ class PetOverlayService : Service() {
             view.visibility = targetVisibility
         }
 
-        view.render(snapshot.appearance, snapshot.direction, emoteOnLeft = emoteOnLeft)
+        view.render(
+            appearance = snapshot.appearance,
+            direction = snapshot.direction,
+            emoteOnLeft = emoteOnLeft,
+            shadowScale = snapshot.shadowScale,
+            rotationDeg = snapshot.rotationDeg
+        )
 
         zoneOverlayView?.let { zv ->
             refreshZoneOverlayMetrics(snapshot)
@@ -769,10 +826,14 @@ class PetOverlayService : Service() {
 
         val liveStatus = petEngine.liveStatus(SystemClock.uptimeMillis())
         if (liveStatus != lastSyncedStatus) {
+            val ballModeChanged = lastSyncedStatus?.isBallGameActive != liveStatus.isBallGameActive
             lastSyncedStatus = liveStatus
             PetWorldState.updateLiveStatus(liveStatus)
             if (::actionBarController.isInitialized) {
                 actionBarController.updateStatus(liveStatus)
+            }
+            if (ballModeChanged) {
+                updateSensorActivation()
             }
         }
 

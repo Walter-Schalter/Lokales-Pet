@@ -270,13 +270,15 @@ class PetActionBarController(
     }
 
     private fun applyTileStyle(binding: TileBinding, status: PetLiveStatus, density: Float) {
-        val isActiveNapTile = binding.action.id == "nap" && status.isNapMode
+        val isActiveTile = (binding.action.id == "nap" && status.isNapMode) ||
+            (binding.action.id == "ball" && status.isBallGameActive) ||
+            (binding.action.id == "zero_g" && status.isZeroGActive)
         val bg = GradientDrawable().apply {
-            setColor(if (isActiveNapTile) COLOR_TILE_ACTIVE else COLOR_TILE)
+            setColor(if (isActiveTile) COLOR_TILE_ACTIVE else COLOR_TILE)
             cornerRadius = 14f * density
             setStroke(
                 (1f * density).toInt().coerceAtLeast(1),
-                if (isActiveNapTile) COLOR_ACCENT else COLOR_TILE_BORDER
+                if (isActiveTile) COLOR_ACCENT else COLOR_TILE_BORDER
             )
         }
         binding.container.background = bg

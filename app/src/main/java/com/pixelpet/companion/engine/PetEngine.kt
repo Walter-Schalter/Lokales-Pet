@@ -3,8 +3,11 @@ package com.pixelpet.companion.engine
 import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
 import com.pixelpet.companion.behaviors.BehaviorDefinition
 import com.pixelpet.companion.behaviors.BehaviorKeyframe
+import com.pixelpet.companion.behaviors.InvitationController
 import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
+import com.pixelpet.companion.behaviors.TiltBallController
+import com.pixelpet.companion.behaviors.ZeroGController
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
@@ -21,16 +24,16 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure-Kotlin state machine & status-bar zone motion engine for the Pixel-Pet companion (v0.6.0).
+ * Pure-Kotlin state machine & status-bar zone motion engine for the Pixel-Pet companion (v0.7.0).
  *
  * Guarantees:
  * - Companion lives permanently inside the upper status-bar zone strictly between
  *   [minStatusBarZoneX = cameraCutoutRight + 4dp] and [maxStatusBarZoneX = screenWidth * rightZoneLimitPercent - petSize],
  *   never descending onto the keyboard and never overlapping status icons or cutout.
  * - Keyboard animations play inside this upper status-bar zone with 100% click-through & 100% alpha.
- * - Supports Camera Portal outfit transitions & ultra-rare portal events, Open-Meteo live weather reactions,
- *   genuine Reunion Joy, once-daily Gifts, cute Clumsy moments, rare Chick/Kitten Mini-Visitors,
- *   2-frame natural eye blinking every 3-5s, Quick-Action Bar commands, S-Pen, and rituals.
+ * - Supports active roommate behaviors: visual juice (floor shadow, fading dust puffs, smooth prop pop-in/out),
+ *   light sensor peekaboo, tilt-physics play ball, Zero-G floating, gentle rocking, spontaneous invitations,
+ *   live Bluetooth headphones overlay, privacy-safe context reactions, morning alarm sync, and circadian rhythm.
  */
 class PetEngine(
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -64,14 +67,21 @@ class PetEngine(
     private var isMusicPlaying = false
     private var batteryPercent = 100
     private var isBatteryCharging = false
+    private var isFastCharging = false
     private var isFrontCameraActive = false
     private var isBackCameraActive = false
     private var isTorchActive = false
+    private var isBluetoothAudioConnected = false
+    private var callAudioState = CallAudioState.IDLE
     private var isAirplaneMode = false
     private var isQuietMode = false
     private var isSPenOut = false
     private var lastSPenAmbientAtMs = Long.MIN_VALUE / 2
+    private var lastMapsAmbientAtMs = Long.MIN_VALUE / 2
+    private var lastFastChargeAtMs = Long.MIN_VALUE / 2
+    private var lastAirplanePlaneAtMs = Long.MIN_VALUE / 2
     private var currentWeather: WeatherCondition = WeatherCondition.NEUTRAL
+    private var currentTiltGravityX = 0f
 
     // Nap mode toggled from Pixel-Pet Action Bar
     private var isNapMode = false
@@ -126,6 +136,34 @@ class PetEngine(
     private var activeUsageSinceMs = 0L
     private var nextGiftEligibleAtMs = 0L
     private var nextVisitorEligibleAtMs = 0L
+
+    // Interactive Tilt Ball, Zero-G, Spontaneous Invitations & Visual Dust Puffs (v0.7.0)
+    private val tiltBall = TiltBallController(random)
+    private var latestZoneBall: ZoneBall? = null
+    private var ballSprintingNow = false
+    private var ballCheerActive = false
+    private var pendingBallStartAfterCheer = false
+
+    private val zeroG = ZeroGController()
+    private var zeroGRotationDeg = 0f
+    private var zeroGShadowScale = 1f
+    private var zeroGEmotion = PetEmotion.CURIOUS
+
+    private val invitation = InvitationController(random)
+
+    private data class DustPuffEntry(
+        val xPx: Float,
+        val yPx: Float,
+        val vxPx: Float,
+        val vyPx: Float,
+        val sizeScale: Float,
+        val createdAtMs: Long,
+        val durationMs: Long
+    )
+
+    private val dustPuffs = ArrayDeque<DustPuffEntry>()
+    private var lastBrakeDustBehaviorStartMs = Long.MIN_VALUE / 2
+    private var wasGroundedForDust = true
 
     // 2-frame natural eye blink (every 3-5s)
     private var nextBlinkAtMs = 0L
@@ -191,12 +229,15 @@ class PetEngine(
             lastLateNightEmpathyMs = now
             activeUsageSinceMs = now
             scheduleDailyBudgets(now)
+            invitation.scheduleInitial(now)
             scheduleNextBlink(now)
             idleRestUntilMs = now + 2_500L
             hydrationTracker.onScreenStateChanged(screenOn, now)
         } else {
             currentX = clampZoneX(currentX)
-            currentY = homeY
+            if (!zeroG.isActive) {
+                currentY = homeY
+            }
         }
         evaluateState(now)
     }
@@ -212,7 +253,9 @@ class PetEngine(
 
         if (initializedPosition) {
             currentX = clampZoneX(currentX)
-            currentY = statusBarAnchorY()
+            if (!zeroG.isActive) {
+                currentY = statusBarAnchorY()
+            }
             if (oldSize != newSettings.sizeDp && !isDragging) {
                 currentX = clampZoneX(currentX)
             }
@@ -229,10 +272,24 @@ class PetEngine(
             activeReaction = null
             cancelPortalTransition()
             miniVisitor.abort()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
+            dustPuffs.clear()
+            pendingBallStartAfterCheer = false
+            ballSprintingNow = false
+            ballCheerActive = false
+            zeroGRotationDeg = 0f
+            zeroGShadowScale = 1f
+            if (initializedPosition) {
+                currentY = statusBarAnchorY()
+            }
         } else {
             lastFrameTickMs = now
             activeUsageSinceMs = now
             scheduleDailyBudgets(now)
+            invitation.scheduleInitial(now)
         }
         evaluateState(now)
     }
@@ -259,6 +316,12 @@ class PetEngine(
             if (activeBehavior?.targetState == PetState.READING && category != AppCategory.BROWSER_OR_READER) {
                 activeBehavior = null
             }
+            if (activeBehavior?.targetState == PetState.CAMERA_SELFIE_POSE &&
+                category != AppCategory.CAMERA_APP &&
+                !isFrontCameraActive
+            ) {
+                activeBehavior = null
+            }
         } else {
             appCategory = category
         }
@@ -278,6 +341,15 @@ class PetEngine(
             waypoints.clear()
             cancelPortalTransition()
             miniVisitor.abort()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
+            pendingBallStartAfterCheer = false
+            ballSprintingNow = false
+            ballCheerActive = false
+            zeroGRotationDeg = 0f
+            zeroGShadowScale = 1f
             lastStaminaSampleMs = now
             recordUserActivity(now)
         } else if (hadKeyboard && !hasKeyboardNow) {
@@ -291,6 +363,15 @@ class PetEngine(
         if (isPasswordFocused || isFullscreenHiddenNow()) {
             cancelPortalTransition()
             miniVisitor.abort()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
+            pendingBallStartAfterCheer = false
+            ballSprintingNow = false
+            ballCheerActive = false
+            zeroGRotationDeg = 0f
+            zeroGShadowScale = 1f
         }
 
         if (packageChanged && canRunHomebaseTrigger(now)) {
@@ -312,12 +393,24 @@ class PetEngine(
                     interactionKind = null
                     cancelPortalTransition()
                     miniVisitor.abort()
+                    tiltBall.stop()
+                    zeroG.stop()
+                    invitation.cancel()
+                    latestZoneBall = null
+                    dustPuffs.clear()
+                    pendingBallStartAfterCheer = false
+                    ballSprintingNow = false
+                    ballCheerActive = false
+                    zeroGRotationDeg = 0f
+                    zeroGShadowScale = 1f
+                    callAudioState = CallAudioState.IDLE
                     blinkStartedAtMs = 0L
                 } else {
                     lastFrameTickMs = now
                     quietAtCameraSinceMs = now
                     activeUsageSinceMs = now
                     scheduleDailyBudgets(now)
+                    invitation.scheduleInitial(now)
                     scheduleNextBlink(now)
                     recordUserActivity(now)
                 }
@@ -387,6 +480,7 @@ class PetEngine(
             is TriggerEvent.BatteryLevelChanged -> {
                 batteryPercent = event.percent
                 isBatteryCharging = event.isCharging
+                isFastCharging = event.isCharging && event.isFastCharging
             }
 
             TriggerEvent.BatteryFullReached -> {
@@ -399,8 +493,10 @@ class PetEngine(
                 hydrationTracker.onMotionDetected(now)
                 if (settings.shakeReactionEnabled && !paused && screenOn && !isFullscreenHiddenNow() && !isPasswordFocused && !isNapMode) {
                     recordUserActivity(now)
-                    director.getBehaviorById("sys_shake_dizzy", now, respectCooldown = true)?.let {
-                        startReaction(it, now)
+                    if (!maybeFulfillInvitation(setOf(InvitationKind.SHAKE_OR_ROCK), now)) {
+                        director.getBehaviorById("sys_shake_dizzy", now, respectCooldown = true)?.let {
+                            startReaction(it, now)
+                        }
                     }
                 }
             }
@@ -415,6 +511,23 @@ class PetEngine(
                     }
                     director.getBehaviorById(id, now, respectCooldown = true)?.let {
                         startReaction(it, now)
+                    }
+                }
+            }
+
+            is TriggerEvent.TiltGravityUpdate -> {
+                currentTiltGravityX = event.normalizedX.coerceIn(-1f, 1f)
+                return
+            }
+
+            TriggerEvent.GentleRockDetected -> {
+                hydrationTracker.onMotionDetected(now)
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive) {
+                    recordUserActivity(now)
+                    if (!maybeFulfillInvitation(setOf(InvitationKind.SHAKE_OR_ROCK), now)) {
+                        director.getBehaviorById("sys_gentle_rock", now, respectCooldown = true)?.let {
+                            startReaction(it, now)
+                        }
                     }
                 }
             }
@@ -441,7 +554,20 @@ class PetEngine(
             }
 
             TriggerEvent.BluetoothAudioConnected -> {
+                isBluetoothAudioConnected = true
                 if (canRunHomebaseTrigger(now)) {
+                    pickAndStartReaction(BehaviorCategory.HARDWARE_BLUETOOTH, now, isNotificationBurst = false)
+                }
+            }
+
+            is TriggerEvent.BluetoothAudioStateChanged -> {
+                val prevConnected = isBluetoothAudioConnected
+                isBluetoothAudioConnected = event.connected
+                if (event.changedNow && prevConnected && !event.connected && canRunHomebaseTrigger(now)) {
+                    director.getBehaviorById("bt_headphones_remove", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                } else if (event.changedNow && !prevConnected && event.connected && canRunHomebaseTrigger(now)) {
                     pickAndStartReaction(BehaviorCategory.HARDWARE_BLUETOOTH, now, isNotificationBurst = false)
                 }
             }
@@ -450,6 +576,7 @@ class PetEngine(
                 val flippedOn = event.enabled && !isAirplaneMode
                 isAirplaneMode = event.enabled
                 if (flippedOn && canRunHomebaseTrigger(now)) {
+                    lastAirplanePlaneAtMs = now
                     val id = if (random.nextBoolean()) "airplane_pilot_goggles" else "airplane_paper_plane"
                     director.getBehaviorById(id, now, respectCooldown = true)?.let {
                         startReaction(it, now)
@@ -469,6 +596,7 @@ class PetEngine(
                 isQuietMode = event.isQuiet
                 if (isQuietMode) {
                     miniVisitor.abort()
+                    invitation.cancel()
                 }
                 if (event.triggeredNow && canRunHomebaseTrigger(now) && !isNapMode) {
                     director.getBehaviorById("sys_shush_quiet", now, respectCooldown = true)?.let {
@@ -514,6 +642,154 @@ class PetEngine(
             is TriggerEvent.WeatherChanged -> {
                 currentWeather = if (settings.liveWeatherEnabled) event.condition else WeatherCondition.NEUTRAL
             }
+
+            TriggerEvent.LightShadowStart -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive && !isQuietMode) {
+                    director.getBehaviorById("light_shadow_flashlight", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.LightPeekabooReveal -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive && !isQuietMode) {
+                    director.getBehaviorById("light_peekaboo_giggle", now, respectCooldown = false)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.LightDarkExplore -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive && !isQuietMode && !miniVisitor.isActive) {
+                    director.getBehaviorById("light_dark_explore", now, respectCooldown = true)?.let {
+                        startAmbientBehavior(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.LightBrightSun -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive) {
+                    director.getBehaviorById("light_bright_sun", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.ScreenshotTaken -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive) {
+                    val id = if (random.nextBoolean()) "sys_screenshot_blush" else "sys_screenshot_peace"
+                    director.getBehaviorById(id, now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            is TriggerEvent.CallStateChanged -> {
+                val prevCall = callAudioState
+                callAudioState = event.state
+                when (event.state) {
+                    CallAudioState.RINGING -> {
+                        if (canRunHomebaseTrigger(now) && !isNapMode) {
+                            cancelPortalTransition()
+                            tiltBall.stop()
+                            zeroG.stop()
+                            invitation.cancel()
+                            latestZoneBall = null
+                            director.getBehaviorById("call_ringing_phone", now, respectCooldown = false)?.let {
+                                startReaction(it, now)
+                            }
+                        }
+                    }
+
+                    CallAudioState.IN_CALL -> {
+                        if (prevCall == CallAudioState.RINGING && activeReaction?.targetState == PetState.CALL_RINGING) {
+                            activeReaction = null
+                        }
+                        if (canRunHomebaseTrigger(now) && !isNapMode) {
+                            cancelPortalTransition()
+                            tiltBall.stop()
+                            zeroG.stop()
+                            invitation.cancel()
+                            latestZoneBall = null
+                            director.getBehaviorById("call_in_progress_notes", now, respectCooldown = false)?.let {
+                                startAmbientBehavior(it, now)
+                            }
+                        }
+                    }
+
+                    CallAudioState.IDLE -> {
+                        if (activeReaction?.targetState == PetState.CALL_RINGING ||
+                            activeReaction?.targetState == PetState.CALL_IN_PROGRESS
+                        ) {
+                            activeReaction = null
+                        }
+                        if (activeBehavior?.targetState == PetState.CALL_RINGING ||
+                            activeBehavior?.targetState == PetState.CALL_IN_PROGRESS
+                        ) {
+                            activeBehavior = null
+                        }
+                    }
+                }
+            }
+
+            TriggerEvent.VolumeRapidTap -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive) {
+                    director.getBehaviorById("sys_volume_bounce", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.VolumeMaxReached -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive) {
+                    director.getBehaviorById("sys_volume_loud", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.MediaTrackChanged -> {
+                if (canRunHomebaseTrigger(now) && isMusicPlaying && settings.musicHeadphonesEnabled && !zeroG.isActive) {
+                    director.getBehaviorById("music_song_skip_stumble", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            is TriggerEvent.ClipboardVisualAction -> {
+                if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive) {
+                    val id = if (event.isPaste) "sys_paste_drop_note" else "sys_copy_grab_note"
+                    director.getBehaviorById(id, now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
+
+            TriggerEvent.MorningAlarmDismissed -> {
+                val (hour, minute) = timeOfDayProvider()
+                val mins = hour * 60 + minute
+                val inMorningWindow = mins in (5 * 60)..(10 * 60 + 30)
+                val today = dateProvider()
+                if (inMorningWindow &&
+                    !paused &&
+                    screenOn &&
+                    !isFullscreenHiddenNow() &&
+                    !isPasswordFocused &&
+                    !isNapMode &&
+                    !isQuietMode &&
+                    dailyEventTracker.canTriggerMorningSyncToday(today)
+                ) {
+                    dailyEventTracker.markMorningSyncTriggeredToday(today)
+                    cancelPortalTransition()
+                    tiltBall.stop()
+                    zeroG.stop()
+                    invitation.cancel()
+                    latestZoneBall = null
+                    director.getBehaviorById("ritual_morning_alarm_sync", now, respectCooldown = true)?.let {
+                        startReaction(it, now)
+                    }
+                }
+            }
         }
         evaluateState(now)
     }
@@ -536,6 +812,15 @@ class PetEngine(
             PetQuickCommand.ToggleNap -> {
                 cancelPortalTransition()
                 miniVisitor.abort()
+                tiltBall.stop()
+                zeroG.stop()
+                invitation.cancel()
+                latestZoneBall = null
+                pendingBallStartAfterCheer = false
+                ballSprintingNow = false
+                ballCheerActive = false
+                zeroGRotationDeg = 0f
+                zeroGShadowScale = 1f
                 isNapMode = !isNapMode
                 pendingArrivalBehavior = null
                 activeReaction = null
@@ -561,6 +846,15 @@ class PetEngine(
             PetQuickCommand.SkipNextActivity -> {
                 cancelPortalTransition()
                 isNapMode = false
+                tiltBall.stop()
+                zeroG.stop()
+                invitation.cancel()
+                latestZoneBall = null
+                pendingBallStartAfterCheer = false
+                ballSprintingNow = false
+                ballCheerActive = false
+                zeroGRotationDeg = 0f
+                zeroGShadowScale = 1f
                 activeReaction = null
                 transientEmote = PetEmote.NONE
                 transientEmoteEndsAtMs = 0L
@@ -598,10 +892,12 @@ class PetEngine(
             }
 
             is PetQuickCommand.RockPaperScissors -> {
-                wakeAndRunActionBarReaction(
-                    ActionAndRitualBehaviors.rpsIdFor(command.choice),
-                    now
-                )
+                if (!maybeFulfillInvitation(setOf(InvitationKind.RPS), now)) {
+                    wakeAndRunActionBarReaction(
+                        ActionAndRitualBehaviors.rpsIdFor(command.choice),
+                        now
+                    )
+                }
             }
 
             is PetQuickCommand.Oracle -> {
@@ -612,13 +908,15 @@ class PetEngine(
             }
 
             PetQuickCommand.PetOrSnack -> {
-                val id = if (petOrSnackNextIsPet) {
-                    "ab_pet_affection"
-                } else {
-                    SNACK_POOL[random.nextInt(SNACK_POOL.size)]
+                if (!maybeFulfillInvitation(setOf(InvitationKind.SNACK), now)) {
+                    val id = if (petOrSnackNextIsPet) {
+                        "ab_pet_affection"
+                    } else {
+                        SNACK_POOL[random.nextInt(SNACK_POOL.size)]
+                    }
+                    petOrSnackNextIsPet = !petOrSnackNextIsPet
+                    wakeAndRunActionBarReaction(id, now)
                 }
-                petOrSnackNextIsPet = !petOrSnackNextIsPet
-                wakeAndRunActionBarReaction(id, now)
             }
 
             PetQuickCommand.CycleOutfit -> {
@@ -637,6 +935,54 @@ class PetEngine(
                 val trickId = pool[random.nextInt(pool.size)]
                 lastTrickId = trickId
                 wakeAndRunActionBarReaction(trickId, now)
+            }
+
+            PetQuickCommand.ToggleBallGame -> {
+                cancelPortalTransition()
+                isNapMode = false
+                zeroG.stop()
+                zeroGRotationDeg = 0f
+                zeroGShadowScale = 1f
+                activeBehavior = null
+                pendingArrivalBehavior = null
+                waypoints.clear()
+                if (tiltBall.isActive) {
+                    tiltBall.stop()
+                    latestZoneBall = null
+                    pendingBallStartAfterCheer = false
+                    ballSprintingNow = false
+                    ballCheerActive = false
+                    triggerEmote(PetEmote.STAR, now, 1_500L)
+                } else if (maybeFulfillInvitation(setOf(InvitationKind.BALL), now)) {
+                    pendingBallStartAfterCheer = true
+                } else {
+                    startTiltBallSession(now)
+                }
+            }
+
+            PetQuickCommand.TriggerZeroG -> {
+                cancelPortalTransition()
+                isNapMode = false
+                tiltBall.stop()
+                latestZoneBall = null
+                pendingBallStartAfterCheer = false
+                ballSprintingNow = false
+                ballCheerActive = false
+                invitation.cancel()
+                activeBehavior = null
+                activeReaction = null
+                pendingArrivalBehavior = null
+                waypoints.clear()
+                zeroG.start(
+                    nowMs = now,
+                    currentX = currentX,
+                    currentY = statusBarAnchorY(),
+                    density = screen.density
+                )
+                zeroGRotationDeg = 0f
+                zeroGShadowScale = 0f
+                zeroGEmotion = PetEmotion.CURIOUS
+                emitDustBurst(currentX + petSizePx * 0.5f, statusBarFloorY(), count = 3, nowMs = now)
             }
         }
         evaluateState(now)
@@ -713,6 +1059,65 @@ class PetEngine(
     fun isMiniVisitorActive(): Boolean = miniVisitor.isActive
 
     fun activeMiniVisitorKind(): VisitorKind? = if (miniVisitor.isActive) miniVisitor.kind else null
+
+    fun isBallGameActive(): Boolean = tiltBall.isActive
+
+    fun isZeroGActive(): Boolean = zeroG.isActive
+
+    fun isBluetoothHeadphonesOn(): Boolean = isBluetoothAudioConnected
+
+    fun activeInvitationKind(): InvitationKind? = invitation.activeKind
+
+    fun triggerInvitationIfAvailable(
+        nowMs: Long = clockMs(),
+        kindOverride: InvitationKind? = null
+    ): InvitationKind? {
+        val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
+        if (!canRunHomebaseTrigger(nowMs) ||
+            nightActive ||
+            isQuietMode ||
+            miniVisitor.isActive ||
+            tiltBall.isActive ||
+            zeroG.isActive
+        ) {
+            return null
+        }
+        val kind = invitation.start(nowMs, kindOverride = kindOverride)
+        cancelPortalTransition()
+        waypoints.clear()
+        activeBehavior = null
+        activeReaction = null
+        evaluateState(nowMs)
+        return kind
+    }
+
+    private fun startTiltBallSession(nowMs: Long, durationMsOverride: Long? = null) {
+        activeReaction = null
+        val minX = minStatusBarZoneX()
+        val maxX = maxStatusBarZoneX()
+        val floorY = statusBarFloorY()
+        tiltBall.start(
+            nowMs = nowMs,
+            minZoneX = minX,
+            maxZoneX = maxX,
+            floorYPx = floorY,
+            petSizePx = petSizePx,
+            density = screen.density,
+            durationMsOverride = durationMsOverride
+        )
+        latestZoneBall = tiltBall.update(
+            nowMs = nowMs,
+            dtSec = 0f,
+            tiltGravityX = currentTiltGravityX,
+            companionX = currentX,
+            minZoneX = minX,
+            maxZoneX = maxX,
+            floorYPx = floorY,
+            petSizePx = petSizePx,
+            density = screen.density
+        ).ball
+        emitDustBurst(centerStatusBarZoneX() + petSizePx * 0.5f, floorY, count = 3, nowMs = nowMs)
+    }
 
     private fun wakeAndRunActionBarReaction(behaviorId: String, nowMs: Long) {
         cancelPortalTransition()
@@ -792,8 +1197,8 @@ class PetEngine(
     }
 
     /**
-     * Advances animation frames, zone patrol/spot walking, portal transitions, mini-visitor,
-     * 2-frame blinking, keyboard stamina, and silent rituals.
+     * Advances animation frames, zone patrol/spot walking, Zero-G, Tilt Ball physics, dust puffs,
+     * portal transitions, mini-visitor, 2-frame blinking, keyboard stamina, and silent rituals.
      */
     fun tick(nowMs: Long = clockMs()): PetRenderSnapshot {
         if (lastFrameTickMs == 0L) lastFrameTickMs = nowMs
@@ -802,16 +1207,111 @@ class PetEngine(
 
         if (initializedPosition && screenOn && !paused && !isDragging) {
             refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = nowMs)
-            advancePortalTransition(nowMs)
-            advanceGiftPortalPrep(nowMs)
-            advanceMovement(dtSec, nowMs)
+            updateDustPuffs(nowMs)
+            invitation.update(nowMs)
+            if (pendingBallStartAfterCheer && (activeReaction == null || nowMs >= reactionEndsAtMs)) {
+                pendingBallStartAfterCheer = false
+                activeReaction = null
+                startTiltBallSession(nowMs)
+            }
+            if (zeroG.isActive) {
+                if (isNapMode || isPasswordFocused || isFullscreenHiddenNow() || isKeyboardModeActive()) {
+                    zeroG.stop()
+                    currentY = statusBarAnchorY()
+                    zeroGRotationDeg = 0f
+                    zeroGShadowScale = 1f
+                } else {
+                    updateZeroG(dtSec, nowMs)
+                }
+            } else if (tiltBall.isActive) {
+                if (isNapMode || isPasswordFocused || isFullscreenHiddenNow() || isKeyboardModeActive()) {
+                    tiltBall.stop()
+                    latestZoneBall = null
+                    ballSprintingNow = false
+                    ballCheerActive = false
+                } else {
+                    updateTiltBall(dtSec, nowMs)
+                }
+            } else {
+                advancePortalTransition(nowMs)
+                advanceGiftPortalPrep(nowMs)
+                advanceMovement(dtSec, nowMs)
+            }
             updateMiniVisitor(dtSec, nowMs)
             updateBlink(nowMs)
             updateKeyboardStamina(nowMs)
             maybeCheckHydrationReminder(nowMs)
             evaluateState(nowMs)
+            updateAirborneDustTransitions(nowMs)
         }
         return currentSnapshot(nowMs)
+    }
+
+    private fun updateZeroG(dtSec: Float, nowMs: Long) {
+        val res = zeroG.update(
+            nowMs = nowMs,
+            dtSec = dtSec,
+            minZoneX = minStatusBarZoneX(),
+            maxZoneX = maxStatusBarZoneX(),
+            minTopY = minVisibleY(),
+            floorAnchorY = statusBarAnchorY(),
+            density = screen.density
+        )
+        currentX = clampZoneX(res.xPx)
+        currentY = res.yPx
+        zeroGRotationDeg = res.rotationDeg
+        zeroGShadowScale = res.shadowScale
+        zeroGEmotion = res.emotion
+        if (res.justLanded) {
+            currentY = statusBarAnchorY()
+            zeroGRotationDeg = 0f
+            zeroGShadowScale = 1f
+            emitDustBurst(currentX + petSizePx * 0.5f, statusBarFloorY(), count = 4, nowMs = nowMs)
+            idleRestUntilMs = nowMs + 1_500L
+        }
+    }
+
+    private fun updateTiltBall(dtSec: Float, nowMs: Long) {
+        val minX = minStatusBarZoneX()
+        val maxX = maxStatusBarZoneX()
+        val floorY = statusBarFloorY()
+        val res = tiltBall.update(
+            nowMs = nowMs,
+            dtSec = dtSec,
+            tiltGravityX = currentTiltGravityX,
+            companionX = currentX,
+            minZoneX = minX,
+            maxZoneX = maxX,
+            floorYPx = floorY,
+            petSizePx = petSizePx,
+            density = screen.density
+        )
+        latestZoneBall = res.ball
+        ballCheerActive = res.cheerActive
+        res.sprintStartedX?.let { sx ->
+            emitDustBurst(sx, floorY, count = 3, nowMs = nowMs)
+        }
+        res.kickedAtX?.let { kx ->
+            emitDustBurst(kx, floorY, count = 4, nowMs = nowMs)
+        }
+        res.bouncedWallAtX?.let { wx ->
+            emitDustBurst(wx, floorY, count = 2, nowMs = nowMs)
+        }
+        val targetX = res.companionTargetX
+        if (targetX != null && dtSec > 0f && !(activeReaction != null && nowMs < reactionEndsAtMs)) {
+            val dx = targetX - currentX
+            val step = BALL_CHASE_SPEED_DP_SEC * screen.density * dtSec
+            if (abs(dx) > 1.5f) {
+                direction = if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
+                currentX = clampZoneX(currentX + if (dx > 0f) minOf(step, dx) else maxOf(-step, dx))
+                currentY = statusBarAnchorY()
+                ballSprintingNow = true
+            } else {
+                ballSprintingNow = false
+            }
+        } else {
+            ballSprintingNow = false
+        }
     }
 
     private fun updateMiniVisitor(dtSec: Float, nowMs: Long) {
@@ -923,7 +1423,8 @@ class PetEngine(
                 dailyMood = currentMood,
                 isNapMode = isNapMode,
                 weatherCondition = currentWeather,
-                zoneOverlay = baseZoneOverlay
+                zoneOverlay = baseZoneOverlay,
+                shadowScale = 0f
             )
         }
 
@@ -993,6 +1494,94 @@ class PetEngine(
         }
 
         return when (state) {
+            PetState.ZERO_G -> PetRenderSnapshot(
+                xPx = currentX,
+                yPx = currentY,
+                alphaMultiplier = 1f,
+                visible = true,
+                touchable = touchableNow,
+                loopMode = LoopMode.MOVING_60_FPS,
+                frameIntervalMs = 16L,
+                direction = direction,
+                appearance = withActiveOutfit(
+                    PetAppearance(
+                        pose = PetPose.IDLE,
+                        emotion = zeroGEmotion,
+                        prop = PetProp.ASTRONAUT_HELMET,
+                        emote = if (zeroGEmotion == PetEmotion.HAPPY) PetEmote.STAR else PetEmote.EXCLAMATION
+                    )
+                ),
+                state = PetState.ZERO_G,
+                activeBehaviorId = "zero_g_float",
+                dailyMood = currentMood,
+                isNapMode = isNapMode,
+                weatherCondition = currentWeather,
+                zoneOverlay = baseZoneOverlay,
+                shadowScale = zeroGShadowScale,
+                rotationDeg = zeroGRotationDeg
+            )
+
+            PetState.TILT_BALL_PLAY -> {
+                val runPose = when {
+                    ballSprintingNow -> if (((nowMs / 95L) % 2L) == 0L) PetPose.WALK_A else PetPose.WALK_B
+                    ballCheerActive -> PetPose.WAVE_BOTH
+                    else -> PetPose.IDLE_SQUISH
+                }
+                PetRenderSnapshot(
+                    xPx = currentX,
+                    yPx = currentY,
+                    alphaMultiplier = 1f,
+                    visible = true,
+                    touchable = touchableNow,
+                    loopMode = LoopMode.MOVING_60_FPS,
+                    frameIntervalMs = 16L,
+                    direction = direction,
+                    appearance = withActiveOutfit(
+                        PetAppearance(
+                            pose = runPose,
+                            emotion = if (ballCheerActive) PetEmotion.HAPPY else PetEmotion.EXCITED,
+                            emote = if (ballCheerActive) PetEmote.STAR else activeTransientEmote
+                        )
+                    ),
+                    state = PetState.TILT_BALL_PLAY,
+                    activeBehaviorId = "tilt_ball_play",
+                    dailyMood = currentMood,
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay,
+                    shadowScale = 1f
+                )
+            }
+
+            PetState.INVITATION_WAITING -> {
+                val wavePose = if (((nowMs / 320L) % 2L) == 0L) PetPose.IDLE_SQUISH else PetPose.WAVE_BOTH
+                val invEmote = invitation.activeKind?.let { InvitationController.emoteFor(it) } ?: PetEmote.HEART
+                PetRenderSnapshot(
+                    xPx = currentX,
+                    yPx = currentY,
+                    alphaMultiplier = 1f,
+                    visible = true,
+                    touchable = touchableNow,
+                    loopMode = LoopMode.STATIONARY_LOW_FPS,
+                    frameIntervalMs = 260L,
+                    direction = direction,
+                    appearance = withActiveOutfit(
+                        PetAppearance(
+                            pose = wavePose,
+                            emotion = PetEmotion.HAPPY,
+                            emote = invEmote
+                        )
+                    ),
+                    state = PetState.INVITATION_WAITING,
+                    activeBehaviorId = "invitation_${invitation.activeKind?.name?.lowercase() ?: "wait"}",
+                    dailyMood = currentMood,
+                    isNapMode = isNapMode,
+                    weatherCondition = currentWeather,
+                    zoneOverlay = baseZoneOverlay,
+                    shadowScale = 1f
+                )
+            }
+
             PetState.MOVING_TO_TARGET -> {
                 val (pose, moveDir) = computeMovementPose(nowMs)
                 val renderOutfit = if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
@@ -1014,7 +1603,8 @@ class PetEngine(
                         emotion = if (isPasswordFocused) PetEmotion.SHY_AWAY else currentMood.defaultEmotion,
                         prop = if (nightActive && !isKeyboardModeActive()) PetProp.NIGHT_CAP else PetProp.NONE,
                         outfit = renderOutfit,
-                        emote = activeTransientEmote
+                        emote = activeTransientEmote,
+                        wearBluetoothHeadphones = isBluetoothAudioConnected
                     ),
                     state = PetState.MOVING_TO_TARGET,
                     activeBehaviorId = pendingArrivalBehavior?.id ?: if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) "portal_outfit_walk" else null,
@@ -1186,13 +1776,16 @@ class PetEngine(
             PetState.IDLE_CAMERA -> {
                 val idleEmotion = if (nightActive) PetEmotion.SLEEPY else currentMood.defaultEmotion
                 val activeBlink = currentBlinkPhase(nowMs, idleEmotion)
+                val hasDust = baseZoneOverlay.dustPuffs.isNotEmpty()
                 val loopMode = when {
+                    hasDust -> LoopMode.MOVING_60_FPS
                     visitorLoopOverride -> LoopMode.MOVING_60_FPS
                     activeBlink != BlinkPhase.NONE -> LoopMode.STATIONARY_LOW_FPS
                     miniVisitor.isActive -> LoopMode.STATIONARY_LOW_FPS
                     else -> LoopMode.STOPPED_0_FPS
                 }
                 val frameMs = when {
+                    hasDust -> 16L
                     visitorLoopOverride -> 16L
                     activeBlink != BlinkPhase.NONE -> 70L
                     miniVisitor.isActive -> 220L
@@ -1228,14 +1821,15 @@ class PetEngine(
             else -> {
                 val def = activeReaction ?: activeBehavior
                 if (def == null) {
+                    val hasDust = baseZoneOverlay.dustPuffs.isNotEmpty()
                     PetRenderSnapshot(
                         xPx = currentX,
                         yPx = currentY,
                         alphaMultiplier = 1f,
                         visible = true,
                         touchable = touchableNow,
-                        loopMode = if (visitorLoopOverride) LoopMode.MOVING_60_FPS else LoopMode.STOPPED_0_FPS,
-                        frameIntervalMs = if (visitorLoopOverride) 16L else 240L,
+                        loopMode = if (visitorLoopOverride || hasDust) LoopMode.MOVING_60_FPS else LoopMode.STOPPED_0_FPS,
+                        frameIntervalMs = if (visitorLoopOverride || hasDust) 16L else 240L,
                         direction = direction,
                         appearance = withActiveOutfit(
                             PetAppearance(
@@ -1292,6 +1886,21 @@ class PetEngine(
                         }
                     }
 
+                    if (def.targetState in PROP_TRANSITION_STATES && resolvedAppearance.prop != PetProp.NONE) {
+                        val endMs = if (activeReaction === def) reactionEndsAtMs else behaviorEndsAtMs
+                        val remaining = (endMs - nowMs).coerceAtLeast(0L)
+                        val stage = when {
+                            elapsed < 90L -> 1
+                            elapsed < PROP_TRANSITION_MS -> 2
+                            remaining in 1L..89L -> 1
+                            remaining in 90L..PROP_TRANSITION_MS -> 2
+                            else -> 0
+                        }
+                        if (stage != 0) {
+                            resolvedAppearance = resolvedAppearance.copy(propTransitionStage = stage)
+                        }
+                    }
+
                     val resolvedEmote = resolveEmote(
                         def = def,
                         frameAppearance = resolvedAppearance,
@@ -1300,12 +1909,22 @@ class PetEngine(
                     )
                     resolvedAppearance = resolvedAppearance.copy(emote = resolvedEmote)
 
+                    val shadowScale = when {
+                        resolvedAppearance.pose == PetPose.PORTAL_EMPTY ||
+                            resolvedAppearance.pose == PetPose.HANG_CAMERA -> 0f
+                        resolvedAppearance.offsetYpx < 0 || resolvedAppearance.pose in JUMP_DUST_POSES -> 0.55f
+                        else -> 1f
+                    }
+
                     val isPatrolling = def.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL &&
                         hasHorizontalPatrolRoom()
                     val isZoneSmooth = def.id == "lr_paper_plane" ||
+                        def.id == "airplane_paper_plane" ||
                         def.id == "lr_soap_bubbles" ||
                         def.id == "lr_butterfly_chase" ||
-                        def.id == "idle_ladybug_encounter"
+                        def.id == "idle_ladybug_encounter" ||
+                        baseZoneOverlay.dustPuffs.isNotEmpty() ||
+                        baseZoneOverlay.ball != null
                     val loopMode = if (isPatrolling || isZoneSmooth || visitorLoopOverride) {
                         LoopMode.MOVING_60_FPS
                     } else {
@@ -1317,6 +1936,7 @@ class PetEngine(
                             recentlyTyped &&
                             typingStaminaUsedMs >= 5_000L ->
                             (def.frameIntervalMs * 0.72f).toLong().coerceAtLeast(120L)
+                        resolvedAppearance.propTransitionStage != 0 -> minOf(def.frameIntervalMs, 85L)
                         else -> def.frameIntervalMs
                     }
                     PetRenderSnapshot(
@@ -1334,7 +1954,8 @@ class PetEngine(
                         dailyMood = currentMood,
                         isNapMode = isNapMode,
                         weatherCondition = currentWeather,
-                        zoneOverlay = baseZoneOverlay
+                        zoneOverlay = baseZoneOverlay,
+                        shadowScale = shadowScale
                     )
                 }
             }
@@ -1351,6 +1972,7 @@ class PetEngine(
         var appearance = PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY, outfit = currentOutfit)
         var flash = false
         var dir = PetDirection.LEFT
+        var shadow = 0.55f
 
         when (portalPhase) {
             OutfitPortalPhase.ENTERING -> {
@@ -1378,6 +2000,7 @@ class PetEngine(
                     )
                     else -> {
                         flash = true
+                        shadow = 0f
                         PetAppearance(
                             pose = PetPose.PORTAL_EMPTY,
                             emotion = PetEmotion.NEUTRAL,
@@ -1389,6 +2012,7 @@ class PetEngine(
             }
 
             OutfitPortalPhase.INSIDE -> {
+                shadow = 0f
                 appearance = PetAppearance(
                     pose = PetPose.PORTAL_EMPTY,
                     emotion = PetEmotion.NEUTRAL,
@@ -1402,6 +2026,7 @@ class PetEngine(
                 appearance = when {
                     elapsed < flashEnd -> {
                         flash = true
+                        shadow = 0f
                         PetAppearance(
                             pose = PetPose.PORTAL_EMPTY,
                             emotion = PetEmotion.NEUTRAL,
@@ -1424,6 +2049,7 @@ class PetEngine(
 
             OutfitPortalPhase.CHEER -> {
                 dir = PetDirection.RIGHT
+                shadow = 1f
                 appearance = PetAppearance(
                     pose = PetPose.WAVE_BOTH,
                     emotion = PetEmotion.HAPPY,
@@ -1435,6 +2061,11 @@ class PetEngine(
             else -> Unit
         }
 
+        val resolvedAppearance = appearance.copy(
+            wearBluetoothHeadphones = isBluetoothAudioConnected &&
+                appearance.pose != PetPose.PORTAL_EMPTY
+        )
+
         return PetRenderSnapshot(
             xPx = currentX,
             yPx = currentY,
@@ -1444,13 +2075,14 @@ class PetEngine(
             loopMode = LoopMode.STATIONARY_LOW_FPS,
             frameIntervalMs = 100L,
             direction = dir,
-            appearance = appearance,
+            appearance = resolvedAppearance,
             state = PetState.PORTAL_EVENT,
             activeBehaviorId = "portal_outfit_${portalPhase.name.lowercase()}",
             dailyMood = currentMood,
             isNapMode = isNapMode,
             weatherCondition = currentWeather,
-            zoneOverlay = baseZoneOverlay.copy(portalFlashAtCamera = baseZoneOverlay.portalFlashAtCamera || flash)
+            zoneOverlay = baseZoneOverlay.copy(portalFlashAtCamera = baseZoneOverlay.portalFlashAtCamera || flash),
+            shadowScale = shadow
         )
     }
 
@@ -1470,15 +2102,26 @@ class PetEngine(
             else -> ZoneWeatherEffect.NONE
         }
 
-        val paperPlane = if (def?.id == "lr_paper_plane" && elapsed in 2_100L..5_700L) {
-            val t = ((elapsed - 2_100f) / 3_600f).coerceIn(0f, 1f)
-            val startX = minX + petSizePx * 0.9f
-            val endX = (maxX + petSizePx * 0.7f).coerceAtLeast(startX + 4f)
-            val px = startX + (endX - startX) * t
-            val py = topY + petSizePx * 0.28f - sin(t * PI.toFloat()) * (petSizePx * 0.14f)
-            ZonePlane(xPx = px, yPx = py, facingRight = true)
-        } else {
-            null
+        val paperPlane = when {
+            def?.id == "lr_paper_plane" && elapsed in 2_100L..5_700L -> {
+                val t = ((elapsed - 2_100f) / 3_600f).coerceIn(0f, 1f)
+                val startX = minX + petSizePx * 0.9f
+                val endX = (maxX + petSizePx * 0.7f).coerceAtLeast(startX + 4f)
+                val px = startX + (endX - startX) * t
+                val py = topY + petSizePx * 0.28f - sin(t * PI.toFloat()) * (petSizePx * 0.14f)
+                ZonePlane(xPx = px, yPx = py, facingRight = true)
+            }
+            def?.id == "airplane_paper_plane" -> {
+                val endMs = if (activeReaction === def) reactionEndsAtMs else behaviorEndsAtMs
+                val totalSpan = (endMs - behaviorStartedMs).coerceAtLeast(2_000L)
+                val t = (elapsed.toFloat() / totalSpan.toFloat()).coerceIn(0f, 1f)
+                val startX = currentX + petSizePx * 0.85f
+                val endX = (maxX + petSizePx * 0.75f).coerceAtLeast(startX + 4f)
+                val px = startX + (endX - startX) * t
+                val py = topY + petSizePx * 0.30f - sin(t * PI.toFloat()) * (petSizePx * 0.15f)
+                ZonePlane(xPx = px, yPx = py, facingRight = true)
+            }
+            else -> null
         }
 
         val bubbles = if (def?.id == "lr_soap_bubbles") {
@@ -1540,6 +2183,22 @@ class PetEngine(
             null
         }
 
+        val zoneBall = if (tiltBall.isActive) {
+            latestZoneBall ?: tiltBall.update(
+                nowMs = nowMs,
+                dtSec = 0f,
+                tiltGravityX = currentTiltGravityX,
+                companionX = currentX,
+                minZoneX = minX,
+                maxZoneX = maxX,
+                floorYPx = floorY,
+                petSizePx = petSizePx,
+                density = screen.density
+            ).ball
+        } else {
+            null
+        }
+
         val frameProp = if (def != null) selectKeyframe(def, elapsed).appearance.prop else PetProp.NONE
         val portalFlash = miniVisitor.shouldPortalFlash(nowMs) ||
             frameProp == PetProp.PORTAL_FLASH ||
@@ -1553,7 +2212,9 @@ class PetEngine(
             bubbles = bubbles,
             ladybug = ladybug,
             butterfly = butterfly,
-            portalFlashAtCamera = portalFlash
+            portalFlashAtCamera = portalFlash,
+            dustPuffs = currentDustOverlayList(nowMs),
+            ball = zoneBall
         )
     }
 
@@ -1567,7 +2228,10 @@ class PetEngine(
         isPaused = paused,
         isSleeping = (state == PetState.SLEEPING || state == PetState.NAP_SLEEPING),
         isSPenOut = isSPenOut,
-        batteryPercent = batteryPercent
+        batteryPercent = batteryPercent,
+        isBallGameActive = tiltBall.isActive,
+        isZeroGActive = zeroG.isActive,
+        bluetoothHeadphonesOn = isBluetoothAudioConnected
     )
 
     /**
@@ -1663,17 +2327,28 @@ class PetEngine(
             pendingArrivalBehavior = null
             waypoints.clear()
             cancelPortalTransition()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
             state = PetState.PASSWORD_HIDE
             return
         }
 
-        // Keep strictly inside the upper status bar band at all times
+        // Keep strictly inside the upper status bar band at all times (Y floats only in Zero-G)
         currentX = clampZoneX(currentX)
-        currentY = statusBarAnchorY()
+        if (!zeroG.isActive) {
+            currentY = statusBarAnchorY()
+        }
 
         // Priority 2: Voluntary Nap mode on pixel pillow (ignores restless triggers until woken)
         if (isNapMode) {
             cancelPortalTransition()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
+            currentY = statusBarAnchorY()
             if (waypoints.isNotEmpty()) {
                 state = PetState.MOVING_TO_TARGET
                 return
@@ -1702,7 +2377,14 @@ class PetEngine(
             interactionKind = null
         }
 
-        // Priority 4: Transient high-priority camera / Reunion / Action-Bar / S-Pen / Ritual reactions
+        // Priority 3b: Zero-G micro-gravity floating in upper status bar zone
+        if (zeroG.isActive) {
+            cancelPortalTransition()
+            state = PetState.ZERO_G
+            return
+        }
+
+        // Priority 4: Transient high-priority camera / Reunion / Action-Bar / S-Pen / Ritual / Invitation Cheer / Peekaboo reactions
         val reaction = activeReaction
         if (reaction != null && nowMs < reactionEndsAtMs) {
             cancelPortalTransition()
@@ -1725,6 +2407,10 @@ class PetEngine(
         // Priority 5: Keyboard typing animations directly inside upper status-bar zone (zero descent!)
         if (isKeyboardModeActive()) {
             cancelPortalTransition()
+            tiltBall.stop()
+            zeroG.stop()
+            invitation.cancel()
+            latestZoneBall = null
             waypoints.clear()
             pendingArrivalBehavior = null
             if (nowMs < keyboardExhaustedUntilMs) {
@@ -1752,6 +2438,14 @@ class PetEngine(
             return
         }
 
+        // Priority 5a: Interactive Tilt Ball Play inside status bar zone
+        if (tiltBall.isActive) {
+            cancelPortalTransition()
+            invitation.cancel()
+            state = PetState.TILT_BALL_PLAY
+            return
+        }
+
         // Priority 5b: Outfit Camera Portal Choreography
         if (portalPhase != OutfitPortalPhase.NONE) {
             if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
@@ -1774,6 +2468,16 @@ class PetEngine(
             return
         }
 
+        // Priority 5d: Spontaneous Non-Intrusive Companion Invitation (20s window)
+        if (invitation.isActive) {
+            if (waypoints.isNotEmpty()) {
+                state = PetState.MOVING_TO_TARGET
+                return
+            }
+            state = PetState.INVITATION_WAITING
+            return
+        }
+
         // Walk smoothly if moving toward a living-room spot or camera anchor
         if (waypoints.isNotEmpty()) {
             state = PetState.MOVING_TO_TARGET
@@ -1786,6 +2490,28 @@ class PetEngine(
             activeBehavior = arriving
             behaviorStartedMs = nowMs
             behaviorEndsAtMs = nowMs + pendingArrivalDurationMs
+        }
+
+        // Priority 5e: Active Phone Call Companion (Retro ringing phone or calm call notepad)
+        if (settings.homebaseTriggersEnabled && callAudioState == CallAudioState.RINGING && !isNapMode) {
+            val current = activeBehavior
+            if (current == null || current.targetState != PetState.CALL_RINGING || nowMs >= behaviorEndsAtMs) {
+                director.getBehaviorById("call_ringing_phone", nowMs, respectCooldown = false)?.let {
+                    startAmbientBehavior(it, nowMs)
+                }
+            }
+            state = PetState.CALL_RINGING
+            return
+        }
+        if (settings.homebaseTriggersEnabled && callAudioState == CallAudioState.IN_CALL && !isNapMode) {
+            val current = activeBehavior
+            if (current == null || current.targetState != PetState.CALL_IN_PROGRESS || nowMs >= behaviorEndsAtMs) {
+                director.getBehaviorById("call_in_progress_notes", nowMs, respectCooldown = false)?.let {
+                    startAmbientBehavior(it, nowMs)
+                }
+            }
+            state = PetState.CALL_IN_PROGRESS
+            return
         }
 
         // Priority 6: Active Hardware Camera / Torch checks right beside camera cutout
@@ -1940,7 +2666,7 @@ class PetEngine(
             return
         }
 
-        // Priority 8: Active Living-Room / Micro / Seasonal / Holiday / Weather / Portal / Gift / Rare / App Context
+        // Priority 8: Active Living-Room / Micro / Seasonal / Holiday / Weather / Portal / Gift / Rare / App Context / Roommate
         val ongoing = activeBehavior
         if (ongoing != null &&
             (ongoing.targetState == PetState.MICRO_ACTIVITY ||
@@ -1950,7 +2676,14 @@ class PetEngine(
                 ongoing.targetState == PetState.WEATHER_REACTION ||
                 ongoing.targetState == PetState.DAILY_GIFT ||
                 ongoing.targetState == PetState.SEASONAL_EVENT ||
-                ongoing.targetState == PetState.APP_CONTEXT_REACT)
+                ongoing.targetState == PetState.APP_CONTEXT_REACT ||
+                ongoing.targetState == PetState.LIGHT_PEEKABOO ||
+                ongoing.targetState == PetState.GENTLE_ROCKING ||
+                ongoing.targetState == PetState.CALL_RINGING ||
+                ongoing.targetState == PetState.CALL_IN_PROGRESS ||
+                ongoing.targetState == PetState.MORNING_SYNC ||
+                ongoing.targetState == PetState.FAST_CHARGE_CHEER ||
+                ongoing.targetState == PetState.CAMERA_SELFIE_POSE)
         ) {
             if (nowMs < behaviorEndsAtMs) {
                 state = ongoing.targetState
@@ -2004,7 +2737,61 @@ class PetEngine(
             return
         }
 
-        // Priority 9c: Daily Gift / Rare Mini-Visitor / Next Living-Room & Ambient Activity
+        // Priority 9b-2: Periodic ambient reactions (Navigation Maps, Airplane paper plane, Daytime Fast-Charge cheer)
+        if (nowMs >= idleRestUntilMs && canRunHomebaseTrigger(nowMs) && !miniVisitor.isActive) {
+            val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
+            if (isFastCharging &&
+                !isBedtimeChargeWindow() &&
+                !nightActive &&
+                !isQuietMode &&
+                (nowMs - lastFastChargeAtMs) >= FAST_CHARGE_AMBIENT_INTERVAL_MS
+            ) {
+                val id = if (random.nextBoolean()) "charge_fast_dumbbells" else "charge_fast_hamster_wheel"
+                director.getBehaviorById(id, nowMs, respectCooldown = true)?.let { chargeDef ->
+                    lastFastChargeAtMs = nowMs
+                    startAmbientBehavior(chargeDef, nowMs)
+                    if (waypoints.isNotEmpty()) {
+                        state = PetState.MOVING_TO_TARGET
+                        return
+                    }
+                    state = chargeDef.targetState
+                    return
+                }
+            }
+
+            if (appCategory == AppCategory.NAVIGATION_MAPS &&
+                (nowMs - lastMapsAmbientAtMs) >= MAPS_AMBIENT_INTERVAL_MS
+            ) {
+                director.pickTriggerVariant(
+                    category = BehaviorCategory.APP_MAPS,
+                    nowMs = nowMs,
+                    timeSlot = timeSlot,
+                    hasCameraCutout = screen.hasCameraCutout,
+                    season = currentSeason,
+                    holiday = currentHoliday,
+                    quietMode = isQuietMode
+                )?.let { mapsDef ->
+                    lastMapsAmbientAtMs = nowMs
+                    startAmbientBehavior(mapsDef, nowMs)
+                    state = mapsDef.targetState
+                    return
+                }
+            }
+
+            if (isAirplaneMode &&
+                !isQuietMode &&
+                (nowMs - lastAirplanePlaneAtMs) >= AIRPLANE_AMBIENT_INTERVAL_MS
+            ) {
+                director.getBehaviorById("airplane_paper_plane", nowMs, respectCooldown = true)?.let { planeDef ->
+                    lastAirplanePlaneAtMs = nowMs
+                    startAmbientBehavior(planeDef, nowMs)
+                    state = planeDef.targetState
+                    return
+                }
+            }
+        }
+
+        // Priority 9c: Daily Gift / Rare Mini-Visitor / Spontaneous Invitation / Next Living-Room & Ambient Activity
         if (nowMs >= idleRestUntilMs && settings.microAndRareEventsEnabled) {
             val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
 
@@ -2035,6 +2822,24 @@ class PetEngine(
                     idleRestUntilMs = nowMs + 3_000L
                     return
                 }
+            }
+
+            // Spontaneous non-intrusive invitation every few hours
+            if (canRunHomebaseTrigger(nowMs) &&
+                !nightActive &&
+                !isQuietMode &&
+                !miniVisitor.isActive &&
+                !tiltBall.isActive &&
+                !zeroG.isActive &&
+                invitation.canTriggerRandomly(nowMs)
+            ) {
+                invitation.start(nowMs)
+                cancelPortalTransition()
+                waypoints.clear()
+                activeBehavior = null
+                activeReaction = null
+                state = PetState.INVITATION_WAITING
+                return
             }
 
             idleStrollCounter++
@@ -2211,6 +3016,7 @@ class PetEngine(
             AppCategory.SHOPPING_BANKING -> BehaviorCategory.APP_SHOPPING
             AppCategory.CALENDAR_CLOCK -> BehaviorCategory.APP_CLOCK
             AppCategory.FITNESS_GYM -> BehaviorCategory.APP_FITNESS
+            AppCategory.CAMERA_APP -> BehaviorCategory.APP_CAMERA
             else -> return
         }
         if (category == lastAppContextCategoryTriggered &&
@@ -2230,6 +3036,9 @@ class PetEngine(
         ) ?: return
         lastAppContextCategoryTriggered = category
         lastAppContextTriggerMs = nowMs
+        if (category == AppCategory.NAVIGATION_MAPS) {
+            lastMapsAmbientAtMs = nowMs
+        }
         startReaction(def, nowMs)
     }
 
@@ -2256,10 +3065,16 @@ class PetEngine(
     private fun withActiveOutfit(
         appearance: PetAppearance,
         forceSuppress: Boolean = false
-    ): PetAppearance = appearance.copy(
-        outfit = currentOutfit,
-        suppressOutfit = appearance.suppressOutfit || forceSuppress
-    )
+    ): PetAppearance {
+        val hideOutfit = appearance.suppressOutfit || forceSuppress
+        return appearance.copy(
+            outfit = currentOutfit,
+            suppressOutfit = hideOutfit,
+            wearBluetoothHeadphones = isBluetoothAudioConnected &&
+                !hideOutfit &&
+                activeReaction?.id != "bt_headphones_remove"
+        )
+    }
 
     private fun recordUserActivity(nowMs: Long) {
         lastUserActivityAtMs = nowMs
@@ -2398,13 +3213,15 @@ class PetEngine(
 
     private fun advanceMovement(dtSec: Float, nowMs: Long) {
         if (dtSec <= 0f) return
+        val (hour, minute) = timeOfDayProvider()
+        val speedScale = BehaviorDirector.movementSpeedScale(hour, minute)
 
         if (waypoints.isNotEmpty()) {
             val wp = waypoints.first()
             val dx = wp.first - currentX
             val dy = wp.second - currentY
             val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-            val step = HORIZONTAL_SPEED_DP_SEC * screen.density * dtSec
+            val step = HORIZONTAL_SPEED_DP_SEC * speedScale * screen.density * dtSec
 
             if (abs(dx) > 1f) {
                 direction = if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
@@ -2441,7 +3258,7 @@ class PetEngine(
                 if (elapsed in 5_600L..7_500L) {
                     val targetX = maxStatusBarZoneX()
                     val dx = targetX - currentX
-                    val step = HORIZONTAL_SPEED_DP_SEC * screen.density * dtSec
+                    val step = HORIZONTAL_SPEED_DP_SEC * speedScale * screen.density * dtSec
                     if (abs(dx) > 2f) {
                         direction = if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
                         currentX = clampZoneX(currentX + if (dx > 0f) minOf(step, dx) else maxOf(-step, dx))
@@ -2454,8 +3271,19 @@ class PetEngine(
             if (ongoing.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL) {
                 val elapsed = (nowMs - behaviorStartedMs).coerceAtLeast(0L)
                 val totalSpan = (behaviorEndsAtMs - behaviorStartedMs).coerceAtLeast(1L)
-                // Clumsy skateboard stops rolling for final 3.0s stumble + get-up
+                // Clumsy skateboard stops rolling for final 3.0s stumble + get-up (+ braking dust)
                 if (ongoing.id == "lr_skateboard_clumsy" && elapsed >= (totalSpan - 3_000L)) {
+                    if (lastBrakeDustBehaviorStartMs != behaviorStartedMs) {
+                        lastBrakeDustBehaviorStartMs = behaviorStartedMs
+                        val facingSign = if (direction == PetDirection.RIGHT) 1f else -1f
+                        emitDustBurst(
+                            centerX = currentX + petSizePx * 0.5f + facingSign * (4f * screen.density),
+                            floorY = statusBarFloorY(),
+                            count = 4,
+                            dirSign = facingSign,
+                            nowMs = nowMs
+                        )
+                    }
                     return
                 }
                 // Butterfly chase stops patrolling once butterfly lands on head at 4.0s
@@ -2465,7 +3293,7 @@ class PetEngine(
 
                 val minX = minStatusBarZoneX()
                 val maxX = maxStatusBarZoneX()
-                val patrolStep = PATROL_SPEED_DP_SEC * screen.density * dtSec
+                val patrolStep = PATROL_SPEED_DP_SEC * speedScale * screen.density * dtSec
                 if (patrolRight) {
                     val nextX = currentX + patrolStep
                     if (nextX >= maxX) {
@@ -2490,6 +3318,99 @@ class PetEngine(
                 currentY = statusBarAnchorY()
             }
         }
+    }
+
+    private fun emitDustBurst(
+        centerX: Float,
+        floorY: Float,
+        count: Int = 3,
+        dirSign: Float = 0f,
+        nowMs: Long = clockMs()
+    ) {
+        val density = screen.density.coerceAtLeast(1f)
+        val clampedCount = count.coerceIn(1, 5)
+        repeat(clampedCount) {
+            if (dustPuffs.size >= 24) {
+                dustPuffs.removeFirst()
+            }
+            val xOff = (random.nextFloat() - 0.5f) * 6f * density
+            val yOff = -(1f + random.nextFloat() * 2.5f) * density
+            val vx = (dirSign * 22f + (random.nextFloat() - 0.5f) * 30f) * density
+            val vy = -(10f + random.nextFloat() * 14f) * density
+            val sizeScale = 0.75f + random.nextFloat() * 0.5f
+            val durationMs = 210L + random.nextLong(130L)
+            dustPuffs.add(
+                DustPuffEntry(
+                    xPx = centerX + xOff,
+                    yPx = floorY + yOff,
+                    vxPx = vx,
+                    vyPx = vy,
+                    sizeScale = sizeScale,
+                    createdAtMs = nowMs,
+                    durationMs = durationMs
+                )
+            )
+        }
+    }
+
+    private fun updateDustPuffs(nowMs: Long) {
+        if (dustPuffs.isEmpty()) return
+        dustPuffs.removeAll { (nowMs - it.createdAtMs) >= it.durationMs || it.createdAtMs > nowMs }
+    }
+
+    private fun currentDustOverlayList(nowMs: Long): List<ZoneDustPuff> {
+        if (dustPuffs.isEmpty()) return emptyList()
+        return dustPuffs.mapNotNull { puff ->
+            val age = nowMs - puff.createdAtMs
+            if (age < 0L || age >= puff.durationMs) return@mapNotNull null
+            val sec = age / 1000f
+            val progress = (age.toFloat() / puff.durationMs.toFloat()).coerceIn(0f, 1f)
+            ZoneDustPuff(
+                xPx = puff.xPx + puff.vxPx * sec,
+                yPx = puff.yPx + puff.vyPx * sec,
+                sizeScale = puff.sizeScale,
+                progress = progress
+            )
+        }
+    }
+
+    private fun updateAirborneDustTransitions(nowMs: Long) {
+        if (zeroG.isActive || state == PetState.ZERO_G) {
+            wasGroundedForDust = false
+            return
+        }
+        val activeDef = activeReaction ?: activeBehavior
+        val isAirborneNow = if (waypoints.isNotEmpty() || state == PetState.MOVING_TO_TARGET || activeDef == null) {
+            false
+        } else {
+            val frameApp = selectKeyframe(activeDef, (nowMs - behaviorStartedMs).coerceAtLeast(0L)).appearance
+            frameApp.offsetYpx < 0 || frameApp.pose in JUMP_DUST_POSES
+        }
+        val floorY = statusBarFloorY()
+        val centerX = currentX + petSizePx * 0.5f
+        if (wasGroundedForDust && isAirborneNow) {
+            emitDustBurst(centerX, floorY, count = 3, nowMs = nowMs)
+        } else if (!wasGroundedForDust && !isAirborneNow) {
+            emitDustBurst(centerX, floorY, count = 3, nowMs = nowMs)
+        }
+        wasGroundedForDust = !isAirborneNow
+    }
+
+    private fun maybeFulfillInvitation(matchingKinds: Set<InvitationKind>, nowMs: Long): Boolean {
+        val fulfilled = invitation.tryFulfill(matchingKinds, nowMs) ?: return false
+        cancelPortalTransition()
+        isNapMode = false
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+        val cheerDef = director.getBehaviorById("invite_fulfilled_cheer", nowMs, respectCooldown = false)
+        if (cheerDef != null) {
+            startReaction(cheerDef, nowMs)
+        } else {
+            triggerEmote(InvitationController.emoteFor(fulfilled), nowMs, 2_200L)
+        }
+        emitDustBurst(currentX + petSizePx * 0.5f, statusBarFloorY(), count = 4, nowMs = nowMs)
+        return true
     }
 
     private fun computeMovementPose(nowMs: Long): Pair<PetPose, PetDirection> {
@@ -2529,6 +3450,11 @@ class PetEngine(
                 def.category == BehaviorCategory.REUNION ||
                 def.category == BehaviorCategory.DAILY_GIFT ||
                 def.category == BehaviorCategory.PORTAL ||
+                def.category == BehaviorCategory.LIGHT_REACTION ||
+                def.category == BehaviorCategory.INVITATION ||
+                def.category == BehaviorCategory.CALL_COMPANION ||
+                def.category == BehaviorCategory.CLIPBOARD_COURIER ||
+                def.category == BehaviorCategory.APP_CAMERA ||
                 elapsedMs <= 4_500L
             return if (allowContinuous) frameAppearance.emote else PetEmote.NONE
         }
@@ -2719,7 +3645,13 @@ class PetEngine(
         const val SPEN_AMBIENT_INTERVAL_MS = 22_000L
         const val DEFAULT_EMOTE_MS = 2_200L
         const val HORIZONTAL_SPEED_DP_SEC = 140f
+        const val BALL_CHASE_SPEED_DP_SEC = 185f
         const val PATROL_SPEED_DP_SEC = 42f
+        const val MAPS_AMBIENT_INTERVAL_MS = 75_000L
+        const val FAST_CHARGE_AMBIENT_INTERVAL_MS = 120_000L
+        const val AIRPLANE_AMBIENT_INTERVAL_MS = 55_000L
+        const val DUST_PUFF_DURATION_MS = 280L
+        const val PROP_TRANSITION_MS = 180L
 
         const val BLINK_MIN_INTERVAL_MS = 3_000L
         const val BLINK_MAX_INTERVAL_MS = 5_000L
@@ -2728,6 +3660,22 @@ class PetEngine(
 
         const val DAILY_GIFT_TRIGGER_CHANCE = 0.22
         const val MINI_VISITOR_TRIGGER_CHANCE = 0.04
+
+        private val PROP_TRANSITION_STATES = setOf(
+            PetState.MICRO_ACTIVITY,
+            PetState.LIVING_ROOM_ACTIVITY,
+            PetState.WEATHER_REACTION,
+            PetState.DAILY_GIFT,
+            PetState.SEASONAL_EVENT,
+            PetState.FAST_CHARGE_CHEER
+        )
+
+        private val JUMP_DUST_POSES = setOf(
+            PetPose.HOP_STRETCH,
+            PetPose.JUMPING_JACK_B,
+            PetPose.HANDSTAND,
+            PetPose.PORTAL_SHRINK_A
+        )
 
         private val BLINKABLE_EMOTIONS = setOf(
             PetEmotion.NEUTRAL,

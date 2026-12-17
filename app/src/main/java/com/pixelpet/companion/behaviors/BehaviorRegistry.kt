@@ -25,7 +25,8 @@ object BehaviorRegistry {
             RareEventBehaviors.ALL +
             PortalBehavior.ULTRA_RARE_EVENTS +
             WeatherBehaviors.ALL +
-            ReunionAndGiftBehaviors.ALL
+            ReunionAndGiftBehaviors.ALL +
+            ActiveRoommateBehaviors.ALL
 
     val BY_ID: Map<String, BehaviorDefinition> = ALL.associateBy { it.id }
 

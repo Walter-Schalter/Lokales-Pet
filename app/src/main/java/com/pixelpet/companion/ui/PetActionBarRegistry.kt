@@ -118,6 +118,27 @@ object PetActionBarRegistry {
                 ctx.dispatch(PetQuickCommand.TriggerTrick)
                 "Trick gestartet!"
             }
+        ),
+        PetQuickAction(
+            id = "ball",
+            label = "Ball werfen",
+            icon = "⚽",
+            dynamicLabel = { status -> if (status.isBallGameActive) "Ball weg" else "Ball werfen" },
+            onTrigger = { ctx ->
+                val wasActive = ctx.currentStatus().isBallGameActive
+                ctx.dispatch(PetQuickCommand.ToggleBallGame)
+                if (wasActive) "Ball eingepackt!" else "Ball geworfen! Kipp dein Handy!"
+            }
+        ),
+        PetQuickAction(
+            id = "zero_g",
+            label = "Zero-G",
+            icon = "☄",
+            dynamicLabel = { status -> if (status.isZeroGActive) "Zero-G aktiv" else "Zero-G" },
+            onTrigger = { ctx ->
+                ctx.dispatch(PetQuickCommand.TriggerZeroG)
+                "Schwerelosigkeit aktiviert (10s)!"
+            }
         )
     )
 

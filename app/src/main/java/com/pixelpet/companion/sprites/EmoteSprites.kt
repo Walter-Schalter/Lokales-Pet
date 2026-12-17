@@ -78,6 +78,34 @@ object EmoteSprites {
             "#WGWGWGW#",
             "#WWWWWWW#",
             "#WWWWWWW#"
+        ),
+        PetEmote.INVITE_RPS to bubble(
+            "#WBWWWBW#",
+            "#WWBWBWW#",
+            "#WWWGWWW#",
+            "#WBBWBBW#",
+            "#WBWWWBW#"
+        ),
+        PetEmote.INVITE_SNACK to bubble(
+            "#WWWRWWW#",
+            "#WOOOOOW#",
+            "#WOOOOOW#",
+            "#WWDDDWW#",
+            "#WWDDDWW#"
+        ),
+        PetEmote.INVITE_BALL to bubble(
+            "#WW###WW#",
+            "#W#WRW#W#",
+            "#W#RRR#W#",
+            "#W#RBR#W#",
+            "#WW###WW#"
+        ),
+        PetEmote.INVITE_ROCK to bubble(
+            "#WWCCCWW#",
+            "#WBWWWBW#",
+            "#BWWBWWB#",
+            "#WBWWWBW#",
+            "#WWWWWWW#"
         )
     )
 

@@ -174,7 +174,17 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.UMBRELLA_BLUE,
             PetProp.UMBRELLA_RED,
             PetProp.PORTAL_UFO_EMERGE,
-            PetProp.PORTAL_UFO_RETREAT
+            PetProp.PORTAL_UFO_RETREAT,
+            PetProp.ASTRONAUT_HELMET,
+            PetProp.EXPLORER_HAT,
+            PetProp.BED_HEAD
+        )
+
+        private val BT_CONFLICTING_PROPS = setOf(
+            PetProp.HEADPHONES,
+            PetProp.HEADPHONES_OFF,
+            PetProp.ASTRONAUT_HELMET,
+            PetProp.CARDBOARD_BOX_CLOSED
         )
 
         private val EYES_CONFLICTING_PROPS = setOf(
@@ -268,18 +278,37 @@ class SpriteRenderer : PetSpriteProvider {
             }
 
             // 3. Modular outfit overlay (tracks vertical head squish & suppresses on collisions)
-            if (shouldRenderOutfit(appearance)) {
-                val outfitOverlay = OutfitSprites.OVERLAYS[appearance.outfit]
-                if (outfitOverlay != null) {
-                    val headShiftY = if (outfitOverlay.tracksHeadOffset) (body.faceTop - 10).coerceIn(-3, 4) else 0
-                    val shiftX = (body.faceLeft - 6).coerceIn(-2, 2)
-                    applyOutfit(raw, outfitOverlay, shiftX, headShiftY)
-                }
+            val outfitRendered = shouldRenderOutfit(appearance)
+            val outfitOverlay = if (outfitRendered) OutfitSprites.OVERLAYS[appearance.outfit] else null
+            if (outfitOverlay != null) {
+                val headShiftY = if (outfitOverlay.tracksHeadOffset) (body.faceTop - 10).coerceIn(-3, 4) else 0
+                val shiftX = (body.faceLeft - 6).coerceIn(-2, 2)
+                applyOutfit(raw, outfitOverlay, shiftX, headShiftY)
             }
 
-            // 4. Primary and secondary prop overlays
-            applyProp(raw, findPropOverlay(appearance.prop))
-            applyProp(raw, findPropOverlay(appearance.secondaryProp))
+            // 3b. Live Bluetooth headphones overlay (full headband or earcups-only if headwear active)
+            if (appearance.wearBluetoothHeadphones &&
+                appearance.pose !in OUTFIT_SUPPRESSING_POSES &&
+                appearance.prop !in BT_CONFLICTING_PROPS &&
+                appearance.secondaryProp !in BT_CONFLICTING_PROPS &&
+                outfitOverlay?.slot != OutfitSlot.BODY
+            ) {
+                val hasHeadwear = outfitOverlay?.slot == OutfitSlot.HEAD ||
+                    appearance.prop in HEAD_CONFLICTING_PROPS ||
+                    appearance.secondaryProp in HEAD_CONFLICTING_PROPS
+                val btOverlay = if (hasHeadwear) {
+                    OutfitSprites.BLUETOOTH_HEADPHONES_EARCUPS_ONLY
+                } else {
+                    OutfitSprites.BLUETOOTH_HEADPHONES_FULL
+                }
+                val headShiftY = (body.faceTop - 10).coerceIn(-3, 4)
+                val shiftX = (body.faceLeft - 6).coerceIn(-2, 2)
+                applyOutfit(raw, btOverlay, shiftX, headShiftY)
+            }
+
+            // 4. Primary and secondary prop overlays (with optional 2-3 frame pop-in/out offset)
+            applyProp(raw, findPropOverlay(appearance.prop), appearance.propTransitionStage)
+            applyProp(raw, findPropOverlay(appearance.secondaryProp), appearance.propTransitionStage)
 
             // 5. Optional micro-offset inside the 24x24 frame
             val dx = appearance.offsetXpx
@@ -321,10 +350,22 @@ class SpriteRenderer : PetSpriteProvider {
             }
         }
 
-        private fun applyProp(buffer: IntArray, overlay: PropOverlay?) {
+        private fun applyProp(
+            buffer: IntArray,
+            overlay: PropOverlay?,
+            transitionStage: Int = 0
+        ) {
             if (overlay == null) return
+            val yOffset = when (transitionStage) {
+                1 -> 2
+                2 -> 1
+                else -> 0
+            }
             overlay.rows.forEachIndexed { rIdx, row ->
-                val targetY = overlay.topRow + rIdx
+                if (transitionStage == 1 && overlay.rows.size >= 3 && rIdx == 0) {
+                    return@forEachIndexed
+                }
+                val targetY = overlay.topRow + rIdx + yOffset
                 if (targetY !in 0 until GRID_SIZE) return@forEachIndexed
                 for (cIdx in row.indices) {
                     val color = PetPalette.charToColor(row[cIdx])

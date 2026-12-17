@@ -207,4 +207,37 @@ object OutfitSprites {
             ".###......###."
         )
     )
+
+    val BLUETOOTH_HEADPHONES_FULL: OutfitOverlay = OutfitOverlay(
+        slot = OutfitSlot.HEAD,
+        topRow = 5,
+        leftCol = 0,
+        rows = listOf(
+            ".....##############.....",
+            "...##GGGGGGGGGGGGGG##...",
+            "..#G#..............#G#..",
+            ".#G#................#G#.",
+            ".#G#................#G#.",
+            "####................####",
+            "#BI#................#IB#",
+            "#BI#................#IB#",
+            "#BB#................#BB#",
+            "###..................###"
+        ),
+        tracksHeadOffset = true
+    )
+
+    val BLUETOOTH_HEADPHONES_EARCUPS_ONLY: OutfitOverlay = OutfitOverlay(
+        slot = OutfitSlot.HEAD,
+        topRow = 10,
+        leftCol = 0,
+        rows = listOf(
+            "####................####",
+            "#BI#................#IB#",
+            "#BI#................#IB#",
+            "#BB#................#BB#",
+            "###..................###"
+        ),
+        tracksHeadOffset = true
+    )
 }

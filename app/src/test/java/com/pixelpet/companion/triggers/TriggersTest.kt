@@ -229,11 +229,11 @@ class TriggersTest {
         assertEquals(PetOutfit.BEANIE, SeasonAndHolidayResolver.nextOutfit(PetOutfit.BASEBALL_CAP))
         assertEquals(PetOutfit.BASEBALL_CAP, SeasonAndHolidayResolver.nextOutfit(PetOutfit.PARTY_HAT))
 
-        // Action bar registry contains all 9 actions & formats status header cleanly
+        // Action bar registry contains all 11 actions & formats status header cleanly
         val actions = com.pixelpet.companion.ui.PetActionBarRegistry.ACTIONS
-        assertEquals(9, actions.size)
+        assertEquals(11, actions.size)
         assertEquals(
-            setOf("nap", "skip", "coin", "dice", "rps", "oracle", "pet_snack", "outfit", "trick"),
+            setOf("nap", "skip", "coin", "dice", "rps", "oracle", "pet_snack", "outfit", "trick", "ball", "zero_g"),
             actions.map { it.id }.toSet()
         )
         assertEquals(
@@ -309,17 +309,20 @@ class TriggersTest {
         reunion.onScreenOff(nightOff + 50L * 60_000L, zone)
         assertFalse(reunion.onUnlock(nightOff + 95L * 60_000L, nextDay, localHour = 8))
 
-        // DailyEventTracker: 1 gift/day + alternating Chick/Kitten mini-visitor 1x/day
+        // DailyEventTracker: 1 gift/day + alternating Chick/Kitten mini-visitor 1x/day + morning sync 1x/day
         var lastGiftDate = ""
         var lastVisitorDate = ""
         var lastVisitorKind: VisitorKind? = null
+        var lastMorningSyncDate = ""
         val daily = DailyEventTracker(
             loadLastGiftDateIso = { lastGiftDate },
             saveLastGiftDateIso = { lastGiftDate = it },
             loadLastVisitorDateIso = { lastVisitorDate },
             saveLastVisitorDateIso = { lastVisitorDate = it },
             loadLastVisitorKind = { lastVisitorKind },
-            saveLastVisitorKind = { lastVisitorKind = it }
+            saveLastVisitorKind = { lastVisitorKind = it },
+            loadLastMorningSyncDateIso = { lastMorningSyncDate },
+            saveLastMorningSyncDateIso = { lastMorningSyncDate = it }
         )
 
         val dayA = LocalDate.of(2026, 12, 16)
@@ -342,5 +345,122 @@ class TriggersTest {
         daily.markVisitorSpawnedToday(dayB, secondKind)
         assertEquals(VisitorKind.CHICK, daily.nextVisitorKind())
         assertTrue(daily.canSpawnVisitorToday(dayC))
+
+        assertTrue(daily.canTriggerMorningSyncToday(dayA))
+        daily.markMorningSyncTriggeredToday(dayA)
+        assertFalse(daily.canTriggerMorningSyncToday(dayA))
+        assertTrue(daily.canTriggerMorningSyncToday(dayB))
+    }
+
+    @Test
+    fun lightSensorClassifierGentleRockingAndContinuousTiltWorkCleanly() {
+        val light = LightSensorClassifier()
+        // Ambient room light -> sudden shadow (<5 lx) -> Peekaboo reveal within 1..8s
+        assertNull(light.onLuxSample(180f, 1_000L, isEveningOrNight = false))
+        assertEquals(LightSignal.SHADOW_START, light.onLuxSample(2.0f, 2_000L, isEveningOrNight = false))
+        assertEquals(LightSignal.PEEKABOO_REVEAL, light.onLuxSample(140f, 3_500L, isEveningOrNight = false))
+
+        // Prolonged darkness in evening -> initial shadow reaction, then DARK_EXPLORE after >= 45s
+        assertEquals(LightSignal.SHADOW_START, light.onLuxSample(1.5f, 15_000L, isEveningOrNight = true))
+        assertEquals(LightSignal.DARK_EXPLORE, light.onLuxSample(1.5f, 65_000L, isEveningOrNight = true))
+
+        // Bright sun (> 15,000 lx)
+        assertEquals(LightSignal.BRIGHT_SUN, light.onLuxSample(18_500f, 70_000L, isEveningOrNight = false))
+
+        // Gentle rocking: smooth low-G left-right oscillations over ~1.6s trigger rocking without sharp G spikes
+        val rock = GentleRockDetector()
+        assertFalse(rock.onSample(3.0f, 9.2f, 1.0f, 1_000L))
+        assertFalse(rock.onSample(-3.0f, 9.2f, 1.0f, 1_550L))
+        assertFalse(rock.onSample(3.0f, 9.2f, 1.0f, 2_100L))
+        assertTrue(rock.onSample(-3.0f, 9.2f, 1.0f, 2_650L))
+        // Sharp G-spike rejects rocking
+        assertFalse(rock.onSample(24.0f, 9.2f, 1.0f, 20_000L))
+
+        // Continuous normalized tilt X for ball physics
+        assertEquals(0f, TiltDetector.computeNormalizedTiltX(0.2f, 9.7f, 0.2f), 0.001f)
+        assertEquals(0f, TiltDetector.computeNormalizedTiltX(5.0f, 0.5f, 9.5f), 0.001f)
+        assertTrue(TiltDetector.computeNormalizedTiltX(5.4f, 7.5f, 1.0f) < -0.5f)
+        assertTrue(TiltDetector.computeNormalizedTiltX(-5.4f, 7.5f, 1.0f) > 0.5f)
+    }
+
+    @Test
+    fun volumeButtonFastChargeAndPrivacySafeClipboardDetectorsWorkAccurately() {
+        // Volume rapid tap & max volume (100%)
+        val volTracker = VolumeButtonTracker()
+        assertNull(volTracker.onVolumeEvent(5, 15, 1_000L))
+        assertNull(volTracker.onVolumeEvent(6, 15, 1_250L))
+        assertEquals(VolumeSignal.RAPID_TAP, volTracker.onVolumeEvent(7, 15, 1_500L))
+        assertEquals(VolumeSignal.MAX_VOLUME, volTracker.onVolumeEvent(15, 15, 5_000L))
+
+        // Fast charge detection via AC + >= ~15W current*voltage (handles both + and - uA conventions)
+        assertFalse(
+            FastChargeDetector.isFastCharging(
+                plugged = android.os.BatteryManager.BATTERY_PLUGGED_USB,
+                voltageMv = 5_000,
+                currentNowRaw = 500_000
+            )
+        )
+        assertTrue(
+            FastChargeDetector.isFastCharging(
+                plugged = android.os.BatteryManager.BATTERY_PLUGGED_AC,
+                voltageMv = 9_000,
+                currentNowRaw = 2_400_000
+            )
+        )
+        assertTrue(
+            FastChargeDetector.isFastCharging(
+                plugged = android.os.BatteryManager.BATTERY_PLUGGED_AC,
+                voltageMv = 5_000,
+                currentNowRaw = -3_400_000
+            )
+        )
+
+        // Screenshot, Media package, Clock alarm & Privacy-safe visual Copy/Paste heuristics
+        assertTrue(ClipboardActionDetector.detectScreenshotWindow("com.samsung.android.app.smartcapture", "CaptureActivity"))
+        assertTrue(ClipboardActionDetector.detectMediaNotificationPackage("com.spotify.music"))
+        assertFalse(ClipboardActionDetector.detectMediaNotificationPackage("com.pixelpet.companion"))
+        assertTrue(ClipboardActionDetector.detectClockAlarmAlertWindow("com.sec.android.app.clockpackage", "AlarmAlertActivity"))
+
+        assertEquals(
+            ClipboardVisualSignal.COPY,
+            ClipboardActionDetector.detectClipboardVisualEvent(
+                isWindowOrClickEvent = true,
+                isTextChangedEvent = false,
+                packageName = "com.example.editor",
+                className = "Button",
+                shortActionLabel = "Kopieren",
+                addedCount = 0,
+                removedCount = 0,
+                isPassword = false,
+                hasCopiedPaper = false
+            )
+        )
+        assertEquals(
+            ClipboardVisualSignal.PASTE,
+            ClipboardActionDetector.detectClipboardVisualEvent(
+                isWindowOrClickEvent = true,
+                isTextChangedEvent = false,
+                packageName = "com.example.editor",
+                className = "Button",
+                shortActionLabel = "Einfügen",
+                addedCount = 0,
+                removedCount = 0,
+                isPassword = false,
+                hasCopiedPaper = true
+            )
+        )
+        assertNull(
+            ClipboardActionDetector.detectClipboardVisualEvent(
+                isWindowOrClickEvent = false,
+                isTextChangedEvent = true,
+                packageName = "com.example.editor",
+                className = "EditText",
+                shortActionLabel = null,
+                addedCount = 12,
+                removedCount = 0,
+                isPassword = true,
+                hasCopiedPaper = true
+            )
+        )
     }
 }

@@ -13,16 +13,24 @@ import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetWorldState
 
+import com.pixelpet.companion.triggers.ClipboardActionDetector
+import com.pixelpet.companion.triggers.ClipboardVisualSignal
+
 /**
  * Privacy-first AccessibilityService:
  * - Reads ONLY structural window geometry, focus flags, and foreground package names.
- * - NEVER reads or logs AccessibilityEvent.text, nodeInfo.text, or notification text.
+ * - NEVER reads or logs AccessibilityEvent.text content, ClipboardManager, or notification text.
  * - Ignores own package notifications to prevent self-notification feedback loops.
  */
 class PetAccessibilityService : AccessibilityService() {
 
     private var lastInspectUptimeMs = 0L
     private var cachedPackageName = ""
+    private var hasCopiedPaperVisual = false
+    private var isClockAlarmOverlayShowing = false
+    private var lastScreenshotPulseMs = 0L
+    private var lastMediaNotifPulseMs = 0L
+    private var lastClipboardPulseMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -33,6 +41,8 @@ class PetAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val now = SystemClock.uptimeMillis()
+        val pkg = event.packageName?.toString()
+        val cls = event.className?.toString()
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
@@ -40,6 +50,25 @@ class PetAccessibilityService : AccessibilityService() {
                 if (now - lastInspectUptimeMs >= INSPECT_THROTTLE_MS) {
                     inspectActiveWindows(force = false)
                 }
+                return
+            }
+
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                val shortLabel = event.text?.firstOrNull()?.toString()
+                    ?.takeIf { it.length <= 24 }
+                    ?: event.contentDescription?.toString()?.takeIf { it.length <= 24 }
+                val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
+                    isWindowOrClickEvent = true,
+                    isTextChangedEvent = false,
+                    packageName = pkg,
+                    className = cls,
+                    shortActionLabel = shortLabel,
+                    addedCount = 0,
+                    removedCount = 0,
+                    isPassword = false,
+                    hasCopiedPaper = hasCopiedPaperVisual
+                )
+                emitClipboardSignalIfNeeded(clipSignal, now)
                 return
             }
 
@@ -51,17 +80,36 @@ class PetAccessibilityService : AccessibilityService() {
                 if (!isPwd) {
                     PetWorldState.recordTypingEvent(now)
                 }
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                    val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
+                        isWindowOrClickEvent = false,
+                        isTextChangedEvent = true,
+                        packageName = pkg,
+                        className = cls,
+                        shortActionLabel = null,
+                        addedCount = event.addedCount,
+                        removedCount = event.removedCount,
+                        isPassword = isPwd,
+                        hasCopiedPaper = hasCopiedPaperVisual
+                    )
+                    emitClipboardSignalIfNeeded(clipSignal, now)
+                }
                 if (now - lastInspectUptimeMs >= TYPING_INSPECT_THROTTLE_MS) {
-                    inspectFocusedLedgeOnly(src, event.packageName?.toString())
+                    inspectFocusedLedgeOnly(src, pkg)
                     inspectActiveWindows(force = false)
                 }
                 return
             }
 
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
-                val pkg = event.packageName?.toString()
                 if (!pkg.isNullOrBlank() && pkg != packageName) {
                     PetWorldState.recordNotificationEvent(now)
+                    if (ClipboardActionDetector.detectMediaNotificationPackage(pkg) &&
+                        now - lastMediaNotifPulseMs >= MEDIA_NOTIF_THROTTLE_MS
+                    ) {
+                        lastMediaNotifPulseMs = now
+                        PetWorldState.recordMediaTrackChangedEvent()
+                    }
                 }
                 return
             }
@@ -69,7 +117,7 @@ class PetAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
                 val src = event.source
                 PetWorldState.updatePasswordFocus(src?.isPassword == true)
-                inspectFocusedLedgeOnly(src, event.packageName?.toString())
+                inspectFocusedLedgeOnly(src, pkg)
                 inspectActiveWindows(force = true)
                 return
             }
@@ -77,8 +125,51 @@ class PetAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    if (ClipboardActionDetector.detectScreenshotWindow(pkg, cls) &&
+                        now - lastScreenshotPulseMs >= SCREENSHOT_THROTTLE_MS
+                    ) {
+                        lastScreenshotPulseMs = now
+                        PetWorldState.recordScreenshotEvent()
+                    }
+                    val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
+                        isWindowOrClickEvent = true,
+                        isTextChangedEvent = false,
+                        packageName = pkg,
+                        className = cls,
+                        shortActionLabel = null,
+                        addedCount = 0,
+                        removedCount = 0,
+                        isPassword = false,
+                        hasCopiedPaper = hasCopiedPaperVisual
+                    )
+                    emitClipboardSignalIfNeeded(clipSignal, now)
+
+                    val alarmAlertNow = ClipboardActionDetector.detectClockAlarmAlertWindow(pkg, cls)
+                    if (alarmAlertNow) {
+                        isClockAlarmOverlayShowing = true
+                    } else if (isClockAlarmOverlayShowing) {
+                        isClockAlarmOverlayShowing = false
+                        PetWorldState.recordAlarmDismissedEvent()
+                    }
+                }
                 val force = event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 inspectActiveWindows(force = force)
+            }
+        }
+    }
+
+    private fun emitClipboardSignalIfNeeded(signal: ClipboardVisualSignal?, now: Long) {
+        if (signal == null || now - lastClipboardPulseMs < CLIPBOARD_THROTTLE_MS) return
+        lastClipboardPulseMs = now
+        when (signal) {
+            ClipboardVisualSignal.COPY -> {
+                hasCopiedPaperVisual = true
+                PetWorldState.recordClipboardVisualEvent(isPaste = false)
+            }
+            ClipboardVisualSignal.PASTE -> {
+                hasCopiedPaperVisual = false
+                PetWorldState.recordClipboardVisualEvent(isPaste = true)
             }
         }
     }
@@ -86,6 +177,8 @@ class PetAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        hasCopiedPaperVisual = false
+        isClockAlarmOverlayShowing = false
         PetWorldState.resetAccessibilityState()
         super.onDestroy()
     }
@@ -222,5 +315,8 @@ class PetAccessibilityService : AccessibilityService() {
     companion object {
         private const val INSPECT_THROTTLE_MS = 180L
         private const val TYPING_INSPECT_THROTTLE_MS = 120L
+        private const val SCREENSHOT_THROTTLE_MS = 3_000L
+        private const val MEDIA_NOTIF_THROTTLE_MS = 4_000L
+        private const val CLIPBOARD_THROTTLE_MS = 1_500L
     }
 }

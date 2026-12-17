@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel-Pet</string>
     <string name="dashboard_title">Pixel-Pet</string>
-    <string name="dashboard_subtitle">v0.6.0 · Lebendiger Begleiter · Android 17</string>
+    <string name="dashboard_subtitle">v0.7.0 · Aktiver Mitbewohner &amp; Polish · Android 17</string>
 
     <string name="service_badge_running">Aktiv</string>
     <string name="service_badge_paused">Pausiert</string>
@@ -51,14 +51,14 @@
     <string name="desc_touch_interaction">Standardmäßig AUS (100 % klickdurchlässig). Im Tastatur-Modus bleibt Klickdurchlässigkeit immer aktiv.</string>
 
     <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
-    <string name="label_homebase_triggers">Kamera-, S-Pen-, App- &amp; Hardware-Trigger</string>
-    <string name="desc_homebase_triggers">S-Pen, Kamera-Check, Taschenlampe, Bluetooth, Flugmodus, DND, Akku-Warnung/-Ritual, Entsperren, Benachrichtigungen, Trink-Hinweis, Lesen &amp; Späte-Nacht-Empathie.</string>
+    <string name="label_homebase_triggers">Kamera-, Licht-, Anruf-, BT- &amp; App-Trigger</string>
+    <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Kuckuck-Lichtspiel, Anruf-/Lautstärke-/Skip-Reaktion, Screenshot, Copy-Zettel, S-Pen, Schnellladen, Morgen-Kaffee &amp; Tagesrhythmus.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>
     <string name="desc_keyboard_mode">6 Tipp-Varianten (Bongo-Cat, Laptop, Notizblock, Pompons, Taktstock), Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
     <string name="label_music_headphones">Musik-Modus</string>
     <string name="desc_music_headphones">Fest in der Statusleisten-Zone: Kopfhörer, Boombox, Singen, Bongos, Luftgitarre, Mini-DJ, Dirigent &amp; Sonnenbrillen-Vibe.</string>
     <string name="label_shake_reaction">Schüttel-Reaktion</string>
-    <string name="desc_shake_reaction">Sparsam nur bei aktivem Display: kräftiges Schütteln sorgt für schwindelige Augen (@_@).</string>
+    <string name="desc_shake_reaction">Sparsam nur bei aktivem Display: kräftiges Schütteln sorgt für schwindelige Augen (@_@); sanftes Wiegen beruhigt (- -).</string>
     <string name="label_night_mode">Nachtmodus (Schlafmütze)</string>
     <string name="desc_night_mode">Zwischen 23:30 und 06:00 Uhr mit kleiner Schlafmütze, Abend-Laderitual (ab 22:30), schnelleren Nickerchen &amp; Nacht-Empathie.</string>
     <string name="label_fullscreen_auto_hide">Vollbild-Auto-Hide</string>
@@ -66,7 +66,7 @@
     <string name="label_portrait_popcorn">Social-Video- &amp; Popcorn-Modus</string>
     <string name="desc_portrait_popcorn">Bleibt in TikTok, Reels &amp; Shorts fest in der Statusleiste mit Popcorn, Drink, 3D-Brille, Kissen &amp; Kichern.</string>
     <string name="label_micro_rare_events">Wohnzimmer, Outfits &amp; Sprechblasen</string>
-    <string name="desc_micro_rare_events">Viele Wohnzimmer-Aktivitäten (Staffelei, Trampolin, Seifenblasen, Skateboard, Lagerfeuer u. v. m.), Outfits, Mini-Besucher &amp; Portal-Events.</string>
+    <string name="desc_micro_rare_events">Viele Wohnzimmer-Aktivitäten (Staffelei, Trampolin, Seifenblasen, Skateboard, Lagerfeuer u. v. m.), Einladungen, Mini-Besucher &amp; Portal-Events.</string>
 
     <string name="label_live_weather">Live-Wetter aktiv</string>
     <string name="desc_live_weather">Datensparsam über Open-Meteo (max. 1× pro Stunde, ohne GPS &amp; ohne API-Key): Schirm bei Regen, Wind, Gewitter, Schneemann &amp; Sonne.</string>
@@ -79,7 +79,7 @@
     <string name="weather_status_not_found">Ort nicht gefunden oder offline.</string>
 
     <string name="controls_title">Steuerung</string>
-    <string name="controls_hint">Tipp: Im Quick-Settings-Menü öffnet ein Tippen auf „Pixel-Pet“ direkt die schwebende Aktionsleiste (Nickerchen, Münzwurf, Würfel, Orakel, Snacks, Outfit &amp; Tricks).</string>
+    <string name="controls_hint">Tipp: Im Quick-Settings-Menü öffnet ein Tippen auf „Pixel-Pet“ direkt die Aktionsleiste (Ball werfen, Zero-G, Nickerchen, Spiele, Snacks &amp; Outfit).</string>
     <string name="btn_start_pet">Pixel-Pet starten</string>
     <string name="btn_stop_pet">Pixel-Pet stoppen</string>
     <string name="btn_pause_pet">Pausieren</string>

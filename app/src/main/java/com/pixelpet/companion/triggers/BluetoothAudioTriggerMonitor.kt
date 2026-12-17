@@ -9,9 +9,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 
+import com.pixelpet.companion.state.PetWorldState
+
 /**
- * Monitors newly connected Bluetooth audio headphones/speakers via AudioManager.AudioDeviceCallback.
- * Snapshots existing devices on registration so only genuine new connections trigger reactions.
+ * Monitors Bluetooth audio headphones/earbuds/speakers via AudioManager.AudioDeviceCallback.
+ * Holds live connection state in [PetWorldState.bluetoothAudioConnected] and emits
+ * connect/disconnect events so the companion wears live pixel headphones seamlessly.
  */
 class BluetoothAudioTriggerMonitor(
     context: Context,
@@ -28,6 +31,7 @@ class BluetoothAudioTriggerMonitor(
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             val devices = addedDevices ?: return
+            val wasConnected = knownBtDeviceIds.isNotEmpty()
             var newBtConnected = false
             for (device in devices) {
                 if (device.isSink && isBluetoothAudioType(device.type)) {
@@ -36,7 +40,10 @@ class BluetoothAudioTriggerMonitor(
                     }
                 }
             }
+            val nowConnected = knownBtDeviceIds.isNotEmpty()
+            PetWorldState.setBluetoothAudioConnected(nowConnected)
             if (newBtConnected) {
+                onTrigger(TriggerEvent.BluetoothAudioStateChanged(connected = true, changedNow = !wasConnected))
                 val now = SystemClock.uptimeMillis()
                 if (now - lastTriggerMs >= COOLDOWN_MS) {
                     lastTriggerMs = now
@@ -47,8 +54,14 @@ class BluetoothAudioTriggerMonitor(
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
             val devices = removedDevices ?: return
+            val wasConnected = knownBtDeviceIds.isNotEmpty()
             for (device in devices) {
                 knownBtDeviceIds.remove(device.id)
+            }
+            val nowConnected = knownBtDeviceIds.isNotEmpty()
+            PetWorldState.setBluetoothAudioConnected(nowConnected)
+            if (wasConnected && !nowConnected) {
+                onTrigger(TriggerEvent.BluetoothAudioStateChanged(connected = false, changedNow = true))
             }
         }
     }
@@ -65,11 +78,14 @@ class BluetoothAudioTriggerMonitor(
         runCatching {
             val currentOutputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             for (d in currentOutputs) {
-                if (isBluetoothAudioType(d.type)) {
+                if (d.isSink && isBluetoothAudioType(d.type)) {
                     knownBtDeviceIds.add(d.id)
                 }
             }
         }
+        val isConnected = knownBtDeviceIds.isNotEmpty()
+        PetWorldState.setBluetoothAudioConnected(isConnected)
+        onTrigger(TriggerEvent.BluetoothAudioStateChanged(connected = isConnected, changedNow = false))
         runCatching { manager.registerAudioDeviceCallback(deviceCallback, mainHandler) }
     }
 
@@ -77,6 +93,7 @@ class BluetoothAudioTriggerMonitor(
         if (!started) return
         started = false
         knownBtDeviceIds.clear()
+        PetWorldState.setBluetoothAudioConnected(false)
         runCatching { audioManager?.unregisterAudioDeviceCallback(deviceCallback) }
     }
 

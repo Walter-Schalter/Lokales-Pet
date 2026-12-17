@@ -148,6 +148,23 @@ object TriggerBehaviors {
             )
         ),
         BehaviorDefinition(
+            id = "notif_banner_peek",
+            category = BehaviorCategory.NOTIFICATION,
+            targetState = PetState.NOTIFICATION_REACT,
+            minDurationMs = 2_000L,
+            maxDurationMs = 2_400L,
+            cooldownMs = 8_000L,
+            weight = 2.2,
+            frameIntervalMs = 180L,
+            loopKeyframes = false,
+            defaultEmote = com.pixelpet.companion.engine.PetEmote.EXCLAMATION,
+            keyframes = listOf(
+                kf(PetPose.WALK_A, PetEmotion.ATTENTIVE, durationMs = 360L),
+                kf(PetPose.PEEK_BANNER_DOWN, PetEmotion.CURIOUS, eyeLook = EyeLookDirection.DOWN, durationMs = 1_200L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, durationMs = 600L)
+            )
+        ),
+        BehaviorDefinition(
             id = "notif_envelope",
             category = BehaviorCategory.NOTIFICATION,
             targetState = PetState.NOTIFICATION_REACT,
@@ -813,8 +830,8 @@ object TriggerBehaviors {
             frameIntervalMs = 240L,
             defaultEmote = com.pixelpet.companion.engine.PetEmote.QUESTION,
             keyframes = listOf(
-                kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.LEFT, durationMs = 500L),
-                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.RIGHT, durationMs = 500L)
+                kf(PetPose.KNOCK_GLASS, PetEmotion.CURIOUS, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.RIGHT, durationMs = 480L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.ANTENNA_SEARCH, secondaryProp = PetProp.QUESTION_MARK, direction = PetDirection.RIGHT, durationMs = 480L)
             )
         )
     )

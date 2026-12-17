@@ -16,7 +16,8 @@ class SpriteRendererTest {
 
     @Test
     fun allPosesAre24x24WithValidPaletteAndUnbrokenBlackOutline() {
-        assertEquals(54, PetPose.values().size)
+        // 56 crisp Chibi poses including banner peek & peace sign
+        assertEquals(56, PetPose.values().size)
         val validChars = PetPalette.VALID_CHARS
         val dirs = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
@@ -153,7 +154,7 @@ class SpriteRendererTest {
             overlay!!
             assertTrue("$outfit topRow < 0", overlay.topRow >= 0)
             assertTrue("$outfit extends past bottom", overlay.topRow + overlay.rows.size <= SpritePalette.GRID_SIZE)
-            assertTrue("$outfit leftCol < 0", overlay.leftCol >= 0)
+            assertTrue("$outfit leftCol < 0", overlay.leftCol < 0 == false)
             overlay.rows.forEachIndexed { idx, row ->
                 assertTrue("$outfit row $idx exceeds width 24", overlay.leftCol + row.length <= SpritePalette.GRID_SIZE)
                 row.forEach { ch -> assertTrue("Invalid char '$ch' in $outfit", ch in validChars) }
@@ -196,6 +197,11 @@ class SpriteRendererTest {
                 PetAppearance(pose = PetPose.IDLE, prop = PetProp.CHEF_PAN_DOWN, outfit = PetOutfit.PARTY_HAT)
             )
         )
+        assertFalse(
+            SpriteRenderer.shouldRenderOutfit(
+                PetAppearance(pose = PetPose.IDLE, prop = PetProp.ASTRONAUT_HELMET, outfit = PetOutfit.PARTY_HAT)
+            )
+        )
 
         val pixels = SpriteRenderer.composePixels(
             PetAppearance(
@@ -212,9 +218,54 @@ class SpriteRendererTest {
     }
 
     @Test
+    fun liveBluetoothHeadphonesLayerCleanlyAndRespectHelmetsWhilePropsTransitionSmoothly() {
+        val barePixels = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY)
+        )
+        val btPixels = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY, wearBluetoothHeadphones = true)
+        )
+        assertFalse("BT headphones must visibly layer onto bare head", barePixels.contentEquals(btPixels))
+        assertTrue(btPixels.any { it == PetPalette.STEEL_BLUE })
+
+        // Combining with headwear keeps the hat cleanly while adding earcups
+        val hatOnly = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, outfit = PetOutfit.PARTY_HAT)
+        )
+        val hatWithBt = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, outfit = PetOutfit.PARTY_HAT, wearBluetoothHeadphones = true)
+        )
+        assertFalse("BT earcups should layer cleanly under/beside headwear", hatOnly.contentEquals(hatWithBt))
+        assertTrue("Hat colors should remain visible alongside BT earcups", hatWithBt.any { it == PetPalette.HONEY_YELLOW })
+
+        // Astronaut helmet supersedes live BT headphones to preserve helmet silhouette
+        val astroNoBt = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, prop = PetProp.ASTRONAUT_HELMET, wearBluetoothHeadphones = false)
+        )
+        val astroWithBt = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, prop = PetProp.ASTRONAUT_HELMET, wearBluetoothHeadphones = true)
+        )
+        assertTrue("Astronaut helmet must suppress conflicting BT overlay", astroNoBt.contentEquals(astroWithBt))
+
+        // Prop pop-in transition stages offset props smoothly before full scale
+        val propSteady = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, prop = PetProp.LAPTOP, propTransitionStage = 0)
+        )
+        val propStage1 = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, prop = PetProp.LAPTOP, propTransitionStage = 1)
+        )
+        val propStage2 = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, prop = PetProp.LAPTOP, propTransitionStage = 2)
+        )
+        assertFalse(propSteady.contentEquals(propStage1))
+        assertFalse(propSteady.contentEquals(propStage2))
+        assertFalse(propStage1.contentEquals(propStage2))
+    }
+
+    @Test
     fun allEmoteSpeechBubblesAre9x9ValidPaletteAndNonMirroredGlyphs() {
         val emotes = PetEmote.values().filter { it != PetEmote.NONE }
-        assertEquals(7, emotes.size)
+        assertEquals(11, emotes.size)
         assertEquals(emotes.toSet(), EmoteSprites.allDefinedEmotes())
 
         val validChars = PetPalette.VALID_CHARS

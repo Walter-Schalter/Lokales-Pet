@@ -305,7 +305,12 @@ class BehaviorDirector(
             BehaviorCategory.ATTENTION,
             BehaviorCategory.ACTION_BAR,
             BehaviorCategory.SPEN,
-            BehaviorCategory.RITUAL -> base
+            BehaviorCategory.RITUAL,
+            BehaviorCategory.LIGHT_REACTION,
+            BehaviorCategory.CALL_COMPANION,
+            BehaviorCategory.CLIPBOARD_COURIER,
+            BehaviorCategory.INVITATION,
+            BehaviorCategory.APP_CAMERA -> base
             else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }
@@ -319,9 +324,13 @@ class BehaviorDirector(
         val baseMin = 4_500L
         val baseMax = 9_500L
         val base = baseMin + random.nextLong(baseMax - baseMin + 1L)
-        val nightFactor = if (nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT) 1.5f else 1.0f
+        val circadianRest = when (circadianPhaseForSlot(timeSlot)) {
+            CircadianPhase.MORNING_COZY -> 1.22f
+            CircadianPhase.DAYTIME_ACTIVE -> 1.0f
+            CircadianPhase.LATE_EVENING_CALM -> if (nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT) 1.55f else 1.35f
+        }
         val quietFactor = if (quietMode) 1.3f else 1.0f
-        return (base * activityLevel.pauseScale * nightFactor * quietFactor).toLong().coerceAtLeast(2_200L)
+        return (base * activityLevel.pauseScale * circadianRest * quietFactor).toLong().coerceAtLeast(2_200L)
     }
 
     fun shouldEnterSleep(
@@ -376,7 +385,15 @@ class BehaviorDirector(
             candidates.any { it.id !in history } -> candidates.filter { it.id !in history }
             else -> candidates
         }
-        val chosen = weightedRandom(pool, timeSlot, mood, season, holiday, quietMode) ?: return null
+        val chosen = weightedRandom(
+            pool = pool,
+            timeSlot = timeSlot,
+            mood = mood,
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode,
+            applyCircadian = true
+        ) ?: return null
         history.addLast(chosen.id)
         while (history.size > maxHistory) {
             history.removeFirst()
@@ -415,7 +432,15 @@ class BehaviorDirector(
             offCooldown.isNotEmpty() -> offCooldown
             else -> candidates
         }
-        val chosen = weightedRandom(pool, timeSlot, mood, season, holiday, quietMode) ?: return null
+        val chosen = weightedRandom(
+            pool = pool,
+            timeSlot = timeSlot,
+            mood = mood,
+            season = season,
+            holiday = holiday,
+            quietMode = quietMode,
+            applyCircadian = false
+        ) ?: return null
         if (maxHistory > 0) {
             history.addLast(chosen.id)
             while (history.size > maxHistory) {
@@ -431,18 +456,26 @@ class BehaviorDirector(
         mood: DailyMood,
         season: Season?,
         holiday: Holiday,
-        quietMode: Boolean
+        quietMode: Boolean,
+        applyCircadian: Boolean
     ): BehaviorDefinition? {
         if (pool.isEmpty()) return null
         if (pool.size == 1) return pool.first()
 
+        val circadianPhase = circadianPhaseForSlot(timeSlot)
+        fun score(def: BehaviorDefinition): Double {
+            val base = def.effectiveWeight(timeSlot, mood, season, holiday, quietMode)
+            val mult = if (applyCircadian) circadianWeightMultiplier(def, circadianPhase) else 1.0
+            return (base * mult).coerceAtLeast(0.01)
+        }
+
         var totalWeight = 0.0
         for (def in pool) {
-            totalWeight += def.effectiveWeight(timeSlot, mood, season, holiday, quietMode).coerceAtLeast(0.01)
+            totalWeight += score(def)
         }
         var roll = random.nextDouble() * totalWeight
         for (def in pool) {
-            roll -= def.effectiveWeight(timeSlot, mood, season, holiday, quietMode).coerceAtLeast(0.01)
+            roll -= score(def)
             if (roll <= 0.0) return def
         }
         return pool.last()
@@ -457,6 +490,12 @@ class BehaviorDirector(
         lastExecutedMs[def.id] = nowMs
     }
 
+    enum class CircadianPhase {
+        MORNING_COZY,
+        DAYTIME_ACTIVE,
+        LATE_EVENING_CALM
+    }
+
     companion object {
         const val ULTRA_RARE_GLOBAL_COOLDOWN_MS = 4L * 60L * 60L * 1000L
         const val ULTRA_RARE_TRIGGER_CHANCE = 0.035
@@ -466,15 +505,83 @@ class BehaviorDirector(
         const val NIGHT_SLEEP_THRESHOLD_MS = 18_000L
         const val DAY_SLEEP_THRESHOLD_MS = 65_000L
 
+        private val MORNING_COZY_IDS = setOf(
+            "act_morning_coffee",
+            "lr_mini_desk",
+            "lr_pushups_and_stretch",
+            "lr_watering_plant"
+        )
+
+        private val LATE_EVENING_CALM_IDS = setOf(
+            "lr_armchair_tv",
+            "lr_hammock",
+            "lr_telescope",
+            "lr_campfire_marshmallow",
+            "lr_fishing",
+            "lr_mini_easel",
+            "act_meditate_float",
+            "act_candle_chill",
+            "cam_lean_chill"
+        )
+
         fun timeSlotFor(hourOfDay: Int, minuteOfHour: Int): TimeOfDaySlot {
             val mins = hourOfDay.coerceIn(0, 23) * 60 + minuteOfHour.coerceIn(0, 59)
             return when {
-                mins in (6 * 60) until (9 * 60 + 30) -> TimeOfDaySlot.MORNING
+                mins in (6 * 60) until (10 * 60) -> TimeOfDaySlot.MORNING
                 mins in (12 * 60) until (14 * 60 + 30) -> TimeOfDaySlot.MIDDAY
-                mins in (21 * 60) until (23 * 60 + 30) -> TimeOfDaySlot.EVENING
+                mins in (21 * 60 + 30) until (23 * 60 + 30) -> TimeOfDaySlot.EVENING
                 mins >= (23 * 60 + 30) || mins < (6 * 60) -> TimeOfDaySlot.NIGHT
                 else -> TimeOfDaySlot.DAYTIME
             }
         }
+
+        fun circadianPhaseFor(hourOfDay: Int, minuteOfHour: Int): CircadianPhase {
+            val mins = hourOfDay.coerceIn(0, 23) * 60 + minuteOfHour.coerceIn(0, 59)
+            return when {
+                mins in (6 * 60) until (10 * 60) -> CircadianPhase.MORNING_COZY
+                mins >= (21 * 60 + 30) || mins < (6 * 60) -> CircadianPhase.LATE_EVENING_CALM
+                else -> CircadianPhase.DAYTIME_ACTIVE
+            }
+        }
+
+        fun circadianPhaseForSlot(timeSlot: TimeOfDaySlot): CircadianPhase = when (timeSlot) {
+            TimeOfDaySlot.MORNING -> CircadianPhase.MORNING_COZY
+            TimeOfDaySlot.EVENING, TimeOfDaySlot.NIGHT -> CircadianPhase.LATE_EVENING_CALM
+            TimeOfDaySlot.MIDDAY, TimeOfDaySlot.DAYTIME -> CircadianPhase.DAYTIME_ACTIVE
+        }
+
+        fun movementSpeedScale(hourOfDay: Int, minuteOfHour: Int): Float =
+            when (circadianPhaseFor(hourOfDay, minuteOfHour)) {
+                CircadianPhase.MORNING_COZY -> 0.85f
+                CircadianPhase.DAYTIME_ACTIVE -> 1.0f
+                CircadianPhase.LATE_EVENING_CALM -> 0.72f
+            }
+
+        fun circadianRestScale(hourOfDay: Int, minuteOfHour: Int): Float =
+            when (circadianPhaseFor(hourOfDay, minuteOfHour)) {
+                CircadianPhase.MORNING_COZY -> 1.22f
+                CircadianPhase.DAYTIME_ACTIVE -> 1.0f
+                CircadianPhase.LATE_EVENING_CALM -> 1.45f
+            }
+
+        fun circadianWeightMultiplier(def: BehaviorDefinition, phase: CircadianPhase): Double =
+            when (phase) {
+                CircadianPhase.MORNING_COZY -> when {
+                    def.id in MORNING_COZY_IDS -> 1.75
+                    def.category == BehaviorCategory.LIVING_ROOM_SPORT ||
+                        def.category == BehaviorCategory.IDLE_SPORT -> 0.75
+                    else -> 1.0
+                }
+
+                CircadianPhase.DAYTIME_ACTIVE -> 1.0
+
+                CircadianPhase.LATE_EVENING_CALM -> when {
+                    def.id in LATE_EVENING_CALM_IDS -> 1.85
+                    def.category == BehaviorCategory.LIVING_ROOM_SPORT ||
+                        def.category == BehaviorCategory.IDLE_SPORT ||
+                        def.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL -> 0.45
+                    else -> 1.0
+                }
+            }
     }
 }

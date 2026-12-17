@@ -1018,6 +1018,136 @@ object PropSprites {
             "#R#R#R",
             "#RRRR#",
             ".####."
+        ),
+        // v0.7.0 Aktiver Mitbewohner Props
+        PetProp.FLASHLIGHT_CONE_A to prop(
+            12, 16,
+            ".....###",
+            "....#YYY",
+            ".####YYY",
+            "#GGG#YYY",
+            ".####YYY",
+            "....#YYY",
+            ".....###"
+        ),
+        PetProp.FLASHLIGHT_CONE_B to prop(
+            11, 16,
+            "....####",
+            "...#YYWY",
+            "..#YYYYY",
+            ".####YYY",
+            "#GGG#YYY",
+            ".####YYY",
+            "..#YYYYY",
+            "....####"
+        ),
+        PetProp.ASTRONAUT_HELMET to prop(
+            4, 1,
+            ".....############.....",
+            "...##IIIIIIIIIIII##...",
+            "..#II............II#..",
+            ".#I.WW............II#.",
+            "#I..W..............II#",
+            "#I..................I#",
+            "#I..................I#",
+            "#I..................I#",
+            "#I..................I#",
+            "#I..................I#",
+            "#I..................I#",
+            "#I..................I#",
+            ".#GGGGGGGGGGGGGGGGGG#.",
+            "..##################.."
+        ),
+        PetProp.HEADPHONES_OFF to prop(
+            12, 16,
+            "..####..",
+            ".#GGGG#.",
+            "#G#..#G#",
+            "#BI..IB#",
+            "#BB..BB#",
+            ".##..##."
+        ),
+        PetProp.RETRO_PHONE_A to prop(
+            12, 16,
+            ".######.",
+            "#RRWWWR#",
+            ".#.##.#.",
+            ".#RRRR#.",
+            "#RWWWW#.",
+            "#######."
+        ),
+        PetProp.RETRO_PHONE_B to prop(
+            11, 16,
+            "#.####.#",
+            ".######.",
+            "#RRWWWR#",
+            ".#.##.#.",
+            ".#RRRR#.",
+            "#######."
+        ),
+        PetProp.COPY_NOTE_AIR to prop(
+            4, 16,
+            ".#####.",
+            "#WWWWW#",
+            "#WBBBW#",
+            "#WBBBW#",
+            ".#####."
+        ),
+        PetProp.COPY_NOTE_HOLD to prop(
+            12, 17,
+            ".#####.",
+            "#WWWWW#",
+            "#WBBBW#",
+            "#WWWWW#",
+            ".#####."
+        ),
+        PetProp.COPY_NOTE_DROP to prop(
+            18, 17,
+            ".#####.",
+            "#WWWWW#",
+            "#WBBBW#",
+            ".#####."
+        ),
+        PetProp.EXPLORER_HAT to prop(
+            2, 2,
+            "......########......",
+            "....##LLLLLLLL##....",
+            "....#LLLLLLLLLL#....",
+            ".###DDDDDDDDDDDD###.",
+            "####################"
+        ),
+        PetProp.BED_HEAD to prop(
+            2, 5,
+            "..##......##..",
+            ".#WW##..##WW#.",
+            "..#WWWWWWWW#..",
+            "...########..."
+        ),
+        PetProp.HAMSTER_WHEEL_A to prop(
+            12, 15,
+            "..#####..",
+            ".#GGGGG#.",
+            "#GYW#WYG#",
+            "#GWW#WWG#",
+            "#G##Y##G#",
+            "#GWW#WWG#",
+            "#GYW#WYG#",
+            ".#GGGGG#.",
+            "..#...#..",
+            ".#######."
+        ),
+        PetProp.HAMSTER_WHEEL_B to prop(
+            12, 15,
+            "..#####..",
+            ".#GGGGG#.",
+            "#GWW#WWG#",
+            "#GY#Y#YG#",
+            "#G##W##G#",
+            "#GY#Y#YG#",
+            "#GWW#WWG#",
+            ".#GGGGG#.",
+            "..#...#..",
+            ".#######."
         )
     )
 }

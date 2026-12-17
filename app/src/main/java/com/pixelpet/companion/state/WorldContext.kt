@@ -21,7 +21,8 @@ enum class AppCategory {
     SYSTEM_SETTINGS,
     SHOPPING_BANKING,
     CALENDAR_CLOCK,
-    FITNESS_GYM
+    FITNESS_GYM,
+    CAMERA_APP
 }
 
 /**
@@ -176,10 +177,25 @@ object AppCategoryClassifier {
         "workout"
     )
 
+    private val CAMERA_EXACT = setOf(
+        "com.sec.android.app.camera",
+        "com.android.camera",
+        "com.android.camera2",
+        "com.google.android.googlecamera",
+        "net.sourceforge.opencamera",
+        "com.oneplus.camera",
+        "com.motorola.camera3",
+        "com.huawei.camera"
+    )
+
     fun classify(packageName: String?): AppCategory {
         if (packageName.isNullOrBlank()) return AppCategory.GENERAL
         val lower = packageName.trim().lowercase(Locale.ROOT)
         if (lower == "com.pixelpet.companion") return AppCategory.GENERAL
+
+        if (lower in CAMERA_EXACT || lower.endsWith(".camera")) {
+            return AppCategory.CAMERA_APP
+        }
 
         if (lower in READER_AND_BROWSER_EXACT ||
             READER_AND_BROWSER_KEYWORDS.any { lower.contains(it) }
