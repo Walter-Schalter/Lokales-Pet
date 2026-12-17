@@ -582,10 +582,22 @@ class PetOverlayService : Service() {
 
                     is WorldSignal.ScrollImpulse -> {
                         petEngine.onTrigger(TriggerEvent.ScrollActivity)
-                        if (scrollTracker.recordScroll(signal.uptimeMs)) {
+                        val cadence = scrollTracker.recordScrollCadence(signal.uptimeMs, signal.deltaYPx)
+                        if (cadence.doomscrollTriggered) {
                             petEngine.onTrigger(TriggerEvent.DoomscrollDetected)
-                            refreshRenderNow()
                         }
+                        if (cadence.steadyReadTriggered) {
+                            petEngine.onTrigger(TriggerEvent.SteadyScrollRead)
+                        }
+                        if (cadence.fastFlingTriggered) {
+                            petEngine.onTrigger(TriggerEvent.FastFlingScroll)
+                        }
+                        refreshRenderNow()
+                    }
+
+                    is WorldSignal.TypingRhythmPulse -> {
+                        petEngine.onTrigger(TriggerEvent.TypingRhythmDetected(signal.kind))
+                        refreshRenderNow()
                     }
 
                     is WorldSignal.NotificationPulse -> {

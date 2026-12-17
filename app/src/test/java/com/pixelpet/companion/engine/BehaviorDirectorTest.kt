@@ -43,10 +43,11 @@ class BehaviorDirectorTest {
         assertEquals(1, AppContextBehaviors.SHOPPING_BANKING_VARIANTS.size)
         assertEquals(1, AppContextBehaviors.CLOCK_CALENDAR_VARIANTS.size)
         assertEquals(2, AppContextBehaviors.FITNESS_GYM_VARIANTS.size)
+        assertEquals(2, AppContextBehaviors.MESSENGER_VARIANTS.size)
 
         assertEquals(4, SeasonalBehaviors.SEASONAL_VARIANTS.size)
         assertEquals(8, SeasonalBehaviors.HOLIDAY_VARIANTS.size)
-        assertEquals(19, ActiveRoommateBehaviors.ALL.size)
+        assertEquals(28, ActiveRoommateBehaviors.ALL.size)
         ActiveRoommateBehaviors.ALL.forEach { def ->
             assertNotNull("ActiveRoommate behavior ${def.id} must be registered", BehaviorRegistry.get(def.id))
         }
@@ -296,5 +297,43 @@ class BehaviorDirectorTest {
         assertTrue(
             BehaviorDirector.circadianWeightMultiplier(skateboard, BehaviorDirector.CircadianPhase.LATE_EVENING_CALM) < 0.7
         )
+    }
+
+    @Test
+    fun dailyPreferenceIsDeterministicAndGentlyFavorsMatchingActivities() {
+        val prefDay1A = BehaviorDirector.dailyPreferenceForDay(20261217)
+        val prefDay1B = BehaviorDirector.dailyPreferenceForDay(20261217)
+        assertEquals(prefDay1A, prefDay1B)
+
+        val seenPrefs = (1..30).map { BehaviorDirector.dailyPreferenceForDay(20261200 + it) }.toSet()
+        assertEquals(DailyPreference.values().toSet(), seenPrefs)
+
+        val easel = BehaviorRegistry.get("lr_mini_easel")!!
+        val hammock = BehaviorRegistry.get("lr_hammock")!!
+        val bubbles = BehaviorRegistry.get("lr_soap_bubbles")!!
+        val telescope = BehaviorRegistry.get("lr_telescope")!!
+
+        assertEquals(BehaviorDirector.DAILY_PREFERENCE_MULTIPLIER, BehaviorDirector.preferenceWeightMultiplier(easel, DailyPreference.CREATIVE), 0.001)
+        assertEquals(1.0, BehaviorDirector.preferenceWeightMultiplier(hammock, DailyPreference.CREATIVE), 0.001)
+        assertEquals(BehaviorDirector.DAILY_PREFERENCE_MULTIPLIER, BehaviorDirector.preferenceWeightMultiplier(hammock, DailyPreference.COZY), 0.001)
+        assertEquals(BehaviorDirector.DAILY_PREFERENCE_MULTIPLIER, BehaviorDirector.preferenceWeightMultiplier(bubbles, DailyPreference.PLAYFUL), 0.001)
+        assertEquals(BehaviorDirector.DAILY_PREFERENCE_MULTIPLIER, BehaviorDirector.preferenceWeightMultiplier(telescope, DailyPreference.CURIOUS), 0.001)
+
+        val newIds = listOf(
+            "sys_thermal_hot",
+            "sys_thermal_cold",
+            "kb_oops_eraser",
+            "kb_fast_flow_cheer",
+            "afterglow_ball_hydrate",
+            "afterglow_nap_wake_stretch",
+            "afterglow_zerog_giggle",
+            "read_sync_page_turn",
+            "scroll_fling_wobble",
+            "app_messenger_send_letter",
+            "app_messenger_wait_reply"
+        )
+        newIds.forEach { id ->
+            assertNotNull("Missing v0.8.0 behavior $id in BehaviorRegistry", BehaviorRegistry.get(id))
+        }
     }
 }

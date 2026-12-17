@@ -463,4 +463,57 @@ class TriggersTest {
             )
         )
     }
+
+    @Test
+    fun thermalHysteresisTypingRhythmScrollCadenceAndMessengerClassifierWork() {
+        // 1. DeviceTemperatureDetector (>41C warm with <=38.5C hysteresis; <10C cold with >=13C hysteresis)
+        val thermal = DeviceTemperatureDetector(cooldownMs = 180_000L)
+        assertNull(thermal.evaluate(350, 1_000L))
+        val warm = thermal.evaluate(415, 2_000L)!!
+        assertEquals(com.pixelpet.companion.engine.DeviceThermalState.WARM, warm.state)
+        assertTrue(warm.shouldTriggerReaction)
+        // Inside hysteresis band (39.5 C) -> remains WARM without re-triggering
+        assertNull(thermal.evaluate(395, 3_000L))
+        val cooled = thermal.evaluate(380, 4_000L)!!
+        assertEquals(com.pixelpet.companion.engine.DeviceThermalState.NORMAL, cooled.state)
+        assertFalse(cooled.shouldTriggerReaction)
+        val cold = thermal.evaluate(95, 50_000L)!!
+        assertEquals(com.pixelpet.companion.engine.DeviceThermalState.COLD, cold.state)
+        assertTrue(cold.shouldTriggerReaction)
+        assertNull(thermal.evaluate(110, 51_000L))
+        val warmedBack = thermal.evaluate(135, 52_000L)!!
+        assertEquals(com.pixelpet.companion.engine.DeviceThermalState.NORMAL, warmedBack.state)
+
+        // 2. TypingRhythmTracker: integer counts only, resets strictly on password focus
+        val rhythm = TypingRhythmTracker()
+        assertEquals(
+            TypingRhythmKind.MASS_DELETE,
+            rhythm.recordChange(1_000L, addedCount = 0, removedCount = 14, isPasswordField = false)
+        )
+        assertNull(rhythm.recordChange(2_000L, addedCount = 10, removedCount = 0, isPasswordField = true))
+        var t = 30_000L
+        var sawFlow = false
+        repeat(9) {
+            t += 120L
+            if (rhythm.recordChange(t, addedCount = 3, removedCount = 0, isPasswordField = false) == TypingRhythmKind.FAST_FLOW) {
+                sawFlow = true
+            }
+        }
+        assertTrue("Sustained rapid typing should trigger FAST_FLOW", sawFlow)
+
+        // 3. ScrollTracker calm page-turn vs fast fling cadence
+        val scroll = ScrollTracker()
+        assertFalse(scroll.recordScrollCadence(1_000L, deltaPx = 180).steadyReadTriggered)
+        assertFalse(scroll.recordScrollCadence(2_200L, deltaPx = 180).steadyReadTriggered)
+        assertTrue(scroll.recordScrollCadence(3_400L, deltaPx = 180).steadyReadTriggered)
+        assertTrue(scroll.recordScrollCadence(20_000L, deltaPx = 1_100).fastFlingTriggered)
+
+        // 4. Package-only Messenger classification
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("com.whatsapp"))
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("org.telegram.messenger"))
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("org.thoughtcrime.securesms"))
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("com.discord"))
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("ch.threema.app"))
+        assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("com.google.android.apps.messaging"))
+    }
 }

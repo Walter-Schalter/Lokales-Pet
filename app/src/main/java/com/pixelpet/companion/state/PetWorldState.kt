@@ -39,7 +39,8 @@ data class ZoneCalibrationState(
  */
 sealed interface WorldSignal {
     data class TypingImpulse(val uptimeMs: Long) : WorldSignal
-    data class ScrollImpulse(val uptimeMs: Long) : WorldSignal
+    data class ScrollImpulse(val uptimeMs: Long, val deltaYPx: Int = 0) : WorldSignal
+    data class TypingRhythmPulse(val kind: com.pixelpet.companion.triggers.TypingRhythmKind) : WorldSignal
     data class NotificationPulse(val uptimeMs: Long, val burstCount: Int) : WorldSignal
     data object ScreenshotPulse : WorldSignal
     data object MediaTrackPulse : WorldSignal
@@ -179,11 +180,11 @@ object PetWorldState {
         _signals.tryEmit(WorldSignal.TypingImpulse(uptimeMs))
     }
 
-    fun recordScrollEvent(uptimeMs: Long) {
+    fun recordScrollEvent(uptimeMs: Long, deltaYPx: Int = 0) {
         _accessibilityWorld.value = _accessibilityWorld.value.copy(
             lastScrollEventUptimeMs = uptimeMs
         )
-        _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs))
+        _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs, deltaYPx))
     }
 
     fun recordNotificationEvent(uptimeMs: Long, burstCount: Int = 1) {
@@ -207,6 +208,10 @@ object PetWorldState {
 
     fun recordAlarmDismissedEvent() {
         _signals.tryEmit(WorldSignal.AlarmDismissedPulse)
+    }
+
+    fun recordTypingRhythmEvent(kind: com.pixelpet.companion.triggers.TypingRhythmKind) {
+        _signals.tryEmit(WorldSignal.TypingRhythmPulse(kind))
     }
 
     fun resetAccessibilityState() {

@@ -51,4 +51,12 @@ sealed interface TriggerEvent {
     data object MediaTrackChanged : TriggerEvent
     data class ClipboardVisualAction(val isPaste: Boolean) : TriggerEvent
     data object MorningAlarmDismissed : TriggerEvent
+    data class DeviceTemperatureChanged(
+        val state: com.pixelpet.companion.engine.DeviceThermalState,
+        val temperatureCelsius: Float,
+        val react: Boolean
+    ) : TriggerEvent
+    data class TypingRhythmDetected(val kind: TypingRhythmKind) : TriggerEvent
+    data object SteadyScrollRead : TriggerEvent
+    data object FastFlingScroll : TriggerEvent
 }

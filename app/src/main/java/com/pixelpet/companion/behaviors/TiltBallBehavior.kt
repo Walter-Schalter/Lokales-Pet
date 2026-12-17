@@ -9,7 +9,8 @@ import kotlin.random.Random
  * Companion actively sprints after the ball, kicks/heads it back across the zone, and cheers!
  */
 class TiltBallController(
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val portalProbability: Float = DEFAULT_PORTAL_PROBABILITY
 ) {
     data class BallStepResult(
         val companionTargetX: Float?,
@@ -17,7 +18,11 @@ class TiltBallController(
         val kickedAtX: Float? = null,
         val bouncedWallAtX: Float? = null,
         val cheerActive: Boolean = false,
-        val ball: ZoneBall? = null
+        val ball: ZoneBall? = null,
+        val portalSwallowed: Boolean = false,
+        val portalFlashActive: Boolean = false,
+        val portalConfusedActive: Boolean = false,
+        val portalJustEjected: Boolean = false
     )
 
     var isActive: Boolean = false
@@ -34,6 +39,11 @@ class TiltBallController(
     private var lastKickedAtMs: Long = 0L
     private var kickCheerUntilMs: Long = 0L
     private var wasSprinting: Boolean = false
+    private var portalSwallowedUntilMs: Long = 0L
+    private var portalCooldownUntilMs: Long = 0L
+    private var portalFlashUntilMs: Long = 0L
+    private var portalConfusedUntilMs: Long = 0L
+    private var wasPortalSwallowed: Boolean = false
 
     fun start(
         nowMs: Long,
@@ -61,6 +71,11 @@ class TiltBallController(
         this.lastKickedAtMs = 0L
         this.kickCheerUntilMs = 0L
         this.wasSprinting = false
+        this.portalSwallowedUntilMs = 0L
+        this.portalCooldownUntilMs = 0L
+        this.portalFlashUntilMs = 0L
+        this.portalConfusedUntilMs = 0L
+        this.wasPortalSwallowed = false
         this.isActive = true
     }
 
@@ -68,6 +83,11 @@ class TiltBallController(
         isActive = false
         wasSprinting = false
         kickCheerUntilMs = 0L
+        wasPortalSwallowed = false
+        portalSwallowedUntilMs = 0L
+        portalCooldownUntilMs = 0L
+        portalFlashUntilMs = 0L
+        portalConfusedUntilMs = 0L
     }
 
     fun update(
@@ -82,7 +102,7 @@ class TiltBallController(
         density: Float
     ): BallStepResult {
         if (!isActive) return BallStepResult(companionTargetX = null)
-        if (nowMs - startedAtMs >= totalDurationMs) {
+        if (!wasPortalSwallowed && nowMs - startedAtMs >= totalDurationMs) {
             stop()
             return BallStepResult(companionTargetX = null)
         }
@@ -96,8 +116,29 @@ class TiltBallController(
         var bouncedWallAtX: Float? = null
         var kickedAtX: Float? = null
         var sprintStartedX: Float? = null
+        var portalJustEjected = false
 
-        if (dtSec > 0f) {
+        if (wasPortalSwallowed) {
+            if (nowMs < portalSwallowedUntilMs) {
+                wasSprinting = false
+                return BallStepResult(
+                    companionTargetX = null,
+                    cheerActive = false,
+                    ball = null,
+                    portalSwallowed = true,
+                    portalFlashActive = nowMs < portalFlashUntilMs,
+                    portalConfusedActive = nowMs < portalConfusedUntilMs
+                )
+            }
+            wasPortalSwallowed = false
+            ballX = (leftBound + radius * 0.65f).coerceAtMost(rightBound)
+            ballY = (floorCenterY - petSizePx * 0.48f).coerceAtLeast(ceilY)
+            vx = (155f + random.nextFloat() * 45f) * density
+            vy = -(95f + random.nextFloat() * 35f) * density
+            portalFlashUntilMs = nowMs + PORTAL_FLASH_MS
+            portalJustEjected = true
+            bouncedWallAtX = leftBound
+        } else if (dtSec > 0f) {
             val tiltAccel = tiltGravityX * (430f * density)
             val gravityY = 470f * density
             vx = (vx + tiltAccel * dtSec) * 0.992f
@@ -123,8 +164,32 @@ class TiltBallController(
             }
 
             if (ballX <= leftBound) {
+                val impactSpeed = abs(vx)
+                val shouldSwallow = nowMs >= portalCooldownUntilMs &&
+                    impactSpeed >= PORTAL_SWALLOW_MIN_SPEED_PX_SEC * density &&
+                    random.nextFloat() < portalProbability
+                if (shouldSwallow) {
+                    wasPortalSwallowed = true
+                    portalSwallowedUntilMs = nowMs + PORTAL_SWALLOW_MS
+                    portalFlashUntilMs = nowMs + PORTAL_FLASH_MS
+                    portalConfusedUntilMs = nowMs + PORTAL_CONFUSED_MS
+                    portalCooldownUntilMs = nowMs + PORTAL_COOLDOWN_MS
+                    ballX = leftBound
+                    vx = 0f
+                    vy = 0f
+                    wasSprinting = false
+                    return BallStepResult(
+                        companionTargetX = null,
+                        bouncedWallAtX = leftBound,
+                        cheerActive = false,
+                        ball = null,
+                        portalSwallowed = true,
+                        portalFlashActive = true,
+                        portalConfusedActive = true
+                    )
+                }
                 ballX = leftBound
-                vx = abs(vx).coerceAtLeast(52f * density) * 0.85f
+                vx = impactSpeed.coerceAtLeast(52f * density) * 0.85f
                 bouncedWallAtX = leftBound
             } else if (ballX >= rightBound) {
                 ballX = rightBound
@@ -143,7 +208,8 @@ class TiltBallController(
         val halfPet = petSizePx * 0.5f
         val companionCenter = companionX + halfPet
         val contactDist = petSizePx * 0.56f
-        if (abs(ballX - companionCenter) <= contactDist &&
+        if (!portalJustEjected &&
+            abs(ballX - companionCenter) <= contactDist &&
             abs(floorCenterY - ballY) <= petSizePx * 0.72f &&
             (nowMs - lastKickedAtMs) >= KICK_COOLDOWN_MS
         ) {
@@ -179,7 +245,11 @@ class TiltBallController(
                 yPx = ballY,
                 radiusPx = radius,
                 spinPhase = spinPhase
-            )
+            ),
+            portalSwallowed = false,
+            portalFlashActive = nowMs < portalFlashUntilMs,
+            portalConfusedActive = nowMs < portalConfusedUntilMs,
+            portalJustEjected = portalJustEjected
         )
     }
 
@@ -188,5 +258,11 @@ class TiltBallController(
         const val MAX_DURATION_MS = 60_000L
         private const val KICK_COOLDOWN_MS = 560L
         private const val CHEER_MS = 750L
+        const val PORTAL_SWALLOW_MS = 500L
+        private const val PORTAL_FLASH_MS = 240L
+        private const val PORTAL_CONFUSED_MS = 760L
+        const val PORTAL_COOLDOWN_MS = 8_000L
+        const val PORTAL_SWALLOW_MIN_SPEED_PX_SEC = 105f
+        const val DEFAULT_PORTAL_PROBABILITY = 0.65f
     }
 }

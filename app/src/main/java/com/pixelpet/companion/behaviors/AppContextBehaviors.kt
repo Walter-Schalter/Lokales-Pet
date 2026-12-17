@@ -4,13 +4,15 @@ import com.pixelpet.companion.engine.BehaviorCategory
 import com.pixelpet.companion.engine.EyeLookDirection
 import com.pixelpet.companion.engine.PetAppearance
 import com.pixelpet.companion.engine.PetDirection
+import com.pixelpet.companion.engine.PetEmote
 import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.engine.PetProp
 import com.pixelpet.companion.engine.PetState
+import com.pixelpet.companion.engine.ZoneMotionMode
 
 /**
- * Contextual reactions for Maps/Navigation, Settings, Shopping/Banking, Calendar/Clock, and Fitness apps.
+ * Contextual reactions for Maps/Navigation, Settings, Shopping/Banking, Calendar/Clock, Fitness, and Messenger apps.
  */
 object AppContextBehaviors {
 
@@ -22,6 +24,8 @@ object AppContextBehaviors {
         eyeLook: EyeLookDirection = EyeLookDirection.CENTER,
         direction: PetDirection? = null,
         suppressOutfit: Boolean = false,
+        emote: PetEmote = PetEmote.NONE,
+        offsetYpx: Int = 0,
         durationMs: Long = 320L
     ): BehaviorKeyframe = BehaviorKeyframe(
         appearance = PetAppearance(
@@ -30,7 +34,9 @@ object AppContextBehaviors {
             prop = prop,
             secondaryProp = secondaryProp,
             eyeLook = eyeLook,
-            suppressOutfit = suppressOutfit
+            suppressOutfit = suppressOutfit,
+            emote = emote,
+            offsetYpx = offsetYpx
         ),
         direction = direction,
         durationMs = durationMs
@@ -168,10 +174,47 @@ object AppContextBehaviors {
         )
     )
 
+    val MESSENGER_VARIANTS: List<BehaviorDefinition> = listOf(
+        BehaviorDefinition(
+            id = "app_messenger_send_letter",
+            category = BehaviorCategory.APP_MESSENGER,
+            targetState = PetState.APP_CONTEXT_REACT,
+            minDurationMs = 2_400L,
+            maxDurationMs = 2_800L,
+            cooldownMs = 5_000L,
+            weight = 1.3,
+            frameIntervalMs = 220L,
+            loopKeyframes = false,
+            zoneMotion = ZoneMotionMode.STATIONARY,
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.PAPER_LETTER_FOLD, durationMs = 520L),
+                kf(PetPose.SELFIE_POSE, PetEmotion.HAPPY, prop = PetProp.PAPER_LETTER_SEND, emote = PetEmote.HEART, offsetYpx = -1, durationMs = 680L),
+                kf(PetPose.IDLE, PetEmotion.BIG_GRIN, emote = PetEmote.HEART, durationMs = 1_200L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "app_messenger_wait_reply",
+            category = BehaviorCategory.APP_MESSENGER,
+            targetState = PetState.APP_CONTEXT_REACT,
+            minDurationMs = 8_500L,
+            maxDurationMs = 12_500L,
+            cooldownMs = 12_000L,
+            weight = 1.1,
+            frameIntervalMs = 450L,
+            zoneMotion = ZoneMotionMode.STATIONARY,
+            keyframes = listOf(
+                kf(PetPose.SIT, PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.DOWN, durationMs = 1_100L),
+                kf(PetPose.LEAN_CAMERA, PetEmotion.CURIOUS, prop = PetProp.QUESTION_MARK, durationMs = 700L),
+                kf(PetPose.SIT, PetEmotion.ATTENTIVE, durationMs = 950L)
+            )
+        )
+    )
+
     val ALL: List<BehaviorDefinition> =
         MAPS_VARIANTS +
             SETTINGS_VARIANTS +
             SHOPPING_BANKING_VARIANTS +
             CLOCK_CALENDAR_VARIANTS +
-            FITNESS_GYM_VARIANTS
+            FITNESS_GYM_VARIANTS +
+            MESSENGER_VARIANTS
 }

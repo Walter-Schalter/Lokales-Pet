@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.PortalBehavior
+import com.pixelpet.companion.behaviors.TiltBallController
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
@@ -8,9 +9,11 @@ import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
 import com.pixelpet.companion.triggers.TriggerEvent
+import com.pixelpet.companion.triggers.TypingRhythmKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -232,10 +235,12 @@ class PetEngineTest {
         assertEquals(PetEmote.NONE, napSettled.appearance.emote)
         assertNull(engine.recommendedWakeDelayMs(now))
 
-        // Wake via ToggleNap
+        // Wake via ToggleNap -> stretches gently (-o- -> ^ ^) as natural afterglow
         engine.executeQuickCommand(PetQuickCommand.ToggleNap)
-        assertFalse(engine.currentSnapshot(now).isNapMode)
-        assertEquals(PetState.UNLOCK_GREETING, engine.currentSnapshot(now).state)
+        val napWake = engine.currentSnapshot(now)
+        assertFalse(napWake.isNapMode)
+        assertEquals(PetState.AFTERGLOW_TRANSITION, napWake.state)
+        assertEquals("afterglow_nap_wake_stretch", napWake.activeBehaviorId)
 
         // 2. Coin Flip Heads
         engine.executeQuickCommand(PetQuickCommand.CoinFlip(isHeads = true))
@@ -846,5 +851,298 @@ class PetEngineTest {
         }
         assertTrue("Expected daytime fast-charge cheer with dumbbells/hamster wheel", sawFastChargeCheer)
         assertTrue(seenPropStageValid)
+    }
+
+    @Test
+    fun thermalHotAndColdReactionsTriggerWithRespectForStateAndCooldown() {
+        var now = 1_100_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(71)),
+            random = Random(71)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        engine.onTrigger(TriggerEvent.DeviceTemperatureChanged(DeviceThermalState.WARM, 42.3f, react = true))
+        val hotSnap = engine.tick(now)
+        assertEquals(DeviceThermalState.WARM, engine.activeThermalState())
+        assertEquals(PetState.THERMAL_REACTION, hotSnap.state)
+        assertEquals("sys_thermal_hot", hotSnap.activeBehaviorId)
+
+        now += 6_000L
+        assertNotEquals(PetState.THERMAL_REACTION, engine.tick(now).state)
+
+        engine.onTrigger(TriggerEvent.DeviceTemperatureChanged(DeviceThermalState.COLD, 7.5f, react = true))
+        val coldSnap = engine.tick(now)
+        assertEquals(DeviceThermalState.COLD, engine.activeThermalState())
+        assertEquals(PetState.THERMAL_REACTION, coldSnap.state)
+        assertEquals("sys_thermal_cold", coldSnap.activeBehaviorId)
+    }
+
+    @Test
+    fun typingRhythmEmpathyShowsEraserAndFlowCheerWhileDisabledInPasswords() {
+        var now = 1_200_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 15 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(73)),
+            random = Random(73)
+        )
+        engine.updateScreenBounds(testScreen())
+        val keyboard = KeyboardBounds(0, 1450, 1080, 2400)
+        engine.updateAccessibilityWorld(
+            packageName = "com.example.notes",
+            category = AppCategory.GENERAL,
+            keyboard = keyboard,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+
+        engine.onTrigger(TriggerEvent.TypingRhythmDetected(TypingRhythmKind.MASS_DELETE))
+        val eraserStart = engine.tick(now)
+        assertEquals(PetState.KEYBOARD_ACTIVE, eraserStart.state)
+        assertEquals("kb_oops_eraser", eraserStart.activeBehaviorId)
+        assertEquals(PetProp.PIXEL_ERASER, eraserStart.appearance.prop)
+
+        // Remains visibly wiping even briefly after typing stops (> 1.8s)
+        now += 2_000L
+        val eraserMid = engine.tick(now)
+        assertEquals("kb_oops_eraser", eraserMid.activeBehaviorId)
+
+        now += 2_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.TypingRhythmDetected(TypingRhythmKind.FAST_FLOW))
+        val cheerSnap = engine.tick(now)
+        assertEquals(PetState.KEYBOARD_ACTIVE, cheerSnap.state)
+        assertEquals("kb_fast_flow_cheer", cheerSnap.activeBehaviorId)
+        assertEquals(PetProp.POMPOMS, cheerSnap.appearance.prop)
+
+        // Strictly hides in password fields
+        engine.updateAccessibilityWorld(
+            packageName = "com.example.notes",
+            category = AppCategory.GENERAL,
+            keyboard = keyboard,
+            ledge = null,
+            passwordFocused = true,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        engine.onTrigger(TriggerEvent.TypingRhythmDetected(TypingRhythmKind.MASS_DELETE))
+        assertEquals(PetState.PASSWORD_HIDE, engine.tick(now).state)
+    }
+
+    @Test
+    fun livingGazeShiftsDuringScrollAndPreActionWhileStayingAtZeroFps() {
+        var now = 1_300_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 13 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(79)),
+            random = Random(79)
+        )
+        engine.updateScreenBounds(testScreen())
+        // Advance safely past any initial blink window
+        now += 200L
+        engine.onTrigger(TriggerEvent.ScrollActivity)
+
+        val scrollGazeSnap = engine.currentSnapshot(now)
+        assertEquals(PetState.IDLE_CAMERA, scrollGazeSnap.state)
+        assertEquals(LoopMode.STOPPED_0_FPS, scrollGazeSnap.loopMode)
+        assertEquals(EyeLookDirection.DOWN, scrollGazeSnap.appearance.eyeLook)
+        assertEquals(PetEmotion.NEUTRAL, scrollGazeSnap.appearance.emotion)
+        assertNotNull(engine.recommendedWakeDelayMs(now))
+
+        // Right before idleRestUntilMs (startNow = 1_300_000 + 2_500 = 1_302_500), pre-action gaze lifts UP
+        now = 1_302_100L
+        val preActionSnap = engine.tick(now)
+        assertEquals(PetState.IDLE_CAMERA, preActionSnap.state)
+        assertEquals(LoopMode.STOPPED_0_FPS, preActionSnap.loopMode)
+        assertEquals(EyeLookDirection.UP, preActionSnap.appearance.eyeLook)
+        assertEquals(PetEmotion.NEUTRAL, preActionSnap.appearance.emotion)
+    }
+
+    @Test
+    fun afterglowFollowUpsTriggerOnZeroGLandingAndTiltBallFinish() {
+        var now = 1_400_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 16 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(83)),
+            random = Random(83)
+        )
+        engine.updateScreenBounds(testScreen())
+
+        engine.executeQuickCommand(PetQuickCommand.TriggerZeroG)
+        var sawZeroGGiggle = false
+        repeat(240) {
+            now += 50L
+            val snap = engine.tick(now)
+            if (snap.state == PetState.AFTERGLOW_TRANSITION && snap.activeBehaviorId == "afterglow_zerog_giggle") {
+                sawZeroGGiggle = true
+            }
+        }
+        assertTrue("Zero-G landing should trigger afterglow_zerog_giggle", sawZeroGGiggle)
+
+        now += 3_000L
+        engine.tick(now)
+
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+        assertTrue(engine.isBallGameActive())
+        var sawBallHydrate = false
+        var sawWaterGlass = false
+        repeat(650) {
+            now += 100L
+            val snap = engine.tick(now)
+            if (snap.state == PetState.AFTERGLOW_TRANSITION && snap.activeBehaviorId == "afterglow_ball_hydrate") {
+                sawBallHydrate = true
+                if (snap.appearance.prop == PetProp.WATER_GLASS) {
+                    sawWaterGlass = true
+                }
+            }
+        }
+        assertFalse(engine.isBallGameActive())
+        assertTrue("Ball play end should trigger afterglow_ball_hydrate", sawBallHydrate)
+        assertTrue("afterglow_ball_hydrate should display WATER_GLASS", sawWaterGlass)
+    }
+
+    @Test
+    fun steadyScrollFlipsBookPageAndFastFlingTriggersWobbleWithDust() {
+        var now = 1_500_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 15 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(89)),
+            random = Random(89)
+        )
+        engine.updateScreenBounds(testScreen())
+        engine.updateAccessibilityWorld(
+            packageName = "com.android.chrome",
+            category = AppCategory.BROWSER_OR_READER,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        now += 9_500L
+        assertEquals(PetState.READING, engine.tick(now).state)
+
+        engine.onTrigger(TriggerEvent.SteadyScrollRead)
+        assertEquals("read_sync_page_turn", engine.currentSnapshot(now).activeBehaviorId)
+        now += 600L
+        val flipSnap = engine.tick(now)
+        assertEquals(PetProp.BOOK_PAGE_FLIP, flipSnap.appearance.prop)
+        assertEquals(EyeLookDirection.DOWN, flipSnap.appearance.eyeLook)
+
+        now += 3_000L
+        engine.tick(now)
+        engine.onTrigger(TriggerEvent.FastFlingScroll)
+        val flingSnap = engine.tick(now)
+        assertEquals(PetState.SCROLL_WOBBLE, flingSnap.state)
+        assertEquals("scroll_fling_wobble", flingSnap.activeBehaviorId)
+        assertTrue("Fast fling wobble should kick up small dust", flingSnap.zoneOverlay.dustPuffs.isNotEmpty())
+    }
+
+    @Test
+    fun cameraPortalSwallowsHardLeftBallAndEjectsHigher() {
+        var now = 1_600_000L
+        val portalBall = TiltBallController(Random(1), portalProbability = 1.0f)
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 14 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(91)),
+            random = Random(91),
+            tiltBall = portalBall
+        )
+        engine.updateScreenBounds(testScreen())
+        engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
+        engine.onTrigger(TriggerEvent.TiltGravityUpdate(-1.0f))
+
+        val floorY = engine.statusBarFloorY()
+        var sawSwallowed = false
+        var sawConfusedQuestion = false
+        var swallowedAtMs = 0L
+        var sawEjectedHigher = false
+
+        repeat(160) {
+            now += 25L
+            val snap = engine.tick(now)
+            if (snap.zoneOverlay.ball == null && snap.zoneOverlay.portalFlashAtCamera) {
+                sawSwallowed = true
+                if (swallowedAtMs == 0L) swallowedAtMs = now
+                if (snap.appearance.emotion == PetEmotion.CURIOUS && snap.appearance.emote == PetEmote.QUESTION) {
+                    sawConfusedQuestion = true
+                }
+            }
+            val ball = snap.zoneOverlay.ball
+            if (sawSwallowed && swallowedAtMs > 0L && (now - swallowedAtMs) >= 480L && ball != null) {
+                if (ball.yPx < floorY - ball.radiusPx * 2.2f) {
+                    sawEjectedHigher = true
+                }
+            }
+        }
+        assertTrue("Strong left hit should swallow ball into camera portal", sawSwallowed)
+        assertTrue("Companion should look confused (? + CURIOUS) during camera portal swallow", sawConfusedQuestion)
+        assertTrue("Portal should eject ball higher back into status bar zone after ~0.5s", sawEjectedHigher)
+    }
+
+    @Test
+    fun messengerBriefboteSendsLetterAfterTypingAndWaitsWhenQuiet() {
+        var now = 1_700_000L
+        val engine = PetEngine(
+            clockMs = { now },
+            timeOfDayProvider = { 16 to 0 },
+            dateProvider = { LocalDate.of(2026, 7, 15) },
+            director = BehaviorDirector(Random(97)),
+            random = Random(97)
+        )
+        engine.updateScreenBounds(testScreen())
+        val keyboard = KeyboardBounds(0, 1450, 1080, 2400)
+
+        engine.updateAccessibilityWorld(
+            packageName = "com.whatsapp",
+            category = AppCategory.MESSENGER,
+            keyboard = keyboard,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        engine.onTrigger(TriggerEvent.TypingImpulse)
+        now += 400L
+
+        // Closing keyboard after typing sends folded pixel letter
+        engine.updateAccessibilityWorld(
+            packageName = "com.whatsapp",
+            category = AppCategory.MESSENGER,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        val foldSnap = engine.tick(now)
+        assertEquals(PetState.APP_CONTEXT_REACT, foldSnap.state)
+        assertEquals("app_messenger_send_letter", foldSnap.activeBehaviorId)
+        assertEquals(PetProp.PAPER_LETTER_FOLD, foldSnap.appearance.prop)
+
+        now += 650L
+        val sendSnap = engine.tick(now)
+        assertEquals(PetProp.PAPER_LETTER_SEND, sendSnap.appearance.prop)
+
+        // Prolonged quiet wait inside Messenger shows waiting behavior
+        now += 12_000L
+        val waitSnap = engine.tick(now)
+        assertEquals(PetState.APP_CONTEXT_REACT, waitSnap.state)
+        assertEquals("app_messenger_wait_reply", waitSnap.activeBehaviorId)
     }
 }

@@ -7,11 +7,19 @@ import com.pixelpet.companion.behaviors.WeatherBehaviors
 import com.pixelpet.companion.state.ActivityLevel
 import kotlin.random.Random
 
+enum class DailyPreference {
+    CREATIVE,
+    COZY,
+    PLAYFUL,
+    CURIOUS
+}
+
 /**
  * Central behavior selection engine backed by BehaviorRegistry.
  * Handles category anti-repeat history, cooldowns, rotating DailyMood (strictly cute faces),
- * Silent/DND quiet weighting, Seasons/Holidays, Weather reactions, Ultra-Rare Portal/Rare events,
- * Clumsy activity twists (~11%), Daily Gifts, and 25-45s continuous session rotation.
+ * invisible DailyPreference activity affinity, Silent/DND quiet weighting, Seasons/Holidays,
+ * Weather reactions, Ultra-Rare Portal/Rare events, Clumsy activity twists (~11%),
+ * Daily Gifts, and 25-45s continuous session rotation.
  */
 class BehaviorDirector(
     private val random: Random = Random.Default
@@ -22,6 +30,7 @@ class BehaviorDirector(
     private var lastGlobalRareEventMs: Long = Long.MIN_VALUE / 2
     private var currentMood: DailyMood = DailyMood.values()[random.nextInt(DailyMood.values().size)]
     private var nextMoodRotationAtMs: Long = Long.MIN_VALUE
+    private var forcedPreference: DailyPreference? = null
 
     fun currentDailyMood(nowMs: Long): DailyMood {
         if (nextMoodRotationAtMs == Long.MIN_VALUE) {
@@ -34,6 +43,13 @@ class BehaviorDirector(
             scheduleNextMoodRotation(nowMs)
         }
         return currentMood
+    }
+
+    fun currentDailyPreference(dayKey: Int): DailyPreference =
+        forcedPreference ?: dailyPreferenceForDay(dayKey)
+
+    fun forceDailyPreferenceForTest(preference: DailyPreference?) {
+        forcedPreference = preference
     }
 
     fun forceDailyMoodForTest(mood: DailyMood, nowMs: Long) {
@@ -105,10 +121,12 @@ class BehaviorDirector(
         season: Season? = null,
         holiday: Holiday = Holiday.NONE,
         quietMode: Boolean = false,
-        weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL
+        weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
+        dayKey: Int = 0
     ): BehaviorDefinition? {
         if (!allowMicroAndRare) return null
         val mood = currentDailyMood(nowMs)
+        val preference = forcedPreference ?: if (dayKey != 0) dailyPreferenceForDay(dayKey) else null
 
         // Low-chance ultra-rare roll respecting global 4h & per-event cooldowns (includes Portal events)
         val rareEligible = if (nowMs - lastGlobalRareEventMs >= ULTRA_RARE_GLOBAL_COOLDOWN_MS) {
@@ -176,7 +194,8 @@ class BehaviorDirector(
             mood = mood,
             season = season,
             holiday = holiday,
-            quietMode = quietMode
+            quietMode = quietMode,
+            dailyPreference = preference
         ) ?: return null
 
         val finalChoice = maybeSubstituteClumsy(selected, nowMs)
@@ -310,7 +329,8 @@ class BehaviorDirector(
             BehaviorCategory.CALL_COMPANION,
             BehaviorCategory.CLIPBOARD_COURIER,
             BehaviorCategory.INVITATION,
-            BehaviorCategory.APP_CAMERA -> base
+            BehaviorCategory.APP_CAMERA,
+            BehaviorCategory.APP_MESSENGER -> base
             else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }
@@ -371,7 +391,8 @@ class BehaviorDirector(
         mood: DailyMood,
         season: Season?,
         holiday: Holiday,
-        quietMode: Boolean
+        quietMode: Boolean,
+        dailyPreference: DailyPreference? = null
     ): BehaviorDefinition? {
         if (candidates.isEmpty()) return null
         val history = recentByCategory.getOrPut(BehaviorCategory.IDLE_SPORT) { ArrayDeque() }
@@ -392,7 +413,8 @@ class BehaviorDirector(
             season = season,
             holiday = holiday,
             quietMode = quietMode,
-            applyCircadian = true
+            applyCircadian = true,
+            dailyPreference = dailyPreference
         ) ?: return null
         history.addLast(chosen.id)
         while (history.size > maxHistory) {
@@ -457,7 +479,8 @@ class BehaviorDirector(
         season: Season?,
         holiday: Holiday,
         quietMode: Boolean,
-        applyCircadian: Boolean
+        applyCircadian: Boolean,
+        dailyPreference: DailyPreference? = null
     ): BehaviorDefinition? {
         if (pool.isEmpty()) return null
         if (pool.size == 1) return pool.first()
@@ -465,8 +488,13 @@ class BehaviorDirector(
         val circadianPhase = circadianPhaseForSlot(timeSlot)
         fun score(def: BehaviorDefinition): Double {
             val base = def.effectiveWeight(timeSlot, mood, season, holiday, quietMode)
-            val mult = if (applyCircadian) circadianWeightMultiplier(def, circadianPhase) else 1.0
-            return (base * mult).coerceAtLeast(0.01)
+            val circadianMult = if (applyCircadian) circadianWeightMultiplier(def, circadianPhase) else 1.0
+            val prefMult = if (applyCircadian && dailyPreference != null) {
+                preferenceWeightMultiplier(def, dailyPreference)
+            } else {
+                1.0
+            }
+            return (base * circadianMult * prefMult).coerceAtLeast(0.01)
         }
 
         var totalWeight = 0.0
@@ -582,6 +610,72 @@ class BehaviorDirector(
                         def.zoneMotion == ZoneMotionMode.PATROL_HORIZONTAL -> 0.45
                     else -> 1.0
                 }
+            }
+
+        const val DAILY_PREFERENCE_MULTIPLIER = 1.65
+
+        private val PREF_CREATIVE_IDS = setOf(
+            "lr_mini_easel",
+            "lr_paper_plane",
+            "lr_cooking",
+            "lr_mini_desk",
+            "act_paint_statusbar",
+            "act_paper_plane_throw",
+            "act_rubiks_cube",
+            "lr_rubiks_cube_solve"
+        )
+
+        private val PREF_COZY_IDS = setOf(
+            "lr_armchair_tv",
+            "lr_hammock",
+            "lr_campfire_marshmallow",
+            "lr_watering_plant",
+            "lr_fishing",
+            "act_morning_coffee",
+            "act_evening_candle",
+            "act_meditate_float",
+            "cam_lean_chill"
+        )
+
+        private val PREF_PLAYFUL_IDS = setOf(
+            "lr_skateboard",
+            "lr_mini_trampoline",
+            "lr_soap_bubbles",
+            "lr_yoyo_blue",
+            "lr_butterfly_chase",
+            "lr_hula_hoop",
+            "lr_ball_kick_camera",
+            "lr_domino",
+            "act_yoyo",
+            "act_gaming_handheld"
+        )
+
+        private val PREF_CURIOUS_IDS = setOf(
+            "lr_telescope",
+            "lr_cardboard_box",
+            "lr_swing",
+            "cam_peek_behind",
+            "act_look_binoculars",
+            "act_curious_gaze",
+            "act_sweep_camera",
+            "lr_vacuum"
+        )
+
+        fun dailyPreferenceForDay(dayKey: Int): DailyPreference {
+            val values = DailyPreference.values()
+            val idx = ((dayKey.toLong() * 2654435761L) ushr 16).toInt().let {
+                ((it % values.size) + values.size) % values.size
+            }
+            return values[idx]
+        }
+
+        fun preferenceWeightMultiplier(def: BehaviorDefinition, preference: DailyPreference?): Double =
+            when (preference) {
+                DailyPreference.CREATIVE -> if (def.id in PREF_CREATIVE_IDS) DAILY_PREFERENCE_MULTIPLIER else 1.0
+                DailyPreference.COZY -> if (def.id in PREF_COZY_IDS) DAILY_PREFERENCE_MULTIPLIER else 1.0
+                DailyPreference.PLAYFUL -> if (def.id in PREF_PLAYFUL_IDS) DAILY_PREFERENCE_MULTIPLIER else 1.0
+                DailyPreference.CURIOUS -> if (def.id in PREF_CURIOUS_IDS) DAILY_PREFERENCE_MULTIPLIER else 1.0
+                null -> 1.0
             }
     }
 }

@@ -32,6 +32,7 @@ class PetAccessibilityService : AccessibilityService() {
     private var lastScreenshotPulseMs = 0L
     private var lastMediaNotifPulseMs = 0L
     private var lastClipboardPulseMs = 0L
+    private val typingRhythmTracker = com.pixelpet.companion.triggers.TypingRhythmTracker()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -48,7 +49,12 @@ class PetAccessibilityService : AccessibilityService() {
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                PetWorldState.recordScrollEvent(now)
+                val deltaY = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    event.scrollDeltaY
+                } else {
+                    0
+                }
+                PetWorldState.recordScrollEvent(now, deltaY)
                 if (now - lastInspectUptimeMs >= INSPECT_THROTTLE_MS) {
                     inspectActiveWindows(force = false)
                 }
@@ -77,10 +83,22 @@ class PetAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 val src = event.source
-                val isPwd = src?.isPassword == true
+                val isPwd = src?.isPassword == true || event.isPassword
                 PetWorldState.updatePasswordFocus(isPwd)
-                if (!isPwd) {
+                if (isPwd) {
+                    typingRhythmTracker.reset()
+                } else {
                     PetWorldState.recordTypingEvent(now)
+                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                        typingRhythmTracker.recordChange(
+                            uptimeMs = now,
+                            addedCount = event.addedCount,
+                            removedCount = event.removedCount,
+                            isPasswordField = false
+                        )?.let { rhythm ->
+                            PetWorldState.recordTypingRhythmEvent(rhythm)
+                        }
+                    }
                 }
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
                     val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
@@ -184,6 +202,7 @@ class PetAccessibilityService : AccessibilityService() {
         }
         hasCopiedPaperVisual = false
         isClockAlarmOverlayShowing = false
+        typingRhythmTracker.reset()
         PetWorldState.resetAccessibilityState()
         super.onDestroy()
     }
@@ -321,6 +340,7 @@ class PetAccessibilityService : AccessibilityService() {
         if (activeInstanceRef?.get() === this) {
             activeInstanceRef = null
         }
+        typingRhythmTracker.reset()
         PetWorldState.resetAccessibilityState()
         return super.onUnbind(intent)
     }

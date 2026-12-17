@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel-Pet</string>
     <string name="dashboard_title">Pixel-Pet</string>
-    <string name="dashboard_subtitle">v0.7.0 · Aktiver Mitbewohner &amp; Polish · Android 17</string>
+    <string name="dashboard_subtitle">v0.8.0 · Lebendiger Mitbewohner &amp; Feingefühl · Android 17</string>
 
     <string name="service_badge_running">Aktiv</string>
     <string name="service_badge_paused">Pausiert</string>
@@ -52,9 +52,9 @@
 
     <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
     <string name="label_homebase_triggers">Kamera-, Licht-, Anruf-, BT- &amp; App-Trigger</string>
-    <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Kuckuck-Lichtspiel, Anruf-/Lautstärke-/Skip-Reaktion, Screenshot, Copy-Zettel, S-Pen, Schnellladen, Morgen-Kaffee &amp; Tagesrhythmus.</string>
+    <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Gerätetemperatur, Kuckuck-Lichtspiel, Messenger-Briefe, Scroll-Wellen, Anruf-/Lautstärke-/Skip-Reaktion, Copy-Zettel, S-Pen, Schnellladen &amp; Tagesrhythmus.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>
-    <string name="desc_keyboard_mode">6 Tipp-Varianten (Bongo-Cat, Laptop, Notizblock, Pompons, Taktstock), Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
+    <string name="desc_keyboard_mode">6 Tipp-Varianten plus Tipp-Rhythmus- &amp; Lösch-Empathie, Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
     <string name="label_music_headphones">Musik-Modus</string>
     <string name="desc_music_headphones">Fest in der Statusleisten-Zone: Kopfhörer, Boombox, Singen, Bongos, Luftgitarre, Mini-DJ, Dirigent &amp; Sonnenbrillen-Vibe.</string>
     <string name="label_shake_reaction">Schüttel-Reaktion</string>

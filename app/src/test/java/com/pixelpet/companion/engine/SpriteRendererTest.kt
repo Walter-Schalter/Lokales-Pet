@@ -322,4 +322,37 @@ class SpriteRendererTest {
             }
         }
     }
+
+    @Test
+    fun newRoommatePropsAndLivingGazeLayersRenderCrisply() {
+        val center = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.CENTER)
+        )
+        val lookLeft = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.LEFT)
+        )
+        val lookDown = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.DOWN)
+        )
+        val lookUp = SpriteRenderer.composePixels(
+            PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.UP)
+        )
+        assertFalse("LEFT gaze should shift pixels", center.contentEquals(lookLeft))
+        assertFalse("DOWN gaze should shift pixels", center.contentEquals(lookDown))
+        assertFalse("UP gaze should shift pixels", center.contentEquals(lookUp))
+
+        val props = listOf(
+            PetProp.PIXEL_ERASER,
+            PetProp.BOOK_PAGE_FLIP,
+            PetProp.PAPER_LETTER_FOLD,
+            PetProp.PAPER_LETTER_SEND
+        )
+        val bare = SpriteRenderer.composePixels(PetAppearance(pose = PetPose.IDLE))
+        for (prop in props) {
+            val pixels = SpriteRenderer.composePixels(PetAppearance(pose = PetPose.IDLE, prop = prop))
+            assertEquals(24 * 24, pixels.size)
+            assertFalse("Prop $prop should visibly render", bare.contentEquals(pixels))
+            assertTrue("Prop $prop should have dark outline", pixels.any { it == PetPalette.OUTLINE })
+        }
+    }
 }

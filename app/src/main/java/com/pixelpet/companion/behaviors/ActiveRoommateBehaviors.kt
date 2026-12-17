@@ -359,11 +359,166 @@ object ActiveRoommateBehaviors {
         )
     )
 
+    val THERMAL_VARIANTS: List<BehaviorDefinition> = listOf(
+        BehaviorDefinition(
+            id = "sys_thermal_hot",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.THERMAL_REACTION,
+            minDurationMs = 4_200L,
+            maxDurationMs = 5_200L,
+            cooldownMs = 45_000L,
+            weight = 0.0, // Explicitly triggered by DeviceTemperatureChanged (WARM)
+            frameIntervalMs = 240L,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, prop = PetProp.HAND_FAN_A, secondaryProp = PetProp.SWEAT_DROP_A, durationMs = 340L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.RELAXED_CLOSED, prop = PetProp.HAND_FAN_B, secondaryProp = PetProp.SWEAT_DROP_B, durationMs = 340L),
+                kf(PetPose.JUMPING_JACK_B, PetEmotion.EXHAUSTED, prop = PetProp.SWEAT_DROP_A, offsetYpx = -1, durationMs = 260L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "sys_thermal_cold",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.THERMAL_REACTION,
+            minDurationMs = 4_200L,
+            maxDurationMs = 5_200L,
+            cooldownMs = 45_000L,
+            weight = 0.0, // Explicitly triggered by DeviceTemperatureChanged (COLD)
+            frameIntervalMs = 200L,
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.EXHAUSTED, prop = PetProp.WEATHER_BLUE_SCARF, offsetXpx = -1, durationMs = 220L),
+                kf(PetPose.SHY_COVER, PetEmotion.CURIOUS, prop = PetProp.WEATHER_BLUE_SCARF, offsetXpx = 1, durationMs = 220L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, prop = PetProp.WEATHER_BLUE_SCARF, offsetXpx = 0, durationMs = 420L)
+            )
+        )
+    )
+
+    val TYPING_EMPATHY_VARIANTS: List<BehaviorDefinition> = listOf(
+        BehaviorDefinition(
+            id = "kb_oops_eraser",
+            category = BehaviorCategory.KEYBOARD,
+            targetState = PetState.KEYBOARD_ACTIVE,
+            minDurationMs = 2_600L,
+            maxDurationMs = 3_200L,
+            cooldownMs = 12_000L,
+            weight = 0.0, // Explicitly triggered by TypingRhythmKind.MASS_DELETE
+            frameIntervalMs = 240L,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.PIXEL_ERASER, emote = PetEmote.QUESTION, durationMs = 500L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.PIXEL_ERASER, offsetXpx = -1, durationMs = 280L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.PIXEL_ERASER, offsetXpx = 1, durationMs = 280L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "kb_fast_flow_cheer",
+            category = BehaviorCategory.KEYBOARD,
+            targetState = PetState.KEYBOARD_ACTIVE,
+            minDurationMs = 2_800L,
+            maxDurationMs = 3_400L,
+            cooldownMs = 18_000L,
+            weight = 0.0, // Explicitly triggered by TypingRhythmKind.FAST_FLOW
+            frameIntervalMs = 220L,
+            keyframes = listOf(
+                kf(PetPose.WAVE_BOTH, PetEmotion.EXCITED, prop = PetProp.POMPOMS, emote = PetEmote.STAR, durationMs = 300L),
+                kf(PetPose.JUMPING_JACK_B, PetEmotion.BIG_GRIN, prop = PetProp.POMPOMS, offsetYpx = -1, durationMs = 300L)
+            )
+        )
+    )
+
+    val AFTERGLOW_VARIANTS: List<BehaviorDefinition> = listOf(
+        BehaviorDefinition(
+            id = "afterglow_ball_hydrate",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.AFTERGLOW_TRANSITION,
+            minDurationMs = 2_400L,
+            maxDurationMs = 2_800L,
+            cooldownMs = 0L,
+            weight = 0.0,
+            frameIntervalMs = 260L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.RELAXED_CLOSED, durationMs = 650L),
+                kf(PetPose.DRINKING, PetEmotion.HAPPY, prop = PetProp.WATER_GLASS, durationMs = 1_100L),
+                kf(PetPose.IDLE, PetEmotion.BIG_GRIN, emote = PetEmote.HEART, durationMs = 750L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "afterglow_nap_wake_stretch",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.AFTERGLOW_TRANSITION,
+            minDurationMs = 2_400L,
+            maxDurationMs = 2_800L,
+            cooldownMs = 0L,
+            weight = 0.0,
+            frameIntervalMs = 260L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.STRETCH, PetEmotion.YAWN, durationMs = 950L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.NEUTRAL, durationMs = 550L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.HAPPY, emote = PetEmote.HEART, durationMs = 1_000L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "afterglow_zerog_giggle",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.AFTERGLOW_TRANSITION,
+            minDurationMs = 1_900L,
+            maxDurationMs = 2_200L,
+            cooldownMs = 0L,
+            weight = 0.0,
+            frameIntervalMs = 240L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, emote = PetEmote.HEART, durationMs = 750L),
+                kf(PetPose.IDLE, PetEmotion.BIG_GRIN, emote = PetEmote.STAR, durationMs = 1_200L)
+            )
+        )
+    )
+
+    val SCROLL_CADENCE_VARIANTS: List<BehaviorDefinition> = listOf(
+        BehaviorDefinition(
+            id = "read_sync_page_turn",
+            category = BehaviorCategory.READING,
+            targetState = PetState.READING,
+            minDurationMs = 1_800L,
+            maxDurationMs = 2_200L,
+            cooldownMs = 10_000L,
+            weight = 0.0,
+            frameIntervalMs = 260L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.READ, PetEmotion.NEUTRAL, prop = PetProp.BOOK, eyeLook = EyeLookDirection.DOWN, durationMs = 520L),
+                kf(PetPose.READ, PetEmotion.NEUTRAL, prop = PetProp.BOOK_PAGE_FLIP, eyeLook = EyeLookDirection.DOWN, durationMs = 560L),
+                kf(PetPose.READ, PetEmotion.HAPPY, prop = PetProp.BOOK, durationMs = 800L)
+            )
+        ),
+        BehaviorDefinition(
+            id = "scroll_fling_wobble",
+            category = BehaviorCategory.SYSTEM_REACTION,
+            targetState = PetState.SCROLL_WOBBLE,
+            minDurationMs = 1_300L,
+            maxDurationMs = 1_700L,
+            cooldownMs = 8_000L,
+            weight = 0.0,
+            frameIntervalMs = 180L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.WAVE_BOTH, PetEmotion.CURIOUS, offsetXpx = -2, offsetYpx = -1, durationMs = 260L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.SHOCKED, offsetXpx = 2, offsetYpx = -1, durationMs = 260L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.CURIOUS, offsetXpx = -1, durationMs = 260L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, offsetXpx = 0, durationMs = 560L)
+            )
+        )
+    )
+
     val ALL: List<BehaviorDefinition> =
         LIGHT_VARIANTS +
             GENTLE_ROCK_VARIANTS +
             INVITATION_VARIANTS +
             BT_EXTRA_VARIANTS +
             CONTEXT_VARIANTS +
-            MORNING_AND_CHARGE_VARIANTS
+            MORNING_AND_CHARGE_VARIANTS +
+            THERMAL_VARIANTS +
+            TYPING_EMPATHY_VARIANTS +
+            AFTERGLOW_VARIANTS +
+            SCROLL_CADENCE_VARIANTS
 }

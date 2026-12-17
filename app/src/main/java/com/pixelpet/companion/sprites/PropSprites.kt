@@ -1148,6 +1148,40 @@ object PropSprites {
             ".#GGGGG#.",
             "..#...#..",
             ".#######."
+        ),
+        PetProp.PIXEL_ERASER to prop(
+            13, 16,
+            ".####.",
+            "#CCBB#",
+            "#RRII#",
+            ".####.",
+            "S..S.."
+        ),
+        PetProp.BOOK_PAGE_FLIP to prop(
+            14, 15,
+            "...###..",
+            "..#WW#..",
+            ".#W#WW#.",
+            "#WW#WWB#",
+            "#BB#BBB#",
+            ".######."
+        ),
+        PetProp.PAPER_LETTER_FOLD to prop(
+            14, 16,
+            ".#####.",
+            "#W#R#W#",
+            "#WS#SW#",
+            "#WWWWW#",
+            ".#####."
+        ),
+        PetProp.PAPER_LETTER_SEND to prop(
+            16, 17,
+            "I......",
+            ".#####.",
+            "#W#R#W#",
+            "#WWWWW#",
+            ".#####.",
+            "...S..."
         )
     )
 }

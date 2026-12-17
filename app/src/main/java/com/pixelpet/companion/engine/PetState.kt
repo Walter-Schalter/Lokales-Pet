@@ -60,7 +60,10 @@ enum class PetState {
     CALL_RINGING,
     CALL_IN_PROGRESS,
     MORNING_SYNC,
-    FAST_CHARGE_CHEER
+    FAST_CHARGE_CHEER,
+    THERMAL_REACTION,
+    AFTERGLOW_TRANSITION,
+    SCROLL_WOBBLE
 }
 
 /**
@@ -85,6 +88,12 @@ enum class CallAudioState {
     IDLE,
     RINGING,
     IN_CALL
+}
+
+enum class DeviceThermalState {
+    NORMAL,
+    WARM,
+    COLD
 }
 
 enum class InvitationKind {
@@ -301,7 +310,8 @@ enum class BehaviorCategory {
     CALL_COMPANION,
     CLIPBOARD_COURIER,
     INVITATION,
-    APP_CAMERA
+    APP_CAMERA,
+    APP_MESSENGER
 }
 
 enum class EyeLookDirection {
@@ -618,7 +628,11 @@ enum class PetProp {
     EXPLORER_HAT,
     BED_HEAD,
     HAMSTER_WHEEL_A,
-    HAMSTER_WHEEL_B
+    HAMSTER_WHEEL_B,
+    PIXEL_ERASER,
+    BOOK_PAGE_FLIP,
+    PAPER_LETTER_FOLD,
+    PAPER_LETTER_SEND
 }
 
 /**

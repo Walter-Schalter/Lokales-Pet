@@ -1,5 +1,7 @@
 package com.pixelpet.companion.triggers
 
+import com.pixelpet.companion.engine.DeviceThermalState
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -31,12 +33,79 @@ object FastChargeDetector {
  * Monitors screen power, unlock presence (ACTION_USER_PRESENT), charger connection,
  * battery level, fast charging, and single-per-cycle 100% full charge celebration.
  */
+/**
+ * Pure helper detecting sustained warm (> 41 C) or cold (< 10 C) device temperatures with
+ * hysteresis and a reaction cooldown to avoid notification spam.
+ */
+class DeviceTemperatureDetector(
+    private val cooldownMs: Long = DEFAULT_COOLDOWN_MS
+) {
+    private var currentState: DeviceThermalState = DeviceThermalState.NORMAL
+    private var lastReactionEmitUptimeMs: Long = -cooldownMs
+
+    data class ThermalDecision(
+        val state: DeviceThermalState,
+        val temperatureCelsius: Float,
+        val shouldTriggerReaction: Boolean
+    )
+
+    fun evaluate(tempTenthsCelsius: Int, nowUptimeMs: Long): ThermalDecision? {
+        if (tempTenthsCelsius == Int.MIN_VALUE || tempTenthsCelsius < -400 || tempTenthsCelsius > 1200) {
+            return null
+        }
+
+        val nextState = when {
+            tempTenthsCelsius > WARM_ENTER_TENTHS_C -> DeviceThermalState.WARM
+            tempTenthsCelsius < COLD_ENTER_TENTHS_C -> DeviceThermalState.COLD
+            currentState == DeviceThermalState.WARM && tempTenthsCelsius > WARM_EXIT_TENTHS_C -> DeviceThermalState.WARM
+            currentState == DeviceThermalState.COLD && tempTenthsCelsius < COLD_EXIT_TENTHS_C -> DeviceThermalState.COLD
+            else -> DeviceThermalState.NORMAL
+        }
+
+        val stateChanged = nextState != currentState
+        currentState = nextState
+
+        val canReact = (nextState == DeviceThermalState.WARM || nextState == DeviceThermalState.COLD) &&
+            (stateChanged || nowUptimeMs - lastReactionEmitUptimeMs >= cooldownMs) &&
+            (nowUptimeMs - lastReactionEmitUptimeMs >= MIN_SAME_REACTION_GAP_MS)
+
+        if (canReact) {
+            lastReactionEmitUptimeMs = nowUptimeMs
+        }
+
+        if (!stateChanged && !canReact) {
+            return null
+        }
+
+        return ThermalDecision(
+            state = nextState,
+            temperatureCelsius = tempTenthsCelsius / 10f,
+            shouldTriggerReaction = canReact
+        )
+    }
+
+    fun reset() {
+        currentState = DeviceThermalState.NORMAL
+        lastReactionEmitUptimeMs = -cooldownMs
+    }
+
+    companion object {
+        const val WARM_ENTER_TENTHS_C = 410 // > 41.0 C
+        const val WARM_EXIT_TENTHS_C = 385  // <= 38.5 C returns to NORMAL
+        const val COLD_ENTER_TENTHS_C = 100 // < 10.0 C
+        const val COLD_EXIT_TENTHS_C = 130  // >= 13.0 C returns to NORMAL
+        const val DEFAULT_COOLDOWN_MS = 180_000L
+        private const val MIN_SAME_REACTION_GAP_MS = 45_000L
+    }
+}
+
 class BatteryAndScreenTriggerMonitor(
     context: Context,
     private val onTrigger: (TriggerEvent) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    private val temperatureDetector = DeviceTemperatureDetector()
     private var registered = false
     private var notifiedFullThisCycle = false
 
@@ -83,6 +152,7 @@ class BatteryAndScreenTriggerMonitor(
     fun stop() {
         if (!registered) return
         registered = false
+        temperatureDetector.reset()
         runCatching { appContext.unregisterReceiver(receiver) }
     }
 
@@ -97,6 +167,7 @@ class BatteryAndScreenTriggerMonitor(
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         val currentNowRaw = runCatching {
             batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
         }.getOrDefault(0)
@@ -129,6 +200,19 @@ class BatteryAndScreenTriggerMonitor(
                 isFastCharging = isFastCharging
             )
         )
+
+        temperatureDetector.evaluate(
+            tempTenthsCelsius = tempTenths,
+            nowUptimeMs = android.os.SystemClock.uptimeMillis()
+        )?.let { decision ->
+            onTrigger(
+                TriggerEvent.DeviceTemperatureChanged(
+                    state = decision.state,
+                    temperatureCelsius = decision.temperatureCelsius,
+                    react = !initialSticky && decision.shouldTriggerReaction
+                )
+            )
+        }
     }
 
     companion object {

@@ -22,7 +22,8 @@ enum class AppCategory {
     SHOPPING_BANKING,
     CALENDAR_CLOCK,
     FITNESS_GYM,
-    CAMERA_APP
+    CAMERA_APP,
+    MESSENGER
 }
 
 /**
@@ -233,8 +234,37 @@ object AppCategoryClassifier {
             return AppCategory.FITNESS_GYM
         }
 
+        if (lower in MESSENGER_EXACT || MESSENGER_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.MESSENGER
+        }
+
         return AppCategory.GENERAL
     }
+
+    private val MESSENGER_EXACT = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.telegram.plus",
+        "org.thoughtcrime.securesms",
+        "com.discord",
+        "ch.threema.app",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.facebook.orca",
+        "com.viber.voip",
+        "jp.naver.line.android"
+    )
+
+    private val MESSENGER_KEYWORDS = listOf(
+        "whatsapp",
+        "telegram",
+        "signal",
+        "threema",
+        "discord",
+        "messenger"
+    )
 
     fun isReaderOrBrowser(packageName: String?): Boolean =
         classify(packageName) == AppCategory.BROWSER_OR_READER
