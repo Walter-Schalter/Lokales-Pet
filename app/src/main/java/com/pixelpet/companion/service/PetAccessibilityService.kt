@@ -15,6 +15,7 @@ import com.pixelpet.companion.state.PetWorldState
 
 import com.pixelpet.companion.triggers.ClipboardActionDetector
 import com.pixelpet.companion.triggers.ClipboardVisualSignal
+import java.lang.ref.WeakReference
 
 /**
  * Privacy-first AccessibilityService:
@@ -34,6 +35,7 @@ class PetAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstanceRef = WeakReference(this)
         PetWorldState.setAccessibilityConnected(true)
         inspectActiveWindows(force = true)
     }
@@ -177,6 +179,9 @@ class PetAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        if (activeInstanceRef?.get() === this) {
+            activeInstanceRef = null
+        }
         hasCopiedPaperVisual = false
         isClockAlarmOverlayShowing = false
         PetWorldState.resetAccessibilityState()
@@ -312,7 +317,23 @@ class PetAccessibilityService : AccessibilityService() {
         }
     }
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (activeInstanceRef?.get() === this) {
+            activeInstanceRef = null
+        }
+        PetWorldState.resetAccessibilityState()
+        return super.onUnbind(intent)
+    }
+
     companion object {
+        @Volatile
+        private var activeInstanceRef: WeakReference<PetAccessibilityService>? = null
+
+        fun currentInstance(): PetAccessibilityService? = activeInstanceRef?.get()
+
+        fun currentWindowManager(): WindowManager? =
+            activeInstanceRef?.get()?.getSystemService(WINDOW_SERVICE) as? WindowManager
+
         private const val INSPECT_THROTTLE_MS = 180L
         private const val TYPING_INSPECT_THROTTLE_MS = 120L
         private const val SCREENSHOT_THROTTLE_MS = 3_000L

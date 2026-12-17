@@ -85,6 +85,8 @@ class PetOverlayService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var zoneOverlayView: StatusBarZoneOverlayView? = null
     private var zoneLayoutParams: WindowManager.LayoutParams? = null
+    private var activeWindowManager: WindowManager? = null
+    private var activeWindowType: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     private var currentSettings: PetSettings = PetSettings()
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
@@ -232,7 +234,10 @@ class PetOverlayService : Service() {
         )
         actionBarController = PetActionBarController(
             context = this,
-            windowManager = windowManager,
+            windowHostProvider = {
+                resolveTargetWindowHost()
+                    ?: (windowManager to WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            },
             onDispatchCommand = { cmd -> executeQuickCommandSynced(cmd) },
             statusProvider = { PetWorldState.liveStatus.value }
         )
@@ -297,8 +302,20 @@ class PetOverlayService : Service() {
         super.onDestroy()
     }
 
+    private fun resolveTargetWindowHost(): Pair<WindowManager, Int>? {
+        val accWm = PetAccessibilityService.currentWindowManager()
+        if (accWm != null) {
+            return accWm to WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        }
+        if (Settings.canDrawOverlays(this)) {
+            return windowManager to WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        return null
+    }
+
     private fun ensureOverlayStarted(): Boolean {
-        if (!Settings.canDrawOverlays(this)) {
+        val host = resolveTargetWindowHost()
+        if (host == null) {
             PetWorldState.setOverlayRunning(false)
             PetTileService.requestTileUpdate(this)
             stopSelf()
@@ -324,11 +341,13 @@ class PetOverlayService : Service() {
         }
 
         if (!isOverlayAttached) {
-            attachOverlayWindow()
+            attachOverlayWindow(host.first, host.second)
             preferences.registerListener(preferenceListener)
             batteryAndScreenMonitor.start()
             sPenMonitor.start()
             observeWorldState()
+        } else {
+            maybeMigrateOverlayHost()
         }
 
         petEngine.updateSettings(currentSettings)
@@ -342,7 +361,7 @@ class PetOverlayService : Service() {
         return true
     }
 
-    private fun attachOverlayWindow() {
+    private fun attachOverlayWindow(targetWm: WindowManager, windowType: Int) {
         val density = resources.displayMetrics.density
         val sizePx = (currentSettings.sizeDp * density + 0.5f).toInt().coerceAtLeast(24)
         val sideGutterPx = ((sizePx * 9f) / 24f).roundToInt().coerceAtLeast(10)
@@ -390,7 +409,7 @@ class PetOverlayService : Service() {
         val params = WindowManager.LayoutParams(
             sizePx + 2 * sideGutterPx,
             sizePx,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             initialFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -406,7 +425,7 @@ class PetOverlayService : Service() {
             }
         }
 
-        windowManager.addView(view, params)
+        targetWm.addView(view, params)
         petView = view
         layoutParams = params
 
@@ -417,7 +436,7 @@ class PetOverlayService : Service() {
         val zoneParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             zoneHeight,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             computeOverlayFlags(touchable = false),
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -432,11 +451,53 @@ class PetOverlayService : Service() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        windowManager.addView(zoneView, zoneParams)
+        targetWm.addView(zoneView, zoneParams)
         zoneOverlayView = zoneView
         zoneLayoutParams = zoneParams
 
+        activeWindowManager = targetWm
+        activeWindowType = windowType
         isOverlayAttached = true
+    }
+
+    private fun detachOverlayViews() {
+        val currentWm = activeWindowManager ?: windowManager
+        zoneOverlayView?.let { zv ->
+            runCatching { currentWm.removeViewImmediate(zv) }
+            zv.release()
+        }
+        zoneOverlayView = null
+        zoneLayoutParams = null
+        petView?.let { v ->
+            runCatching { currentWm.removeViewImmediate(v) }
+            v.release()
+        }
+        petView = null
+        layoutParams = null
+        activeWindowManager = null
+        isOverlayAttached = false
+    }
+
+    private fun maybeMigrateOverlayHost() {
+        if (!isOverlayAttached) return
+        val target = resolveTargetWindowHost()
+        if (target == null) {
+            stopOverlayCleanly()
+            stopSelf()
+            return
+        }
+        val (targetWm, targetType) = target
+        if (targetType == activeWindowType && targetWm === activeWindowManager) {
+            return
+        }
+        if (::actionBarController.isInitialized) {
+            actionBarController.dismiss()
+        }
+        detachOverlayViews()
+        attachOverlayWindow(targetWm, targetType)
+        if (calibrationVisible) {
+            zoneOverlayView?.updateCalibration(visible = true, alpha = calibrationAlpha)
+        }
     }
 
     private fun stopOverlayCleanly() {
@@ -469,19 +530,7 @@ class PetOverlayService : Service() {
                     )
                 }
             }
-            zoneOverlayView?.let { zv ->
-                runCatching { windowManager.removeViewImmediate(zv) }
-                zv.release()
-            }
-            zoneOverlayView = null
-            zoneLayoutParams = null
-            petView?.let { v ->
-                runCatching { windowManager.removeViewImmediate(v) }
-                v.release()
-            }
-            petView = null
-            layoutParams = null
-            isOverlayAttached = false
+            detachOverlayViews()
         }
         scrollTracker.reset()
         notificationBurstTracker.reset()
@@ -518,6 +567,7 @@ class PetOverlayService : Service() {
                     fullscreenApp = world.isFullscreenApp,
                     portraitVideoApp = world.isPortraitVideoApp
                 )
+                maybeMigrateOverlayHost()
                 refreshRenderNow()
             }
         }
@@ -814,7 +864,7 @@ class PetOverlayService : Service() {
             zoneLayoutParams?.let { zp ->
                 if (zp.height != zoneTargetHeight) {
                     zp.height = zoneTargetHeight
-                    runCatching { windowManager.updateViewLayout(zv, zp) }
+                    runCatching { (activeWindowManager ?: windowManager).updateViewLayout(zv, zp) }
                 }
             }
             val shouldShowZone = (snapshot.visible || calibrationVisible) && isScreenOn && zv.hasAnythingToDraw()
@@ -850,7 +900,7 @@ class PetOverlayService : Service() {
             params.width = windowWidth
             params.height = sizePx
             params.flags = targetFlags
-            runCatching { windowManager.updateViewLayout(view, params) }
+            runCatching { (activeWindowManager ?: windowManager).updateViewLayout(view, params) }
         }
     }
 

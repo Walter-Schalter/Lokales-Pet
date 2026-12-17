@@ -443,9 +443,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun canStartOverlayHost(): Boolean {
+        val accActive = PetAccessibilityService.currentInstance() != null ||
+            PetWorldState.accessibilityWorld.value.isAccessibilityConnected
+        return accActive || Settings.canDrawOverlays(this)
+    }
+
     private fun handleTileLaunchIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_START_FROM_TILE, false) == true) {
-            if (Settings.canDrawOverlays(this)) {
+            if (canStartOverlayHost()) {
                 startOverlayIfAllowed()
             } else {
                 Toast.makeText(this, R.string.toast_overlay_required, Toast.LENGTH_SHORT).show()
@@ -455,7 +461,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startOverlayIfAllowed() {
-        if (!Settings.canDrawOverlays(this)) {
+        if (!canStartOverlayHost()) {
             Toast.makeText(this, R.string.toast_overlay_required, Toast.LENGTH_SHORT).show()
             openOverlaySettings()
             return
@@ -546,10 +552,16 @@ class MainActivity : AppCompatActivity() {
                     Triple(running, paused, world.isAccessibilityConnected)
                 }.collect { (running, paused, accConnected) ->
                     updateServiceControlButtons(running, paused)
+                    val accOk = accConnected || isAccessibilityServiceEnabled()
                     updateBadge(
                         tvAccessibilityStatus,
-                        ok = accConnected || isAccessibilityServiceEnabled(),
+                        ok = accOk,
                         optionalMissing = false
+                    )
+                    updateBadge(
+                        tvOverlayStatus,
+                        ok = Settings.canDrawOverlays(this@MainActivity),
+                        optionalMissing = accOk
                     )
                 }
             }
@@ -587,7 +599,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionBadges() {
-        updateBadge(tvOverlayStatus, ok = Settings.canDrawOverlays(this), optionalMissing = false)
+        val accEnabled =
+            PetAccessibilityService.currentInstance() != null ||
+                PetWorldState.accessibilityWorld.value.isAccessibilityConnected ||
+                isAccessibilityServiceEnabled()
+        updateBadge(
+            tvOverlayStatus,
+            ok = Settings.canDrawOverlays(this),
+            optionalMissing = accEnabled
+        )
 
         val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -603,8 +623,6 @@ class MainActivity : AppCompatActivity() {
         val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
         updateBadge(tvBatteryStatus, ok = batteryExempt, optionalMissing = true)
 
-        val accEnabled =
-            PetWorldState.accessibilityWorld.value.isAccessibilityConnected || isAccessibilityServiceEnabled()
         updateBadge(tvAccessibilityStatus, ok = accEnabled, optionalMissing = false)
     }
 

@@ -25,11 +25,12 @@ import com.pixelpet.companion.engine.PetQuickCommand
  */
 class PetActionBarController(
     private val context: Context,
-    private val windowManager: WindowManager,
+    private val windowHostProvider: () -> Pair<WindowManager, Int>,
     private val onDispatchCommand: (PetQuickCommand) -> Unit,
     private val statusProvider: () -> PetLiveStatus
 ) {
     private var rootView: ActionBarRootLayout? = null
+    private var attachedWindowManager: WindowManager? = null
     private var headerTextView: TextView? = null
     private var feedbackTextView: TextView? = null
     private var latestStatus: PetLiveStatus = PetLiveStatus()
@@ -226,10 +227,11 @@ class PetActionBarController(
         }
         root.addView(card, cardParams)
 
+        val (targetWm, targetWindowType) = windowHostProvider()
         val windowParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            targetWindowType,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -244,7 +246,8 @@ class PetActionBarController(
         }
 
         runCatching {
-            windowManager.addView(root, windowParams)
+            targetWm.addView(root, windowParams)
+            attachedWindowManager = targetWm
             rootView = root
         }
     }
@@ -262,11 +265,13 @@ class PetActionBarController(
 
     fun dismiss() {
         val view = rootView ?: return
+        val wm = attachedWindowManager
         rootView = null
+        attachedWindowManager = null
         headerTextView = null
         feedbackTextView = null
         tileBindings.clear()
-        runCatching { windowManager.removeViewImmediate(view) }
+        runCatching { wm?.removeViewImmediate(view) }
     }
 
     private fun applyTileStyle(binding: TileBinding, status: PetLiveStatus, density: Float) {

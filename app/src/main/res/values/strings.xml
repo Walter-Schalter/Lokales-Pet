@@ -12,8 +12,8 @@
     <string name="status_missing">Fehlt</string>
     <string name="status_optional">Empfohlen</string>
 
-    <string name="step_overlay_title">1. Über anderen Apps anzeigen</string>
-    <string name="step_overlay_desc">Erforderlich, damit das Pixel-Pet dauerhaft oben in deiner Statusleiste leben und auf Aktivitäten reagieren kann.</string>
+    <string name="step_overlay_title">1. Über anderen Apps anzeigen (Fallback)</string>
+    <string name="step_overlay_desc">Nur nötig, falls die Eingabehilfe (Schritt 4) aus ist. Bei aktiver Eingabehilfe läuft das Pet ohne diese Berechtigung und ohne den System-Hinweis „wird über anderen Apps angezeigt“.</string>
     <string name="btn_overlay_grant">Berechtigung öffnen</string>
 
     <string name="step_notifications_title">2. Benachrichtigungen</string>
@@ -85,7 +85,7 @@
     <string name="btn_pause_pet">Pausieren</string>
     <string name="btn_resume_pet">Fortsetzen</string>
 
-    <string name="toast_overlay_required">Bitte zuerst „Über anderen Apps anzeigen“ aktivieren.</string>
+    <string name="toast_overlay_required">Bitte zuerst die Eingabehilfe (Schritt 4) oder „Über anderen Apps anzeigen“ aktivieren.</string>
     <string name="toast_settings_unavailable">Einstellungsseite konnte nicht direkt geöffnet werden.</string>
 
     <string name="notification_channel_name">Pixel-Pet Hintergrunddienst</string>
