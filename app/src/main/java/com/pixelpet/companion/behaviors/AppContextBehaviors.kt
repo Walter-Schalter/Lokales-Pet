@@ -210,11 +210,170 @@ object AppContextBehaviors {
         )
     )
 
+    private fun appReaction(
+        id: String,
+        category: BehaviorCategory,
+        weight: Double,
+        frameIntervalMs: Long,
+        quietFriendly: Boolean = true,
+        defaultEmote: PetEmote = PetEmote.NONE,
+        keyframes: List<BehaviorKeyframe>
+    ): BehaviorDefinition = BehaviorDefinition(
+        id = id,
+        category = category,
+        targetState = PetState.APP_CONTEXT_REACT,
+        minDurationMs = 4_200L,
+        maxDurationMs = 5_600L,
+        cooldownMs = 25_000L,
+        weight = weight,
+        frameIntervalMs = frameIntervalMs,
+        quietFriendly = quietFriendly,
+        defaultEmote = defaultEmote,
+        keyframes = keyframes
+    )
+
+    /** Games: the pet grabs its own handheld, rolls dice or cheers for a win. */
+    val GAMES_VARIANTS: List<BehaviorDefinition> = listOf(
+        appReaction(
+            id = "app_games_handheld",
+            category = BehaviorCategory.APP_GAMES,
+            weight = 1.3,
+            frameIntervalMs = 240L,
+            keyframes = listOf(
+                kf(PetPose.GAMING_HANDHELD, PetEmotion.ATTENTIVE, prop = PetProp.GAMEBOY, durationMs = 520L),
+                kf(PetPose.GAMING_HANDHELD, PetEmotion.HAPPY, prop = PetProp.GAMEBOY, durationMs = 520L)
+            )
+        ),
+        appReaction(
+            id = "app_games_dice",
+            category = BehaviorCategory.APP_GAMES,
+            weight = 0.9,
+            frameIntervalMs = 240L,
+            keyframes = listOf(
+                kf(PetPose.IDLE_SQUISH, PetEmotion.ATTENTIVE, prop = PetProp.DICE_ROLLING, durationMs = 360L),
+                kf(PetPose.JUMPING_JACK_B, PetEmotion.CURIOUS, prop = PetProp.DICE_ROLLING, offsetYpx = -1, durationMs = 420L),
+                kf(PetPose.IDLE, PetEmotion.STAR_EYES, prop = PetProp.DICE_6, emote = PetEmote.STAR, durationMs = 900L)
+            )
+        ),
+        appReaction(
+            id = "app_games_cheer",
+            category = BehaviorCategory.APP_GAMES,
+            weight = 0.8,
+            frameIntervalMs = 220L,
+            quietFriendly = false,
+            keyframes = listOf(
+                kf(PetPose.JUMPING_JACK_B, PetEmotion.EXCITED, prop = PetProp.CONFETTI_A, offsetYpx = -1, durationMs = 320L),
+                kf(PetPose.IDLE, PetEmotion.BIG_GRIN, prop = PetProp.CONFETTI_B, durationMs = 320L)
+            )
+        )
+    )
+
+    /** Mail, office & notes: the pet joins the work session at its own little laptop. */
+    val WORK_VARIANTS: List<BehaviorDefinition> = listOf(
+        appReaction(
+            id = "app_work_laptop",
+            category = BehaviorCategory.APP_WORK,
+            weight = 1.3,
+            frameIntervalMs = 200L,
+            keyframes = listOf(
+                kf(PetPose.TYPING_LEFT, PetEmotion.ATTENTIVE, prop = PetProp.LAPTOP, durationMs = 260L),
+                kf(PetPose.TYPING_RIGHT, PetEmotion.HAPPY, prop = PetProp.LAPTOP, durationMs = 260L)
+            )
+        ),
+        appReaction(
+            id = "app_work_coffee",
+            category = BehaviorCategory.APP_WORK,
+            weight = 1.0,
+            frameIntervalMs = 320L,
+            keyframes = listOf(
+                kf(PetPose.DRINKING, PetEmotion.HAPPY, prop = PetProp.COFFEE_CUP, secondaryProp = PetProp.COFFEE_STEAM, durationMs = 700L),
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, prop = PetProp.COFFEE_CUP, durationMs = 500L)
+            )
+        ),
+        appReaction(
+            id = "app_work_idea",
+            category = BehaviorCategory.APP_WORK,
+            weight = 0.9,
+            frameIntervalMs = 260L,
+            keyframes = listOf(
+                kf(PetPose.READ, PetEmotion.ATTENTIVE, prop = PetProp.QUILL_NOTEPAD, durationMs = 600L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.QUILL_NOTEPAD, durationMs = 400L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.LIGHTBULB_ON, emote = PetEmote.EXCLAMATION, durationMs = 700L)
+            )
+        )
+    )
+
+    /** Photos & gallery: snapshot with a tiny camera or painting a little picture. */
+    val GALLERY_VARIANTS: List<BehaviorDefinition> = listOf(
+        appReaction(
+            id = "app_gallery_snapshot",
+            category = BehaviorCategory.APP_GALLERY,
+            weight = 1.2,
+            frameIntervalMs = 260L,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, prop = PetProp.MINI_CAMERA, durationMs = 580L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.EXCITED, prop = PetProp.MINI_CAMERA, secondaryProp = PetProp.CAMERA_FLASH, durationMs = 360L),
+                kf(PetPose.PEACE_SIGN, PetEmotion.HAPPY, durationMs = 700L)
+            )
+        ),
+        appReaction(
+            id = "app_gallery_painter",
+            category = BehaviorCategory.APP_GALLERY,
+            weight = 1.0,
+            frameIntervalMs = 300L,
+            keyframes = listOf(
+                kf(PetPose.PAINTING, PetEmotion.ATTENTIVE, prop = PetProp.MINI_EASEL_BLANK, secondaryProp = PetProp.PAINT_BRUSH, durationMs = 600L),
+                kf(PetPose.PAINTING, PetEmotion.CURIOUS, prop = PetProp.MINI_EASEL_PAINTING, secondaryProp = PetProp.PAINT_BRUSH, durationMs = 600L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.MINI_EASEL_DONE, emote = PetEmote.HEART, durationMs = 900L)
+            )
+        )
+    )
+
+    /** Food delivery: the pet gets hungry too and waits for its own order. */
+    val FOOD_VARIANTS: List<BehaviorDefinition> = listOf(
+        appReaction(
+            id = "app_food_pizza",
+            category = BehaviorCategory.APP_FOOD,
+            weight = 1.2,
+            frameIntervalMs = 280L,
+            defaultEmote = PetEmote.HEART,
+            keyframes = listOf(
+                kf(PetPose.EATING, PetEmotion.HAPPY, prop = PetProp.PIZZA_SLICE, durationMs = 520L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.BIG_GRIN, prop = PetProp.PIZZA_SLICE, durationMs = 420L)
+            )
+        ),
+        appReaction(
+            id = "app_food_ramen",
+            category = BehaviorCategory.APP_FOOD,
+            weight = 1.0,
+            frameIntervalMs = 300L,
+            keyframes = listOf(
+                kf(PetPose.EATING, PetEmotion.HAPPY, prop = PetProp.RAMEN_BOWL, secondaryProp = PetProp.COFFEE_STEAM, durationMs = 600L),
+                kf(PetPose.IDLE, PetEmotion.BLUSH, prop = PetProp.RAMEN_BOWL, durationMs = 480L)
+            )
+        ),
+        appReaction(
+            id = "app_food_waiting",
+            category = BehaviorCategory.APP_FOOD,
+            weight = 0.8,
+            frameIntervalMs = 420L,
+            keyframes = listOf(
+                kf(PetPose.SIT, PetEmotion.CURIOUS, prop = PetProp.POCKET_WATCH, emote = PetEmote.DOTS, durationMs = 900L),
+                kf(PetPose.SIT_DANGLE, PetEmotion.ATTENTIVE, prop = PetProp.POCKET_WATCH, durationMs = 700L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.EXCITED, emote = PetEmote.EXCLAMATION, offsetYpx = -1, durationMs = 600L)
+            )
+        )
+    )
+
     val ALL: List<BehaviorDefinition> =
         MAPS_VARIANTS +
             SETTINGS_VARIANTS +
             SHOPPING_BANKING_VARIANTS +
             CLOCK_CALENDAR_VARIANTS +
             FITNESS_GYM_VARIANTS +
-            MESSENGER_VARIANTS
+            MESSENGER_VARIANTS +
+            GAMES_VARIANTS +
+            WORK_VARIANTS +
+            GALLERY_VARIANTS +
+            FOOD_VARIANTS
 }

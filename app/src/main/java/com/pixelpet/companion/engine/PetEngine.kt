@@ -52,6 +52,7 @@ class PetEngine(
     private var settings = PetSettings()
     private var screen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
     private var petSizePx = 105
+    private val geometry = ZoneGeometry({ screen }, { petSizePx }, { settings })
 
     // World & trigger states
     private var paused = false
@@ -159,26 +160,12 @@ class PetEngine(
 
     private val invitation = InvitationController(random)
 
-    private data class DustPuffEntry(
-        val xPx: Float,
-        val yPx: Float,
-        val vxPx: Float,
-        val vyPx: Float,
-        val sizeScale: Float,
-        val createdAtMs: Long,
-        val durationMs: Long
-    )
-
-    private val dustPuffs = ArrayDeque<DustPuffEntry>()
+    private val dust = DustPuffSystem(random)
     private var lastBrakeDustBehaviorStartMs = Long.MIN_VALUE / 2
     private var wasGroundedForDust = true
 
     // 2-frame natural eye blink (every 3-5s) + subtle 0-FPS living gaze
-    private var nextBlinkAtMs = 0L
-    private var blinkStartedAtMs = 0L
-    private var activeGaze: EyeLookDirection = EyeLookDirection.CENTER
-    private var gazeEndsAtMs = 0L
-    private var nextIdleGazeAtMs = 0L
+    private val eyes = EyeController(random)
 
     // Transient speech bubble override (for Quick Actions, Nap, Outfit Cycle)
     private var transientEmote: PetEmote = PetEmote.NONE
@@ -256,7 +243,12 @@ class PetEngine(
 
     fun updateSettings(newSettings: PetSettings) {
         val oldSize = settings.sizeDp
+        val wardrobeChanged = settings.wardrobeOutfit != newSettings.wardrobeOutfit ||
+            settings.wardrobeHolidayOverride != newSettings.wardrobeHolidayOverride
         settings = newSettings
+        if (wardrobeChanged) {
+            applyWardrobeChange(clockMs())
+        }
         petSizePx = dpToPx(newSettings.sizeDp, screen.density).coerceAtLeast(24)
 
         if (!newSettings.liveWeatherEnabled) {
@@ -289,7 +281,7 @@ class PetEngine(
             zeroG.stop()
             invitation.cancel()
             latestZoneBall = null
-            dustPuffs.clear()
+            dust.clear()
             pendingBallStartAfterCheer = false
             ballSprintingNow = false
             ballCheerActive = false
@@ -438,14 +430,14 @@ class PetEngine(
                     zeroG.stop()
                     invitation.cancel()
                     latestZoneBall = null
-                    dustPuffs.clear()
+                    dust.clear()
                     pendingBallStartAfterCheer = false
                     ballSprintingNow = false
                     ballCheerActive = false
                     zeroGRotationDeg = 0f
                     zeroGShadowScale = 1f
                     callAudioState = CallAudioState.IDLE
-                    blinkStartedAtMs = 0L
+                    eyes.cancelBlink()
                     resetGaze()
                 } else {
                     lastFrameTickMs = now
@@ -2419,14 +2411,7 @@ class PetEngine(
         }
 
         if (state == PetState.IDLE_CAMERA) {
-            if (nextBlinkAtMs > nowMs) {
-                delays.add((nextBlinkAtMs - nowMs).coerceAtLeast(100L))
-            }
-            if (activeGaze != EyeLookDirection.CENTER && gazeEndsAtMs > nowMs) {
-                delays.add((gazeEndsAtMs - nowMs).coerceAtLeast(100L))
-            } else if (nextIdleGazeAtMs > nowMs) {
-                delays.add((nextIdleGazeAtMs - nowMs).coerceAtLeast(100L))
-            }
+            eyes.addWakeDelays(nowMs, delays)
             if (idleRestUntilMs > nowMs) {
                 if (settings.microAndRareEventsEnabled && (idleRestUntilMs - PRE_ACTION_GAZE_MS) > nowMs) {
                     delays.add(((idleRestUntilMs - PRE_ACTION_GAZE_MS) - nowMs).coerceAtLeast(100L))
@@ -3164,97 +3149,38 @@ class PetEngine(
             !isNapMode &&
             !isKeyboardModeActive()
 
-    private fun updateBlink(nowMs: Long) {
-        if (nextBlinkAtMs == 0L) {
-            scheduleNextBlink(nowMs)
-            return
-        }
-        if (blinkStartedAtMs == 0L) {
-            if (nowMs >= nextBlinkAtMs) {
-                blinkStartedAtMs = nowMs
-            }
-        } else {
-            val elapsed = nowMs - blinkStartedAtMs
-            if (elapsed >= BLINK_TOTAL_MS) {
-                blinkStartedAtMs = 0L
-                scheduleNextBlink(nowMs)
-            }
-        }
-    }
+    // ---------------------------------------------------------------- eyes (see EyeController)
 
-    private fun scheduleNextBlink(nowMs: Long) {
-        nextBlinkAtMs = nowMs + BLINK_MIN_INTERVAL_MS + random.nextLong(BLINK_MAX_INTERVAL_MS - BLINK_MIN_INTERVAL_MS + 1L)
-    }
+    private fun updateBlink(nowMs: Long) = eyes.updateBlink(nowMs)
 
-    private fun currentBlinkPhase(nowMs: Long, emotion: PetEmotion): BlinkPhase {
-        if (blinkStartedAtMs == 0L || emotion !in BLINKABLE_EMOTIONS) return BlinkPhase.NONE
-        val elapsed = nowMs - blinkStartedAtMs
-        return when {
-            elapsed < 0L -> BlinkPhase.NONE
-            elapsed < BLINK_HALF_MS -> BlinkPhase.HALF
-            elapsed < BLINK_TOTAL_MS -> BlinkPhase.CLOSED
-            else -> BlinkPhase.NONE
-        }
-    }
+    private fun scheduleNextBlink(nowMs: Long) = eyes.scheduleNextBlink(nowMs)
+
+    private fun currentBlinkPhase(nowMs: Long, emotion: PetEmotion): BlinkPhase =
+        eyes.currentBlinkPhase(nowMs, emotion)
 
     fun triggerGaze(
         direction: EyeLookDirection,
         nowMs: Long = clockMs(),
         durationMs: Long = 1_150L
-    ) {
-        activeGaze = direction
-        gazeEndsAtMs = nowMs + durationMs.coerceAtLeast(300L)
-    }
+    ) = eyes.triggerGaze(direction, nowMs, durationMs)
 
-    private fun updateGaze(nowMs: Long) {
-        if (activeGaze != EyeLookDirection.CENTER && nowMs >= gazeEndsAtMs) {
-            activeGaze = EyeLookDirection.CENTER
-            gazeEndsAtMs = 0L
-            scheduleNextIdleGaze(nowMs)
-            return
-        }
-        if (state == PetState.IDLE_CAMERA &&
-            activeGaze == EyeLookDirection.CENTER &&
-            !isNapMode &&
-            !isPasswordFocused
-        ) {
-            if (nextIdleGazeAtMs == 0L) {
-                scheduleNextIdleGaze(nowMs)
-            } else if (nowMs >= nextIdleGazeAtMs) {
-                val roll = random.nextFloat()
-                val dir = when {
-                    roll < 0.45f -> EyeLookDirection.LEFT
-                    roll < 0.80f -> EyeLookDirection.DOWN
-                    else -> EyeLookDirection.RIGHT
-                }
-                activeGaze = dir
-                gazeEndsAtMs = nowMs + 950L + random.nextLong(550L)
-            }
-        }
-    }
+    private fun updateGaze(nowMs: Long) = eyes.updateGaze(
+        nowMs,
+        idleGazeAllowed = state == PetState.IDLE_CAMERA && !isNapMode && !isPasswordFocused
+    )
 
-    private fun scheduleNextIdleGaze(nowMs: Long) {
-        nextIdleGazeAtMs = nowMs + GAZE_MIN_INTERVAL_MS + random.nextLong(GAZE_MAX_INTERVAL_MS - GAZE_MIN_INTERVAL_MS + 1L)
-    }
+    private fun scheduleNextIdleGaze(nowMs: Long) = eyes.scheduleNextIdleGaze(nowMs)
 
-    private fun resetGaze() {
-        activeGaze = EyeLookDirection.CENTER
-        gazeEndsAtMs = 0L
-    }
+    private fun resetGaze() = eyes.resetGaze()
 
-    private fun resolveIdleGaze(nowMs: Long, nightActive: Boolean): EyeLookDirection {
-        if (nightActive) return EyeLookDirection.CENTER
-        if (settings.microAndRareEventsEnabled &&
-            idleRestUntilMs > nowMs &&
-            (idleRestUntilMs - nowMs) <= PRE_ACTION_GAZE_MS
-        ) {
-            return EyeLookDirection.UP
-        }
-        if (activeGaze != EyeLookDirection.CENTER && nowMs < gazeEndsAtMs) {
-            return activeGaze
-        }
-        return EyeLookDirection.CENTER
-    }
+    private fun resolveIdleGaze(nowMs: Long, nightActive: Boolean): EyeLookDirection =
+        eyes.resolveIdleGaze(
+            nowMs,
+            nightActive,
+            lookUpBeforeAction = settings.microAndRareEventsEnabled &&
+                idleRestUntilMs > nowMs &&
+                (idleRestUntilMs - nowMs) <= PRE_ACTION_GAZE_MS
+        )
 
     private fun clearBallPortalState() {
         ballPortalSwallowed = false
@@ -3294,6 +3220,10 @@ class PetEngine(
             AppCategory.CALENDAR_CLOCK -> BehaviorCategory.APP_CLOCK
             AppCategory.FITNESS_GYM -> BehaviorCategory.APP_FITNESS
             AppCategory.CAMERA_APP -> BehaviorCategory.APP_CAMERA
+            AppCategory.GAMES -> BehaviorCategory.APP_GAMES
+            AppCategory.WORK_PRODUCTIVITY -> BehaviorCategory.APP_WORK
+            AppCategory.PHOTOS_GALLERY -> BehaviorCategory.APP_GALLERY
+            AppCategory.FOOD_DELIVERY -> BehaviorCategory.APP_FOOD
             else -> return
         }
         if (category == lastAppContextCategoryTriggered &&
@@ -3325,7 +3255,9 @@ class PetEngine(
         val slot = if (hour < 14) 0 else 1
         if (forceNewDayOrSlot || outfitDate != today || outfitSlotIndex != slot) {
             val previous = currentOutfit
-            currentOutfit = SeasonAndHolidayResolver.pickOutfitForSlot(
+            currentOutfit = SeasonAndHolidayResolver.resolveWardrobeOutfit(
+                wardrobeOutfit = settings.wardrobeOutfit,
+                holidayOverride = settings.wardrobeHolidayOverride,
                 date = today,
                 slotIndex = slot,
                 previousOutfit = previous,
@@ -3336,6 +3268,30 @@ class PetEngine(
             if (!forceNewDayOrSlot && previous != currentOutfit && canStartPortalTransition()) {
                 startOutfitPortalTransition(previous, nowMs)
             }
+        }
+    }
+
+    /**
+     * The user changed the wardrobe in the settings: re-resolve the outfit for the current slot
+     * right away and show the change with the camera portal when the pet is free to walk there.
+     */
+    private fun applyWardrobeChange(nowMs: Long) {
+        if (outfitDate == null) return // not initialized yet; the first refresh picks it up
+        val (hour, _) = timeOfDayProvider()
+        val slot = if (hour < 14) 0 else 1
+        val previous = currentOutfit
+        currentOutfit = SeasonAndHolidayResolver.resolveWardrobeOutfit(
+            wardrobeOutfit = settings.wardrobeOutfit,
+            holidayOverride = settings.wardrobeHolidayOverride,
+            date = dateProvider(),
+            slotIndex = slot,
+            previousOutfit = previous,
+            random = random
+        )
+        outfitDate = dateProvider()
+        outfitSlotIndex = slot
+        if (initializedPosition && previous != currentOutfit && canStartPortalTransition()) {
+            startOutfitPortalTransition(previous, nowMs)
         }
     }
 
@@ -3597,59 +3553,19 @@ class PetEngine(
         }
     }
 
+    // ---------------------------------------------------------------- dust (see DustPuffSystem)
+
     private fun emitDustBurst(
         centerX: Float,
         floorY: Float,
         count: Int = 3,
         dirSign: Float = 0f,
         nowMs: Long = clockMs()
-    ) {
-        val density = screen.density.coerceAtLeast(1f)
-        val clampedCount = count.coerceIn(1, 5)
-        repeat(clampedCount) {
-            if (dustPuffs.size >= 24) {
-                dustPuffs.removeFirst()
-            }
-            val xOff = (random.nextFloat() - 0.5f) * 6f * density
-            val yOff = -(1f + random.nextFloat() * 2.5f) * density
-            val vx = (dirSign * 22f + (random.nextFloat() - 0.5f) * 30f) * density
-            val vy = -(10f + random.nextFloat() * 14f) * density
-            val sizeScale = 0.75f + random.nextFloat() * 0.5f
-            val durationMs = 210L + random.nextLong(130L)
-            dustPuffs.add(
-                DustPuffEntry(
-                    xPx = centerX + xOff,
-                    yPx = floorY + yOff,
-                    vxPx = vx,
-                    vyPx = vy,
-                    sizeScale = sizeScale,
-                    createdAtMs = nowMs,
-                    durationMs = durationMs
-                )
-            )
-        }
-    }
+    ) = dust.emitBurst(centerX, floorY, screen.density, count, dirSign, nowMs)
 
-    private fun updateDustPuffs(nowMs: Long) {
-        if (dustPuffs.isEmpty()) return
-        dustPuffs.removeAll { (nowMs - it.createdAtMs) >= it.durationMs || it.createdAtMs > nowMs }
-    }
+    private fun updateDustPuffs(nowMs: Long) = dust.update(nowMs)
 
-    private fun currentDustOverlayList(nowMs: Long): List<ZoneDustPuff> {
-        if (dustPuffs.isEmpty()) return emptyList()
-        return dustPuffs.mapNotNull { puff ->
-            val age = nowMs - puff.createdAtMs
-            if (age < 0L || age >= puff.durationMs) return@mapNotNull null
-            val sec = age / 1000f
-            val progress = (age.toFloat() / puff.durationMs.toFloat()).coerceIn(0f, 1f)
-            ZoneDustPuff(
-                xPx = puff.xPx + puff.vxPx * sec,
-                yPx = puff.yPx + puff.vyPx * sec,
-                sizeScale = puff.sizeScale,
-                progress = progress
-            )
-        }
-    }
+    private fun currentDustOverlayList(nowMs: Long): List<ZoneDustPuff> = dust.overlayList(nowMs)
 
     private fun updateAirborneDustTransitions(nowMs: Long) {
         if (zeroG.isActive || state == PetState.ZERO_G) {
@@ -3832,57 +3748,25 @@ class PetEngine(
             !isPasswordFocused &&
             !isFullscreenHiddenNow()
 
-    fun minVisibleX(): Float {
-        val marginPx = 4f * screen.density
-        return maxOf(marginPx, screen.safeLeftPx.toFloat()).coerceAtMost(maxVisibleX())
-    }
+    // ---------------------------------------------------------------- zone geometry (see ZoneGeometry)
 
-    fun maxVisibleX(): Float {
-        val marginPx = 4f * screen.density
-        val raw = minOf(
-            screen.widthPx - petSizePx - marginPx,
-            screen.widthPx - screen.safeRightPx - petSizePx.toFloat()
-        )
-        return raw.coerceAtLeast(marginPx)
-    }
+    fun minVisibleX(): Float = geometry.minVisibleX()
 
-    fun minStatusBarZoneX(): Float {
-        val cutoutAnchor = if (screen.hasCameraCutout && screen.cameraCutoutRightPx > 0) {
-            screen.cameraCutoutRightPx.toFloat() + (4f * screen.density)
-        } else {
-            minVisibleX()
-        }
-        return cutoutAnchor.coerceAtLeast(minVisibleX()).coerceAtMost(maxVisibleX())
-    }
+    fun maxVisibleX(): Float = geometry.maxVisibleX()
 
-    fun maxStatusBarZoneX(): Float {
-        val limit = settings.rightZoneLimitPercent.coerceIn(
-            PetSettings.MIN_RIGHT_ZONE_LIMIT,
-            PetSettings.MAX_RIGHT_ZONE_LIMIT
-        )
-        val statusIconSafeEdge = (screen.widthPx * limit) - petSizePx
-        return statusIconSafeEdge
-            .coerceAtLeast(minStatusBarZoneX())
-            .coerceAtMost(maxVisibleX())
-    }
+    fun minStatusBarZoneX(): Float = geometry.minStatusBarZoneX()
 
-    fun centerStatusBarZoneX(): Float =
-        (minStatusBarZoneX() + maxStatusBarZoneX()) * 0.5f
+    fun maxStatusBarZoneX(): Float = geometry.maxStatusBarZoneX()
 
-    fun rightZoneBoundaryLineX(): Float =
-        (maxStatusBarZoneX() + petSizePx).coerceAtMost(screen.widthPx.toFloat() - 2f * screen.density)
+    fun centerStatusBarZoneX(): Float = geometry.centerStatusBarZoneX()
 
-    fun statusBarFloorY(): Float = statusBarAnchorY() + petSizePx
+    fun rightZoneBoundaryLineX(): Float = geometry.rightZoneBoundaryLineX()
 
-    private fun statusBarAnchorY(): Float =
-        if (screen.hasCameraCutout && screen.cameraCutoutBottomPx > 0) {
-            clampY(screen.cameraCutoutBottomPx - petSizePx + 2f * screen.density)
-        } else {
-            clampY(screen.safeTopPx.toFloat().coerceAtLeast(minVisibleY()))
-        }
+    fun statusBarFloorY(): Float = geometry.statusBarFloorY()
 
-    private fun hasHorizontalPatrolRoom(): Boolean =
-        (maxStatusBarZoneX() - minStatusBarZoneX()) >= 4f * screen.density
+    private fun statusBarAnchorY(): Float = geometry.statusBarAnchorY()
+
+    private fun hasHorizontalPatrolRoom(): Boolean = geometry.hasHorizontalPatrolRoom()
 
     private fun pickRandomZoneX(): Float {
         val minX = minStatusBarZoneX()
@@ -3892,19 +3776,12 @@ class PetEngine(
         return clampZoneX(minX + random.nextFloat() * span)
     }
 
-    fun minVisibleY(): Float = (2f * screen.density).coerceAtMost(maxVisibleY())
+    fun minVisibleY(): Float = geometry.minVisibleY()
 
-    fun maxVisibleY(): Float {
-        val marginPx = 4f * screen.density
-        val raw = minOf(
-            screen.heightPx - petSizePx - marginPx,
-            screen.heightPx - screen.safeBottomPx - petSizePx.toFloat()
-        )
-        return raw.coerceAtLeast(2f * screen.density)
-    }
+    fun maxVisibleY(): Float = geometry.maxVisibleY()
 
-    private fun clampZoneX(x: Float): Float = x.coerceIn(minStatusBarZoneX(), maxStatusBarZoneX())
-    private fun clampY(y: Float): Float = y.coerceIn(minVisibleY(), maxVisibleY())
+    private fun clampZoneX(x: Float): Float = geometry.clampZoneX(x)
+    private fun clampY(y: Float): Float = geometry.clampY(y)
 
     private fun currentTimeSlot(): TimeOfDaySlot {
         val (h, m) = timeOfDayProvider()
@@ -3928,18 +3805,11 @@ class PetEngine(
         const val MAPS_AMBIENT_INTERVAL_MS = 75_000L
         const val FAST_CHARGE_AMBIENT_INTERVAL_MS = 120_000L
         const val AIRPLANE_AMBIENT_INTERVAL_MS = 55_000L
-        const val GAZE_MIN_INTERVAL_MS = 4_500L
-        const val GAZE_MAX_INTERVAL_MS = 8_500L
         const val PRE_ACTION_GAZE_MS = 650L
         const val MESSENGER_WAIT_IDLE_DELAY_MS = 10_000L
         const val MESSENGER_WAIT_INTERVAL_MS = 45_000L
         const val DUST_PUFF_DURATION_MS = 280L
         const val PROP_TRANSITION_MS = 180L
-
-        const val BLINK_MIN_INTERVAL_MS = 3_000L
-        const val BLINK_MAX_INTERVAL_MS = 5_000L
-        const val BLINK_HALF_MS = 70L
-        const val BLINK_TOTAL_MS = 170L
 
         const val DAILY_GIFT_TRIGGER_CHANCE = 0.22
         const val MINI_VISITOR_TRIGGER_CHANCE = 0.04
@@ -3959,13 +3829,6 @@ class PetEngine(
             PetPose.JUMPING_JACK_B,
             PetPose.HANDSTAND,
             PetPose.PORTAL_SHRINK_A
-        )
-
-        private val BLINKABLE_EMOTIONS = setOf(
-            PetEmotion.NEUTRAL,
-            PetEmotion.ATTENTIVE,
-            PetEmotion.COOL,
-            PetEmotion.SHY_AWAY
         )
 
         private val SNACK_POOL = listOf(

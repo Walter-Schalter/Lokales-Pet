@@ -311,7 +311,11 @@ enum class BehaviorCategory {
     CLIPBOARD_COURIER,
     INVITATION,
     APP_CAMERA,
-    APP_MESSENGER
+    APP_MESSENGER,
+    APP_GAMES,
+    APP_WORK,
+    APP_GALLERY,
+    APP_FOOD
 }
 
 enum class EyeLookDirection {

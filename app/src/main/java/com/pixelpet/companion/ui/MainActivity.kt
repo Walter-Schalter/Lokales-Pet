@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSaveWeatherCity: MaterialButton
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
+    private lateinit var wardrobeSection: WardrobeSection
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         renderHeaderPreview()
         bindPermissionButtons()
         bindSettingsListeners()
+        bindWardrobe()
         bindServiceControls()
         applySettingsToUi(currentSettings)
         observeRuntimeStates()
@@ -182,6 +184,26 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
+    }
+
+    private fun bindWardrobe() {
+        val renderer = previewSpriteRenderer ?: SpriteRenderer().also { previewSpriteRenderer = it }
+        wardrobeSection = WardrobeSection(
+            previewView = findViewById(R.id.ivWardrobePreview),
+            chooseButton = findViewById(R.id.btnChooseOutfit),
+            holidaySwitch = findViewById(R.id.switchWardrobeHoliday),
+            renderer = renderer,
+            currentSettings = { currentSettings },
+            persist = ::persistUpdatedSettings
+        )
+        wardrobeSection.bind()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PetWorldState.liveStatus.collect { status ->
+                    wardrobeSection.onWornOutfitChanged(status.outfit)
+                }
+            }
+        }
     }
 
     private fun setupEdgeToEdgePadding() {
@@ -530,6 +552,7 @@ class MainActivity : AppCompatActivity() {
                 etWeatherCity.setText(settings.weatherCity)
             }
             updateWeatherStatusText(settings)
+            wardrobeSection.apply(settings)
         } finally {
             isUpdatingUiFromState = false
         }

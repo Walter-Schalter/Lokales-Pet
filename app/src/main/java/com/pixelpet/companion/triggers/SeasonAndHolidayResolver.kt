@@ -112,6 +112,30 @@ object SeasonAndHolidayResolver {
         return activePool.last().first
     }
 
+    /**
+     * Wardrobe-aware outfit pick: `null` keeps the automatic rotation of [pickOutfitForSlot];
+     * a fixed outfit is worn every slot, unless [holidayOverride] lets a holiday outfit win.
+     */
+    fun resolveWardrobeOutfit(
+        wardrobeOutfit: PetOutfit?,
+        holidayOverride: Boolean,
+        date: LocalDate,
+        slotIndex: Int,
+        previousOutfit: PetOutfit? = null,
+        random: Random = Random.Default
+    ): PetOutfit {
+        if (wardrobeOutfit == null) {
+            return pickOutfitForSlot(date, slotIndex, previousOutfit, random)
+        }
+        if (holidayOverride) {
+            val holiday = resolveHoliday(date)
+            if (holiday != Holiday.NONE) {
+                return holidayOutfitFor(holiday, slotIndex, random)
+            }
+        }
+        return wardrobeOutfit
+    }
+
     fun holidayOutfitFor(
         holiday: Holiday,
         slotIndex: Int = 0,

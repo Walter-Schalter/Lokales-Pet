@@ -9,19 +9,20 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 - `gradle testDebugUnitTest` – JVM-Unit-Tests (`app/src/test/...`: PetEngine, SpriteRenderer, BehaviorDirector, Triggers)
 - `gradle assembleRelease` – signiert nur, wenn `KEYSTORE_FILE` & Co. gesetzt sind
 - CI: `.github/workflows/build.yml` (Push auf `main` → Tests, signiertes APK, GitHub-Release `latest`)
-- Kein Gradle-Wrapper im Repo; CI nutzt Gradle 9.3.1.
+- Kein Gradle-Wrapper im Repo; CI nutzt Gradle 9.3.1. Lokal braucht der Build das Android-SDK
+  (Platform `android-37.0`, Build-Tools 36.0.0) über `ANDROID_HOME` oder `local.properties`.
 
 ## Aufbau (`app/src/main/java/com/pixelpet/companion/`)
 
 | Paket | Inhalt |
 |---|---|
 | `service/` | `PetOverlayService` (Foreground-Service, besitzt Fenster + Render-Loop), `PetAccessibilityService` (App-Erkennung), `PetTileService` (Quick-Settings-Kachel) |
-| `engine/` | `PetEngine` (zentrale Zustandsmaschine, ~4000 Zeilen: Position, Zustände, Reaktionen → `PetRenderSnapshot`), `BehaviorDirector` (wählt Verhalten/Tageslaune), `SpriteRenderer` (Pixel → Bitmap, LRU-Cache), `PetState.kt` (alle Enums/Datenklassen: `PetAppearance`, `ZoneOverlaySnapshot`, `PetScreenBounds`, `LoopMode` …) |
+| `engine/` | `PetEngine` (zentrale Zustandsmaschine, ~3850 Zeilen: Position, Zustände, Reaktionen → `PetRenderSnapshot`), ausgelagert: `ZoneGeometry` (Zonen-/Bildschirm-Geometrie), `EyeController` (Blinzeln & Blickrichtung), `DustPuffSystem` (Staubwölkchen), `BehaviorDirector` (wählt Verhalten/Tageslaune), `SpriteRenderer` (Pixel → Bitmap, LRU-Cache), `PetState.kt` (alle Enums/Datenklassen: `PetAppearance`, `ZoneOverlaySnapshot`, `PetScreenBounds`, `LoopMode` …) |
 | `behaviors/` | Deklarative Verhaltensdefinitionen (`BehaviorDefinition` aus Keyframes), gesammelt in `BehaviorRegistry.ALL` |
 | `sprites/` | Pixel-Art als String-Raster (`BaseSprites`, `PropSprites`, `OutfitSprites`, `EmoteSprites`, `VisitorSprites` …), Farben in `PetPalette` |
 | `triggers/` | Sensor-/System-Monitore (Akku, Bildschirm, Schütteln, Neigung, Licht, Bluetooth, Kamera/Taschenlampe, DND, S-Pen, Wetter …) → `TriggerEvent` |
 | `state/` | `PetWorldState` (globaler Singleton mit `StateFlow`s/`SharedFlow` als Brücke zwischen den Services), `PetPreferences`, `WorldContext.kt` (`AppCategory` + `AppCategoryClassifier`), `LedgeBounds` |
-| `ui/` | `MainActivity` (Einstellungen/Rechte), `PetView` (zeichnet das Pet), `StatusBarZoneOverlayView` (Effekte in der Zone), Action-Bar (`PetActionBarController` + Trampolin-Activity) |
+| `ui/` | `MainActivity` (Einstellungen/Rechte), `WardrobeSection` (Garderobe-Karte), `PetView` (zeichnet das Pet), `StatusBarZoneOverlayView` (Effekte in der Zone), Action-Bar (`PetActionBarController` + Trampolin-Activity) |
 
 Datenfluss: Accessibility-Service / Trigger-Monitore → `PetWorldState` bzw. `TriggerEvent` →
 `PetOverlayService.observeWorldState()` → `PetEngine` (`updateAccessibilityWorld`, `onTrigger`, `tick`) →
@@ -40,7 +41,10 @@ u. a. `flagRetrieveInteractiveWindows`):
    - `TYPE_INPUT_METHOD` → Tastatur-Bounds; `TYPE_SYSTEM` → Status-/Navigationsleiste sichtbar.
    - Fallback: `rootInActiveWindow.packageName`; letzter Wert bleibt in `cachedPackageName`.
 3. `AppCategoryClassifier.classify(pkg)` (`state/WorldContext.kt`) ordnet per Paketlisten/Suffixen
-   einer `AppCategory` zu (Browser/Reader, Hochkant-Video, Maps, Messenger, Kamera, Banking …).
+   einer `AppCategory` zu (Browser/Reader, Hochkant-Video, Maps, Messenger, Kamera, Banking, Spiele,
+   Arbeit/Mail, Fotos, Essens-Lieferdienste …). Neue Kategorien werden **hinten** geprüft, damit sie
+   bestehende Zuordnungen nicht ändern. Die Zuordnung Kategorie → `BehaviorCategory` steht in
+   `PetEngine.maybeTriggerAppContextReaction`, die Reaktionen in `behaviors/AppContextBehaviors.kt`.
    **Es wird nie UI-Text gelesen**, nur Paketnamen, Bounds, Fokus und `isPassword`.
 4. Ergebnis geht über `PetWorldState.updateWindowInspection(...)` als `AccessibilityWorldSnapshot`
    in einen `StateFlow`; `PetOverlayService` gibt ihn an `PetEngine.updateAccessibilityWorld(...)` weiter.
@@ -78,6 +82,13 @@ setzt das Pet auf `statusBarAnchorY()` (Unterkante der Kamera-Aussparung bzw. `s
   Ziel-Rect, plus 1-px-Schatten, Spiegelung bei Blickrichtung links, Rotation, Emote-Bitmap daneben.
 - `StatusBarZoneOverlayView.onDraw` zeichnet `ZoneOverlaySnapshot` mit `drawRect`-Pixeln:
   Wetter, Besucher, Papierflieger, Seifenblasen, Marienkäfer, Ball, Staub, Kalibrierlinie.
+
+## Garderobe
+
+`PetSettings.wardrobeOutfit` (`null` = automatische Rotation nach Jahreszeit) und
+`wardrobeHolidayOverride` (Feiertags-Outfits schlagen das feste Outfit). Aufgelöst wird in
+`SeasonAndHolidayResolver.resolveWardrobeOutfit`; eine Änderung in den Einstellungen löst in
+`PetEngine.updateSettings` den Outfit-Wechsel samt Kamera-Portal aus.
 
 ## Konventionen
 

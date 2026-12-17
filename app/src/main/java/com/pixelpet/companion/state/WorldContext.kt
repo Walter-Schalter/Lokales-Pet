@@ -23,7 +23,11 @@ enum class AppCategory {
     CALENDAR_CLOCK,
     FITNESS_GYM,
     CAMERA_APP,
-    MESSENGER
+    MESSENGER,
+    GAMES,
+    WORK_PRODUCTIVITY,
+    PHOTOS_GALLERY,
+    FOOD_DELIVERY
 }
 
 /**
@@ -238,6 +242,23 @@ object AppCategoryClassifier {
             return AppCategory.MESSENGER
         }
 
+        // Newer categories are checked last so they never change an existing classification.
+        if (lower in GAMES_EXACT || GAMES_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.GAMES
+        }
+
+        if (lower in WORK_EXACT || WORK_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.WORK_PRODUCTIVITY
+        }
+
+        if (lower in GALLERY_EXACT || GALLERY_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.PHOTOS_GALLERY
+        }
+
+        if (lower in FOOD_EXACT || FOOD_KEYWORDS.any { lower.contains(it) }) {
+            return AppCategory.FOOD_DELIVERY
+        }
+
         return AppCategory.GENERAL
     }
 
@@ -264,6 +285,101 @@ object AppCategoryClassifier {
         "threema",
         "discord",
         "messenger"
+    )
+
+    // Exact sets hold lower-case names: classify() lower-cases before comparing.
+    private val GAMES_EXACT = setOf(
+        "com.supercell.clashofclans",
+        "com.supercell.clashroyale",
+        "com.supercell.brawlstars",
+        "com.king.candycrushsaga",
+        "com.mojang.minecraftpe",
+        "com.roblox.client",
+        "com.innersloth.spacemafia",
+        "com.nianticlabs.pokemongo",
+        "com.kiloo.subwaysurf",
+        "com.mihoyo.genshinimpact",
+        "com.chess",
+        "com.valvesoftware.android.steam.community"
+    )
+
+    private val GAMES_KEYWORDS = listOf(
+        "game",
+        "supercell",
+        "roblox",
+        "minecraft",
+        "puzzle",
+        "solitaire",
+        "sudoku"
+    )
+
+    private val WORK_EXACT = setOf(
+        "com.google.android.gm",
+        "com.google.android.apps.docs",
+        "com.google.android.apps.docs.editors.docs",
+        "com.google.android.apps.docs.editors.sheets",
+        "com.google.android.apps.docs.editors.slides",
+        "com.google.android.keep",
+        "com.microsoft.office.outlook",
+        "com.microsoft.office.officehubrow",
+        "com.microsoft.office.word",
+        "com.microsoft.office.excel",
+        "com.microsoft.office.powerpoint",
+        "com.microsoft.teams",
+        "com.microsoft.todos",
+        "com.slack",
+        "com.notion.id",
+        "md.obsidian",
+        "com.todoist",
+        "ch.protonmail.android",
+        "com.samsung.android.email.provider",
+        "com.samsung.android.app.notes"
+    )
+
+    private val WORK_KEYWORDS = listOf(
+        "mail",
+        "office",
+        "outlook",
+        "slack",
+        "teams",
+        "notes",
+        "todo"
+    )
+
+    private val GALLERY_EXACT = setOf(
+        "com.google.android.apps.photos",
+        "com.sec.android.gallery3d",
+        "com.android.gallery3d",
+        "com.miui.gallery",
+        "com.oneplus.gallery",
+        "com.coloros.gallery3d",
+        "com.adobe.lrmobile",
+        "com.adobe.psmobile",
+        "com.niksoftware.snapseed",
+        "com.vsco.cam"
+    )
+
+    private val GALLERY_KEYWORDS = listOf(
+        "gallery",
+        "photo"
+    )
+
+    private val FOOD_EXACT = setOf(
+        "com.ubercab.eats",
+        "com.wolt.android",
+        "com.dd.doordash",
+        "com.deliveroo.orderapp"
+    )
+
+    private val FOOD_KEYWORDS = listOf(
+        "lieferando",
+        "takeaway",
+        "wolt",
+        "doordash",
+        "deliveroo",
+        "foodpanda",
+        "food",
+        "pizza"
     )
 
     fun isReaderOrBrowser(packageName: String?): Boolean =

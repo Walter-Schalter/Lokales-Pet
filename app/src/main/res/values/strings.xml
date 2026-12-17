@@ -105,5 +105,33 @@
     <string name="tile_state_paused">Pausiert</string>
     <string name="tile_state_stopped">Aus (Tippen)</string>
 
+    <!-- Wardrobe -->
+    <string name="wardrobe_title">Garderobe</string>
+    <string name="wardrobe_desc">Wähle ein festes Outfit oder lass dein Pet täglich je nach Jahreszeit selbst aussuchen. Ein Wechsel wird mit dem Kamera-Portal gezeigt.</string>
+    <string name="wardrobe_dialog_title">Outfit wählen</string>
+    <string name="format_wardrobe_button">Outfit: %1$s</string>
+    <string name="label_wardrobe_holiday">Feiertags-Outfits behalten</string>
+    <string name="desc_wardrobe_holiday">Weihnachten, Halloween, Ostern &amp; Co. schlagen dein festes Outfit.</string>
+    <string name="outfit_auto">Automatisch (Jahreszeit)</string>
+    <string name="outfit_none">Ohne Outfit</string>
+    <string name="outfit_baseball_cap">Baseballkappe</string>
+    <string name="outfit_beanie">Mütze</string>
+    <string name="outfit_nerd_glasses">Nerd-Brille</string>
+    <string name="outfit_bow_tie">Fliege</string>
+    <string name="outfit_head_leaf">Blatt auf dem Kopf</string>
+    <string name="outfit_bandana">Bandana</string>
+    <string name="outfit_scarf">Schal</string>
+    <string name="outfit_spring_flower">Frühlingsblume</string>
+    <string name="outfit_summer_sun_hat">Sonnenhut</string>
+    <string name="outfit_summer_sunglasses">Sonnenbrille</string>
+    <string name="outfit_winter_knit_hat_scarf">Strickmütze &amp; Schal</string>
+    <string name="outfit_party_hat">Partyhut</string>
+    <string name="outfit_santa_hat">Weihnachtsmütze</string>
+    <string name="outfit_halloween_witch_hat">Hexenhut</string>
+    <string name="outfit_halloween_ghost_sheet">Gespenster-Laken</string>
+    <string name="outfit_valentine_hearts">Valentins-Herzen</string>
+    <string name="outfit_april_fools_mustache">Aprilscherz-Schnurrbart</string>
+    <string name="outfit_easter_bunny_ears">Osterhasen-Ohren</string>
+
     <string name="pet_content_description">Interaktives Pixel-Pet</string>
 </resources>

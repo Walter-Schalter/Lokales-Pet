@@ -3,6 +3,7 @@ package com.pixelpet.companion.state
 import android.content.Context
 import android.content.SharedPreferences
 import com.pixelpet.companion.engine.CameraSide
+import com.pixelpet.companion.engine.PetOutfit
 import com.pixelpet.companion.engine.VisitorKind
 
 /**
@@ -38,7 +39,11 @@ data class PetSettings(
     val weatherCity: String = "",
     val weatherLat: Double? = null,
     val weatherLon: Double? = null,
-    val weatherResolvedLabel: String = ""
+    val weatherResolvedLabel: String = "",
+    /** Wardrobe: null = automatic daily/seasonal rotation, otherwise the outfit the user picked. */
+    val wardrobeOutfit: PetOutfit? = null,
+    /** When a fixed outfit is chosen, holidays (Christmas, Halloween, ...) may still override it. */
+    val wardrobeHolidayOverride: Boolean = true
 ) {
     companion object {
         const val MIN_SIZE_DP = 24
@@ -101,7 +106,11 @@ class PetPreferences(context: Context) {
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
             weatherLat = lat,
             weatherLon = lon,
-            weatherResolvedLabel = prefs.getString(KEY_WEATHER_RESOLVED_LABEL, "").orEmpty()
+            weatherResolvedLabel = prefs.getString(KEY_WEATHER_RESOLVED_LABEL, "").orEmpty(),
+            wardrobeOutfit = prefs.getString(KEY_WARDROBE_OUTFIT, "")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { name -> runCatching { PetOutfit.valueOf(name) }.getOrNull() },
+            wardrobeHolidayOverride = prefs.getBoolean(KEY_WARDROBE_HOLIDAY_OVERRIDE, true)
         )
     }
 
@@ -139,6 +148,8 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
             .putString(KEY_WEATHER_CITY, settings.weatherCity)
             .putString(KEY_WEATHER_RESOLVED_LABEL, settings.weatherResolvedLabel)
+            .putString(KEY_WARDROBE_OUTFIT, settings.wardrobeOutfit?.name.orEmpty())
+            .putBoolean(KEY_WARDROBE_HOLIDAY_OVERRIDE, settings.wardrobeHolidayOverride)
 
         if (settings.weatherLat != null && settings.weatherLon != null) {
             editor.putLong(KEY_WEATHER_LAT, settings.weatherLat.toBits())
@@ -258,6 +269,8 @@ class PetPreferences(context: Context) {
         private const val KEY_WEATHER_LAT = "weather_lat_bits"
         private const val KEY_WEATHER_LON = "weather_lon_bits"
         private const val KEY_WEATHER_RESOLVED_LABEL = "weather_resolved_label"
+        private const val KEY_WARDROBE_OUTFIT = "wardrobe_outfit"
+        private const val KEY_WARDROBE_HOLIDAY_OVERRIDE = "wardrobe_holiday_override"
         private const val KEY_WEATHER_CACHE_EPOCH = "weather_cache_epoch"
         private const val KEY_WEATHER_CACHE_CODE = "weather_cache_code"
         private const val KEY_WEATHER_CACHE_WIND = "weather_cache_wind"
