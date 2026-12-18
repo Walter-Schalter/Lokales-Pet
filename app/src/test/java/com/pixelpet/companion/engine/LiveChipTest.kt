@@ -57,6 +57,12 @@ class LiveChipTest {
         assertTrue(t.isShown(10_000L))
         assertTrue(t.isShown(17_999L))
         assertFalse(t.isShown(18_000L))
+        // Exact ends (timer / navigation notification removed, call over) count at once
+        t.setListenerChips(mapOf("com.google.android.apps.maps" to LiveChipKind.NAVIGATION))
+        assertFalse(t.isShown(18_500L))
+        assertTrue(t.isShown(21_500L))
+        t.setListenerChips(emptyMap())
+        assertFalse(t.isShown(21_516L))
     }
 
     @Test
@@ -145,5 +151,28 @@ class LiveChipTest {
         engine.updateLiveChipNotifications(emptyMap())
         run(engine, now, 20_000L)
         assertEquals(PetZone.HOME, engine.activeZone())
+    }
+
+    @Test
+    fun theFlatDisappearsWhileAChipIsShownAndComesBackWithThePet() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine { now[0] }
+        run(engine, now, 1_000L)
+        assertTrue("room shown at home", engine.tick(now[0]).zoneOverlay.room != null)
+
+        engine.updateLiveChipNotifications(mapOf("com.sec.android.app.clockpackage" to LiveChipKind.TIMER))
+        run(engine, now, 3_500L)
+        assertNull("room gone as soon as the chip counts", engine.tick(now[0]).zoneOverlay.room)
+        run(engine, now, 20_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        assertNull(engine.tick(now[0]).zoneOverlay.room)
+
+        // Chip gone: the room is back at once, the pet walks home without finishing its long lookout sit
+        engine.updateLiveChipNotifications(emptyMap())
+        run(engine, now, 100L)
+        assertTrue("room back with the chip gone", engine.tick(now[0]).zoneOverlay.room != null)
+        run(engine, now, 12_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
+        assertTrue(engine.tick(now[0]).zoneOverlay.room != null)
     }
 }

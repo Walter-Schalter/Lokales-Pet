@@ -71,6 +71,10 @@ Entprellt in `triggers/LiveChipTracker.kt` (3 s rein, 8 s raus, danach 4 s Nachs
 den optionalen `service/PetNotificationListener` (Benachrichtigungszugriff, Rechte-Karte 5; nur Paket, „laufend“,
 Kategorie) → Chip endet sofort mit der Benachrichtigung. Ohne Zugriff: Navi wird ignoriert, Timer endet mit dem
 Alarmton oder nach 60 min (Accessibility sieht kein Entfernen).
+Wohnung weg bei Live-Chip (18.12.2026): solange der Chip zählt, zeigt die linke Zone keinen Raum
+(`buildRoomSnapshot` → null bei `liveChipShown`). Ende ohne Musik (Anruf vorbei, Timer-/Navi-Benachrichtigung weg)
+zählt sofort, nur Musik behält 8 s Nachlauf (`LiveChipTracker.musicInvolved`); danach ist der Raum sofort wieder da
+und das Pet geht direkt heim, auch aus dem Sitzen am Aussichtspunkt (`liveChipReturnPending` = dringend).
 Seitenwechsel-Varianten (Punkt 3, Dez. 2026): Tunnel (Haupt-, an den kalibrierten Kamerakanten abgeschnitten,
 in der Mitte nur leuchtende Augen unter dem Loch), Tür (Pfosten neben dem Loch, zwei Flügel: Eingangsseite öffnet zuerst,
 schließt hinter dem Pet, während die Ausgangsseite aufgeht – `ZoneDoor.leftOpenness`/`rightOpenness`; Staub beim

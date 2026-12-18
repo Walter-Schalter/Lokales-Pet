@@ -20,6 +20,7 @@ enum class LiveChipKind {
  *
  * [isShown] is debounced: the chip must be present [enterDelayMs] before it counts and absent
  * [leaveDelayMs] before it stops counting, so a short music pause does not make the pet pendle.
+ * Without music the end is exact (call over, timer/navigation notification removed): then it stops at once.
  */
 class LiveChipTracker(
     private val enterDelayMs: Long = ENTER_DELAY_MS,
@@ -33,6 +34,8 @@ class LiveChipTracker(
     private var shown = false
     private var rawChangedAtMs = -1L
     private var lastRaw = false
+    /** Music played while the chip was shown: only then is the leave debounced (track changes, short pauses). */
+    private var musicInvolved = false
 
     /** Fallback without notification access: posts seen by the accessibility service. */
     fun onChipNotification(packageName: String, kind: LiveChipKind, nowMs: Long) {
@@ -57,6 +60,7 @@ class LiveChipTracker(
         shown = false
         lastRaw = false
         rawChangedAtMs = -1L
+        musicInvolved = false
     }
 
     fun hasChipNotification(nowMs: Long): Boolean {
@@ -75,10 +79,16 @@ class LiveChipTracker(
             lastRaw = raw
             rawChangedAtMs = nowMs
         }
+        if (musicActive) musicInvolved = true
         if (raw != shown) {
-            val needed = if (raw) enterDelayMs else leaveDelayMs
+            val needed = when {
+                raw -> enterDelayMs
+                musicInvolved -> leaveDelayMs
+                else -> 0L
+            }
             if (nowMs - rawChangedAtMs >= needed) shown = raw
         }
+        if (!shown && !raw) musicInvolved = false
         return shown
     }
 

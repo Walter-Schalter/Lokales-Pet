@@ -80,6 +80,8 @@ class PetEngine(
     private val notificationIcons = NotificationIconEstimator()
     private val liveChips = LiveChipTracker()
     private var liveChipShown = false
+    /** The live chip just went away: walk home right away (even out of the lookout sit), the room is back. */
+    private var liveChipReturnPending = false
     private var cachedIconCount = 0
     private val geometry = ZoneGeometry(
         screen = { screen },
@@ -4092,9 +4094,16 @@ class PetEngine(
         // liveChipShown is debounced, so a short music pause does not send the pet back and forth.
         if (liveChipShown && lookoutPurpose != LookoutPurpose.BATTERY) {
             lookoutPurpose = LookoutPurpose.LIVE_CHIP
+            liveChipReturnPending = false
         } else if (!liveChipShown && lookoutPurpose == LookoutPurpose.LIVE_CHIP) {
             lookoutPurpose = LookoutPurpose.CASUAL
             lookoutUntilMs = nowMs + LIVE_CHIP_LINGER_MS
+            liveChipReturnPending = true
+        }
+        if (currentZone == PetZone.HOME || lookoutPurpose == LookoutPurpose.BATTERY ||
+            lookoutPurpose == LookoutPurpose.CROWDED
+        ) {
+            liveChipReturnPending = false
         }
         if (clockCheckPending && lookoutPurpose != LookoutPurpose.BATTERY) {
             if (currentZone == PetZone.LOOKOUT) {
@@ -4136,7 +4145,8 @@ class PetEngine(
 
         val urgent = lookoutPurpose == LookoutPurpose.BATTERY ||
             lookoutPurpose == LookoutPurpose.CROWDED ||
-            lookoutPurpose == LookoutPurpose.LIVE_CHIP
+            lookoutPurpose == LookoutPurpose.LIVE_CHIP ||
+            (liveChipReturnPending && desired == PetZone.HOME)
         val busy = activeBehavior != null && nowMs < behaviorEndsAtMs
         if (busy && !urgent) return false
         // Anti-hectic: casual/clock visits leave home only after a minimum stay (urgent reasons always may).
@@ -4635,7 +4645,8 @@ class PetEngine(
     }
 
     private fun buildRoomSnapshot(nowMs: Long): ZoneRoomSnapshot? {
-        if (!roomsActive()) return null
+        // A live chip (music, call, timer, navigation) covers the left zone: the flat disappears until it is gone.
+        if (!roomsActive() || liveChipShown) return null
         val room = displayedRoom(nowMs)
         val steps = home.inventory.upgradeSteps
         val activeId = activeBehavior?.id
