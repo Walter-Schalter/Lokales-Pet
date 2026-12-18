@@ -41,6 +41,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Fundstücke & Möbel-Upgrades (Punkt 4 → 7) | Logik `engine/HomeCollection.kt` (`HomeCollector.maybeFind`/`maybeUpgrade`, `HomeInventory` v2 mit `upgradeSteps`), Farben fürs Schatzglas aus `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`, `HomeKeeper` = Speichern), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_UPGRADE`, Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome(upgrade)` |
 | Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
 | Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
+| Möbel benutzen (sitzen/liegen/TV/Bett-Schlaf) & Möbelfarben | Sitzplätze `engine/Rooms.kt` (`FurnitureSeat`, `FurnitureSeats` = Verhalten → Sitz, `place` = Anheben/Verdecken, `SLEEP` = Bett, `TV_BEHAVIORS`), Verhalten `RoomBehaviors.SEAT_BEHAVIORS`, Engine `PetEngine.seated`/`activeSeat`/`seatStandX`/`prepareBedSleep` (Schlaf 9b + Nickerchen Priorität 2), Verdecken `PetRenderSnapshot.seatClip` → `PetView` (`hiddenBelowRect`), Farben `sprites/RoomPalette.kt` (gedämpft, Kleinbuchstabe = dunklere Kante, kein Schwarz), TV-Flimmern `StatusBarZoneOverlayView`, Testlauf `PetQuickCommand.TestSeat` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -109,6 +110,20 @@ App (Lieferdienst → Küche, Video/Spiele → Wohnzimmer) und Wetter (Balkon: S
 Raumwechsel durch EINE Tür links der Kamera, Mindestverweildauer 10 min (App-Grund 90 s), Bildschirm ≥ 5 min aus →
 Raum stimmt einfach wieder. Raum-Specials: Zähneputzen morgens am Waschbecken, seltenes Schaumbad mit Seifenblasen,
 Kühlschrank auf, Kochen am Herd, Nachtlicht abends, Liegestuhl auf dem Balkon.
+
+Möbel gedämpft & benutzbar (18.12.2026, Feedback vom Handy „Simpsons-Optik, unruhig“): Möbel ohne schwarze
+Kontur, eigene warm gedeckte `RoomPalette` (Kanten = dunklere Variante der Füllfarbe, alles dunkler als das Pet),
+keine Punkt-/Streifenmuster mehr (Teppiche einfarbig, Fliesen grob, Bettdecke glatt); Deckkraft unverändert.
+Wohnzimmer: Topfpflanze raus, dafür `TV_LOWBOARD` (TV auf Lowboard links, 13 × 19) gegenüber der Couch; TV leuchtet
+und flimmert, solange das Pet schaut. Das Pet benutzt Möbel oft (Gewicht 1,8–2,6): Couch sitzen/liegen/fernsehen
+(`room_sofa_*`, auch `lr_armchair_tv` ohne eigenen Sessel-Prop, `act_gaming_handheld`), Bett kuscheln
+(`room_bed_cuddle`), Wanne (`room_tub_soak`, Schaumbad), Hocker am Küchentisch (`room_table_sit`, Pizza/Ramen/Kaffee),
+Liegestuhl (`room_deckchair_lie`, Sonnenbrille). Schlafen (nachts + Nickerchen) immer im Bett: erst durch die
+Raumtür ins Schlafzimmer (ohne Mindestverweildauer), dann aufs Bett; ohne Räume wie bisher an der Kamera.
+Darstellung: Statusleiste ist meist zu niedrig zum Anheben, daher wird das Pet so weit wie möglich angehoben und
+der Teil unter der Möbel-Vorderkante (`frontPx`) per `SeatClip` ausgeblendet – das Möbel dahinter scheint durch, das
+Pet sitzt *in* Couch/Bett/Wanne. Testlauf-Dialog: „Möbel: …“ (7 Einträge). Tests: `SeatTest` (5),
+`PetEngineTest` an Nickerchen im Bett angepasst; lokal ohne SDK nur Engine-Tests isoliert (121 grün).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 

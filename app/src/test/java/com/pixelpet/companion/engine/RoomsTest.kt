@@ -47,7 +47,7 @@ class RoomsTest {
         fun seat(p: RoomFurniture) = p.surfacePx / pet
         assertTrue("couch 2–2.5 pets long", w(RoomFurniture.SOFA) in 2f..2.5f)
         assertTrue("couch seat ~½ pet", seat(RoomFurniture.SOFA) in 0.4f..0.6f)
-        assertTrue("small potted plant ~½ pet", h(RoomFurniture.PLANT) in 0.4f..0.6f)
+        assertTrue("TV on its low board below the pet", h(RoomFurniture.TV_LOWBOARD) < 1f)
         assertTrue("tall palm ≥ pet", h(RoomFurniture.PALM) >= 1f)
         assertTrue("floor lamp taller than the pet", h(RoomFurniture.FLOOR_LAMP) > 1f)
         assertTrue("fridge ≥ pet", h(RoomFurniture.FRIDGE) >= 1f)

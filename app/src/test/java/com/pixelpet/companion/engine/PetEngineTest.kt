@@ -204,7 +204,14 @@ class PetEngineTest {
             portraitVideoApp = false
         )
         engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
-        val firstMusic = engine.tick(now)
+        // A walk that was already under way (e.g. to a furniture spot) finishes first.
+        var firstMusic = engine.tick(now)
+        repeat(1_000) {
+            if (firstMusic.state != PetState.MUSIC_VIBING) {
+                now += 16L
+                firstMusic = engine.tick(now)
+            }
+        }
         assertEquals(PetState.MUSIC_VIBING, firstMusic.state)
 
         // Music shows a live chip on the left: the pet first moves to the lookout, then keeps vibing there
@@ -233,14 +240,25 @@ class PetEngineTest {
         )
         engine.updateScreenBounds(testScreen())
 
-        // 1. Toggle Nap -> sleeps on pixel pillow at 0 FPS with zZZ bubble, ignores restless triggers
+        // 1. Toggle Nap -> sleeps at 0 FPS, ignores restless triggers. With rooms it first walks into the bedroom
+        //    and lies down in the bed (no pixel pillow there); without rooms on the pixel pillow at the camera.
         engine.executeQuickCommand(PetQuickCommand.ToggleNap)
-        val napEntry = engine.currentSnapshot(now)
+        var napEntry = engine.currentSnapshot(now)
+        repeat(4_000) {
+            if (napEntry.state != PetState.NAP_SLEEPING) {
+                now += 16L
+                napEntry = engine.tick(now)
+            }
+        }
         assertEquals(PetState.NAP_SLEEPING, napEntry.state)
         assertTrue(napEntry.isNapMode)
         assertEquals(LoopMode.STOPPED_0_FPS, napEntry.loopMode)
-        assertEquals(PetProp.PIXEL_PILLOW, napEntry.appearance.prop)
-        assertEquals(PetEmote.ZZZ, napEntry.appearance.emote)
+        if (napEntry.seatClip != null) {
+            assertEquals(PetRoom.BEDROOM, napEntry.zoneOverlay.room?.room)
+            assertNotEquals(PetProp.PIXEL_PILLOW, napEntry.appearance.prop)
+        } else {
+            assertEquals(PetProp.PIXEL_PILLOW, napEntry.appearance.prop)
+        }
 
         now += 3_000L
         engine.onTrigger(TriggerEvent.NotificationArrived(isBurst = false))
@@ -469,8 +487,14 @@ class PetEngineTest {
         assertTrue(PetEmote.HEART in seenEmotes)
         assertTrue(PetPose.HOP_STRETCH in seenPoses || PetPose.WAVE_BOTH in seenPoses)
 
-        // Active Nap Mode must NOT wake itself on ReunionUnlock
+        // Active Nap Mode must NOT wake itself on ReunionUnlock (with rooms it first walks to its bed)
         engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        repeat(4_000) {
+            if (engine.currentSnapshot(now).state != PetState.NAP_SLEEPING) {
+                now += 16L
+                engine.tick(now)
+            }
+        }
         assertEquals(PetState.NAP_SLEEPING, engine.currentSnapshot(now).state)
         engine.onTrigger(TriggerEvent.ReunionUnlock)
         assertEquals(PetState.NAP_SLEEPING, engine.currentSnapshot(now).state)

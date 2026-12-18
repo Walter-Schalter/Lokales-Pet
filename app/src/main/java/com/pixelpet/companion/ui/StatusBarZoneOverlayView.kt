@@ -19,6 +19,7 @@ import com.pixelpet.companion.engine.RoomSky
 import com.pixelpet.companion.engine.ZoneRoomDoor
 import com.pixelpet.companion.engine.ZoneRoomSnapshot
 import com.pixelpet.companion.sprites.HomeItemSprites
+import com.pixelpet.companion.sprites.RoomPalette
 import com.pixelpet.companion.sprites.RoomSprites
 import com.pixelpet.companion.sprites.PetPalette
 import kotlin.math.roundToInt
@@ -474,7 +475,7 @@ class StatusBarZoneOverlayView(
                 for (p in pixels) {
                     val dx = p.dx + offset
                     if (dx >= f.widthUnits) continue
-                    val color = PetPalette.charToColor(p.ch)
+                    val color = RoomPalette.charToColor(p.ch)
                     pixelPaint.color = if (alpha < 255) withAlpha(color, alpha) else color
                     val left = f.x + dx * u
                     val bottom = floor - (p.dyFromFloor + f.dy) * u
@@ -493,6 +494,17 @@ class StatusBarZoneOverlayView(
                         canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
                     }
                 }
+            }
+            if (f.open && f.piece == RoomFurniture.TV_LOWBOARD) {
+                // TV is on: the picture changes now and then (soft flicker of the lit screen).
+                val phase = (room.tick / 5) % 4
+                val left = f.x + 1 * u
+                val bottom = floor - (9 + f.dy) * u
+                pixelPaint.color = withAlpha(
+                    if (phase == 1) PetPalette.SAGE_GREEN else if (phase == 3) PetPalette.WARM_ORANGE else PetPalette.ICE_BLUE,
+                    if (phase % 2 == 0) 40 else 85
+                )
+                canvas.drawRect(left, bottom - 9 * u, left + 11 * u, bottom, pixelPaint)
             }
             if (room.bathFoam && f.piece == RoomFurniture.BATHTUB) {
                 val top = floor - f.piece.surfacePx * u

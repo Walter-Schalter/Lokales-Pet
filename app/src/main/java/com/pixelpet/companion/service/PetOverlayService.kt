@@ -902,6 +902,14 @@ class PetOverlayService : Service() {
                     clip.rightPx - targetX,
                     clip.bottomPx - targetY
                 )
+            },
+            hiddenBelowRect = snapshot.seatClip?.let { clip ->
+                android.graphics.RectF(
+                    clip.leftPx - targetX,
+                    clip.topPx - targetY,
+                    clip.rightPx - targetX,
+                    100_000f
+                )
             }
         )
 

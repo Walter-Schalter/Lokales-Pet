@@ -48,6 +48,7 @@ class PetView(
     private var currentEmoteOnLeft: Boolean = false
     private var currentShadowScale: Float = 1f
     private var currentHiddenRect: RectF? = null
+    private var currentHiddenBelowRect: RectF? = null
     private var currentRotationDeg: Float = 0f
     private val emoteDestRect = Rect()
 
@@ -98,7 +99,8 @@ class PetView(
         emoteOnLeft: Boolean = currentEmoteOnLeft,
         shadowScale: Float = 1f,
         rotationDeg: Float = 0f,
-        hiddenRect: RectF? = null
+        hiddenRect: RectF? = null,
+        hiddenBelowRect: RectF? = null
     ) {
         val clampedShadow = shadowScale.coerceIn(0f, 1f)
         if (currentAppearance == appearance &&
@@ -106,7 +108,8 @@ class PetView(
             currentEmoteOnLeft == emoteOnLeft &&
             abs(currentShadowScale - clampedShadow) < 0.01f &&
             abs(currentRotationDeg - rotationDeg) < 0.25f &&
-            currentHiddenRect == hiddenRect
+            currentHiddenRect == hiddenRect &&
+            currentHiddenBelowRect == hiddenBelowRect
         ) {
             return
         }
@@ -116,6 +119,7 @@ class PetView(
         currentShadowScale = clampedShadow
         currentRotationDeg = rotationDeg
         currentHiddenRect = hiddenRect
+        currentHiddenBelowRect = hiddenBelowRect
         invalidate()
     }
 
@@ -124,13 +128,16 @@ class PetView(
         val bitmap = spriteProvider.getBitmap(currentAppearance)
         if (bitmap.isRecycled) return
         // Camera hole / tunnel: nothing of the pet (shadow, sprite, emote) is drawn in this area.
+        // Furniture front (couch, bed, tub): the pet sits in it, the room below shows through.
         val hidden = currentHiddenRect
-        if (hidden != null) {
+        val hiddenBelow = currentHiddenBelowRect
+        if (hidden != null || hiddenBelow != null) {
             canvas.save()
-            canvas.clipOutRect(hidden)
+            if (hidden != null) canvas.clipOutRect(hidden)
+            if (hiddenBelow != null) canvas.clipOutRect(hiddenBelow)
         }
         drawPet(canvas, bitmap)
-        if (hidden != null) canvas.restore()
+        if (hidden != null || hiddenBelow != null) canvas.restore()
     }
 
     private fun drawPet(canvas: Canvas, bitmap: android.graphics.Bitmap) {

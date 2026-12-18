@@ -32,10 +32,11 @@ enum class RoomFurniture(
     val spans: Boolean = false,
 ) {
     // Living room: sofa = anchor on a rug, floor lamp behind its arm, side table with the treasure jar next to it,
-    // small potted plant on its own in the corner.
+    // TV on a low board across the room (left), facing the couch.
     SOFA(PetRoom.LIVING, 48, 18, surfacePx = 11),
     FLOOR_LAMP(PetRoom.LIVING, 9, 28),
-    PLANT(PetRoom.LIVING, 10, 12),
+    /** Low TV board (top at 7) with a flat screen; the screen glows while the pet watches from the couch. */
+    TV_LOWBOARD(PetRoom.LIVING, 13, 19, surfacePx = 7),
     /** Small side table (top at 12) with the treasure jar on it. */
     JAR(PetRoom.LIVING, 10, 22, surfacePx = 12),
     LIVING_RUG(PetRoom.LIVING, 54, 2, kind = FurnitureKind.DECOR),
@@ -116,12 +117,12 @@ object RoomCompositions {
     private val ALL: Map<PetRoom, RoomComposition> = listOf(
         RoomComposition(
             PetRoom.LIVING, RoomFurniture.SOFA, listOf(
-                s(RoomFurniture.PLANT, 0),
-                s(RoomFurniture.PICTURE, 43, dy = 20, group = 1),
-                s(RoomFurniture.LIVING_RUG, 22, group = 1),
-                s(RoomFurniture.FLOOR_LAMP, 18, group = 1),
-                s(RoomFurniture.SOFA, 25, group = 1),
-                s(RoomFurniture.JAR, 72, group = 1),
+                s(RoomFurniture.TV_LOWBOARD, 0),
+                s(RoomFurniture.PICTURE, 46, dy = 20, group = 1),
+                s(RoomFurniture.LIVING_RUG, 25, group = 1),
+                s(RoomFurniture.FLOOR_LAMP, 21, group = 1),
+                s(RoomFurniture.SOFA, 28, group = 1),
+                s(RoomFurniture.JAR, 74, group = 1),
             )
         ),
         RoomComposition(
@@ -304,6 +305,7 @@ object RoomPlanner {
 object BehaviorRooms {
 
     private val LIVING = setOf(
+        ROOM_SOFA_SIT, ROOM_SOFA_LIE, ROOM_SOFA_TV,
         "lr_armchair_tv", "lr_mini_desk", "lr_domino", "lr_mini_easel", "lr_rubiks_cube_solve", "lr_cardboard_box",
         "lr_yoyo_blue", "lr_vacuum", "act_gaming_handheld", "act_rubiks_cube", "act_paint_statusbar",
     )
@@ -312,19 +314,26 @@ object BehaviorRooms {
         "lr_pushups_and_stretch", "lr_ball_kick_camera", "act_balance_ball",
     )
     private val KITCHEN = setOf(
-        "lr_cooking", "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee", ROOM_KITCHEN_FRIDGE,
+        "lr_cooking", "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee", ROOM_KITCHEN_FRIDGE, ROOM_TABLE_SIT,
     )
-    private val BATH = setOf("act_morning_brush_teeth", "lr_soap_bubbles", ROOM_BATH_FOAM)
-    private val BEDROOM = setOf("act_evening_candle", "act_stretch_yawn", "act_meditate_float")
+    private val BATH = setOf("act_morning_brush_teeth", "lr_soap_bubbles", ROOM_BATH_FOAM, ROOM_TUB_SOAK)
+    private val BEDROOM = setOf("act_evening_candle", "act_stretch_yawn", "act_meditate_float", ROOM_BED_CUDDLE)
     private val BALCONY = setOf(
         "lr_hammock", "lr_watering_plant", "lr_telescope", "lr_fishing", "lr_swing", "lr_campfire_marshmallow",
         "lr_butterfly_chase", "lr_paper_plane", "act_look_binoculars", "act_sunglasses_chill",
-        "act_paper_plane_throw", ROOM_BALCONY_DECKCHAIR,
+        "act_paper_plane_throw", ROOM_BALCONY_DECKCHAIR, ROOM_DECKCHAIR_LIE,
     )
 
     const val ROOM_BATH_FOAM = "room_bath_foam"
     const val ROOM_KITCHEN_FRIDGE = "room_kitchen_fridge"
     const val ROOM_BALCONY_DECKCHAIR = "room_balcony_deckchair"
+    const val ROOM_SOFA_SIT = "room_sofa_sit"
+    const val ROOM_SOFA_LIE = "room_sofa_lie"
+    const val ROOM_SOFA_TV = "room_sofa_tv"
+    const val ROOM_BED_CUDDLE = "room_bed_cuddle"
+    const val ROOM_TUB_SOAK = "room_tub_soak"
+    const val ROOM_TABLE_SIT = "room_table_sit"
+    const val ROOM_DECKCHAIR_LIE = "room_deckchair_lie"
 
     /** Rooms [id] belongs to; empty = everywhere. Weather reactions are outdoor (balcony) behaviors. */
     fun roomsOf(id: String): Set<PetRoom> = buildSet {
@@ -346,5 +355,67 @@ object BehaviorRooms {
         if (rooms.isEmpty()) return true
         if (room == null) return id.startsWith("weather_")
         return room in rooms
+    }
+}
+
+/**
+ * Dec. 2026 "Möbel benutzen": where the pet sits or lies on a piece of furniture (all values in furniture units).
+ * [centerPx] = the pet's centre from the piece's left edge, [heightPx] = seat / mattress height (the pet is lifted by
+ * as much of it as the status bar allows), [frontPx] = how high the piece's front covers the pet: the pet is drawn
+ * over the room, so its pixels below that line are clipped and the furniture shows through – it sits *in* the couch,
+ * lies *in* the bed, soaks *in* the tub even when the status bar is too low to lift it. [faceLeft] = fixed viewing
+ * direction (TV and table are left of the seat), null = keep the walking direction.
+ */
+data class FurnitureSeat(
+    val piece: RoomFurniture,
+    val centerPx: Int,
+    val heightPx: Int,
+    val frontPx: Int,
+    val faceLeft: Boolean? = null,
+)
+
+object FurnitureSeats {
+    val SOFA = FurnitureSeat(RoomFurniture.SOFA, centerPx = 24, heightPx = 11, frontPx = 5)
+    /** Watching TV: the TV board stands left of the couch. */
+    val SOFA_TV = SOFA.copy(faceLeft = true)
+    /** Lying in bed, head towards the pillow (left); the frame covers the lower body. */
+    val BED = FurnitureSeat(RoomFurniture.BED, centerPx = 26, heightPx = 10, frontPx = 5, faceLeft = true)
+    /** Sitting in the tub: the rim covers everything but head and shoulders. */
+    val TUB = FurnitureSeat(RoomFurniture.BATHTUB, centerPx = 22, heightPx = 3, frontPx = 9)
+    /** On the stool right of the kitchen table, facing the table. */
+    val STOOL = FurnitureSeat(RoomFurniture.TABLE, centerPx = 19, heightPx = 8, frontPx = 0, faceLeft = true)
+    val DECKCHAIR = FurnitureSeat(RoomFurniture.DECKCHAIR, centerPx = 22, heightPx = 7, frontPx = 4)
+
+    /** Sleeping (night and naps) is always in bed when the rooms are shown. */
+    val SLEEP = BED
+
+    /** Behaviours that switch the TV on. */
+    val TV_BEHAVIORS: Set<String> = setOf(BehaviorRooms.ROOM_SOFA_TV, "lr_armchair_tv")
+
+    private val BY_BEHAVIOR: Map<String, FurnitureSeat> = buildMap {
+        listOf(BehaviorRooms.ROOM_SOFA_SIT, BehaviorRooms.ROOM_SOFA_LIE, "act_gaming_handheld").forEach { put(it, SOFA) }
+        TV_BEHAVIORS.forEach { put(it, SOFA_TV) }
+        listOf(BehaviorRooms.ROOM_BED_CUDDLE, "act_stretch_yawn").forEach { put(it, BED) }
+        listOf(BehaviorRooms.ROOM_TUB_SOAK, BehaviorRooms.ROOM_BATH_FOAM).forEach { put(it, TUB) }
+        listOf(BehaviorRooms.ROOM_TABLE_SIT, "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee").forEach { put(it, STOOL) }
+        listOf(BehaviorRooms.ROOM_DECKCHAIR_LIE, BehaviorRooms.ROOM_BALCONY_DECKCHAIR, "act_sunglasses_chill")
+            .forEach { put(it, DECKCHAIR) }
+    }
+
+    fun forBehavior(id: String?): FurnitureSeat? = id?.let(BY_BEHAVIOR::get)
+
+    val all: Collection<FurnitureSeat> get() = BY_BEHAVIOR.values.toSet()
+
+    /**
+     * Vertical placement on a seat: how far the pet is lifted ([liftPx]) and the screen y below which its pixels are
+     * hidden ([hideBelowY], null = nothing hidden). [unit] = furniture unit in px, [floorY] = room floor,
+     * [maxLiftPx] = how far the pet may go up before it would leave the screen.
+     */
+    data class Placement(val liftPx: Float, val hideBelowY: Float?)
+
+    fun place(seat: FurnitureSeat, unit: Float, floorY: Float, maxLiftPx: Float): Placement {
+        val lift = (seat.heightPx * unit).coerceAtMost(maxLiftPx.coerceAtLeast(0f))
+        val front = seat.frontPx * unit
+        return Placement(lift, if (front > lift + 0.5f) floorY - front else null)
     }
 }

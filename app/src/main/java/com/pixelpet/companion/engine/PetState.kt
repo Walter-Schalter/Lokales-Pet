@@ -870,7 +870,9 @@ data class PetRenderSnapshot(
     val shadowScale: Float = 1f,
     val rotationDeg: Float = 0f,
     /** Screen area the pet must not be drawn in (camera hole / tunnel), null = none. */
-    val cameraClip: CameraClip? = null
+    val cameraClip: CameraClip? = null,
+    /** Pet sits/lies on a piece of furniture: its pixels below the furniture's front are hidden (see [SeatClip]). */
+    val seatClip: SeatClip? = null,
 )
 
 /**
@@ -881,6 +883,16 @@ data class CameraClip(
     val leftPx: Float,
     val rightPx: Float,
     val bottomPx: Float
+)
+
+/**
+ * Hides the pet's pixels with x in [leftPx, rightPx) and y >= [topPx] (screen coordinates): the front of the couch,
+ * bed, tub … it sits in. The room is drawn below the pet, so the furniture shows through there.
+ */
+data class SeatClip(
+    val leftPx: Float,
+    val rightPx: Float,
+    val topPx: Float
 )
 
 enum class RpsChoice(val germanLabel: String) {
@@ -916,6 +928,8 @@ sealed interface PetQuickCommand {
     data class TestHome(val upgrade: Boolean) : PetQuickCommand
     /** Test run for point 7: change to [room] through the room door now. */
     data class TestRoom(val room: PetRoom) : PetQuickCommand
+    /** Test run "Möbel benutzen": go to the room of [behaviorId]'s seat and start it right away. */
+    data class TestSeat(val behaviorId: String) : PetQuickCommand
     /** Test run for point 5: morning "already waiting" greeting, or the evening yawn ([evening]). */
     data class TestRoutine(val evening: Boolean) : PetQuickCommand
     /** Test run for point 6: play the celebration for [win] right away. */

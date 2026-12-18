@@ -1167,6 +1167,12 @@ class PetEngine(
                 evaluateState(now)
             }
 
+            is PetQuickCommand.TestSeat -> {
+                cancelPortalTransition()
+                testSeat(command.behaviorId, now)
+                evaluateState(now)
+            }
+
             is PetQuickCommand.TestRoutine -> {
                 val id = if (command.evening) RoutineBehaviors.EVENING_YAWN else RoutineBehaviors.MORNING_WAITING
                 if (!startRoutineBehavior(id, now)) triggerEmote(PetEmote.QUESTION, now, 1_500L)
@@ -1687,12 +1693,52 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
-        val snap = buildSnapshot(nowMs)
+        val snap = seated(buildSnapshot(nowMs))
         // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
         // pet off the hole; everything else is pushed beside the hole.
         if (snap.cameraClip != null) return snap
         val safeX = geometry.keepOffCameraHoleX(snap.xPx, snap.yPx)
         return if (safeX == snap.xPx) snap else snap.copy(xPx = safeX)
+    }
+
+    /** Seat used by [snap] right now: a furniture behaviour at its seat, or sleeping in the bed. */
+    private fun activeSeat(snap: PetRenderSnapshot): FurnitureSeat? {
+        if (!snap.visible || currentZone != PetZone.HOME || !roomsActive() || roomDoorTo != null) return null
+        if (waypoints.isNotEmpty() || pendingArrivalBehavior != null) return null
+        val seat = when (snap.state) {
+            PetState.SLEEPING, PetState.NAP_SLEEPING -> FurnitureSeats.SLEEP
+            else -> FurnitureSeats.forBehavior(snap.activeBehaviorId) ?: return null
+        }
+        if (seat.piece.room != currentRoom) return null
+        val x = seatStandX(seat) ?: return null
+        return if (abs(snap.xPx - x) <= 6f) seat else null
+    }
+
+    /**
+     * Dec. 2026 "Möbel benutzen": on a couch / bed / tub / stool / deckchair the pet is lifted as far as the status bar
+     * allows and its lower part is hidden behind the furniture's front ([SeatClip]), so it sits *in* the furniture.
+     */
+    private fun seated(snap: PetRenderSnapshot): PetRenderSnapshot {
+        val seat = activeSeat(snap) ?: return snap
+        val placed = seatPlacement(seat) ?: return snap
+        val floor = statusBarFloorY()
+        val p = FurnitureSeats.place(seat, placed.unit, floor, snap.yPx - geometry.minVisibleY())
+        val appearance = snap.appearance.let { a ->
+            // The couch and the TV are the room's now: no armchair/TV prop, no pillow prop in the real bed.
+            val strip = a.prop == PetProp.ARMCHAIR_TV_A || a.prop == PetProp.ARMCHAIR_TV_B || a.prop == PetProp.PIXEL_PILLOW
+            if (strip) a.copy(prop = PetProp.NONE) else a
+        }
+        return snap.copy(
+            yPx = snap.yPx - p.liftPx,
+            appearance = appearance,
+            direction = when (seat.faceLeft) {
+                true -> PetDirection.LEFT
+                false -> PetDirection.RIGHT
+                null -> snap.direction
+            },
+            shadowScale = 0f,
+            seatClip = p.hideBelowY?.let { SeatClip(placed.x, placed.right, it) }
+        )
     }
 
     private fun buildSnapshot(nowMs: Long): PetRenderSnapshot {
@@ -2003,7 +2049,7 @@ class PetEngine(
                 dailyMood = currentMood,
                 isNapMode = true,
                 weatherCondition = currentWeather,
-                zoneOverlay = ZoneOverlaySnapshot()
+                zoneOverlay = if (roomsActive()) baseZoneOverlay else ZoneOverlaySnapshot()  // the bed stays visible
             )
 
             PetState.KEYBOARD_EXHAUSTED -> {
@@ -2736,7 +2782,8 @@ class PetEngine(
 
         // Priority 2: Voluntary Nap mode on pixel pillow (ignores restless triggers until woken)
         if (isNapMode) {
-            cancelPortalTransition()
+            // A room door already on its way keeps running: the nap happens in the bedroom (Dec. 2026).
+            cancelPortalTransition(keepRoomChange = roomsActive())
             tiltBall.stop()
             clearBallPortalState()
             zeroG.stop()
@@ -2747,6 +2794,14 @@ class PetEngine(
             if (waypoints.isNotEmpty()) {
                 state = PetState.MOVING_TO_TARGET
                 return
+            }
+            when (prepareBedSleep(nowMs)) {
+                false -> return
+                true -> {
+                    state = PetState.NAP_SLEEPING
+                    return
+                }
+                null -> Unit
             }
             val (homeX, _, homeDir) = computeCameraHomebase()
             if (abs(currentX - homeX) > 6f) {
@@ -3164,7 +3219,10 @@ class PetEngine(
             (afterInactivityKnock ||
                 director.shouldEnterSleep(quietDuration, timeSlot, settings.nightModeEnabled, settings.activityLevel))
         ) {
-            if (!ensureAtCameraCutoutForState()) return
+            // Dec. 2026: with rooms the pet always sleeps in its bed (bedroom first), else at the camera as before.
+            val inBed = prepareBedSleep(nowMs)
+            if (inBed == false) return
+            if (inBed == null && !ensureAtCameraCutoutForState()) return
             if (isLateNightWindow() &&
                 settings.nightModeEnabled &&
                 settings.homebaseTriggersEnabled &&
@@ -3425,13 +3483,13 @@ class PetEngine(
         }
     }
 
-    private fun cancelPortalTransition() {
+    private fun cancelPortalTransition(keepRoomChange: Boolean = false) {
         portalPhase = OutfitPortalPhase.NONE
         giftPortalPrepEndsAtMs = 0L
         zoneCrossingTo = null
         crossingPlan = null
         crossingAnimator = null
-        abortRoomChange()
+        if (!keepRoomChange) abortRoomChange()
     }
 
     private fun canStartPortalTransition(): Boolean =
@@ -3629,6 +3687,16 @@ class PetEngine(
             activeMysteryProp = pool[random.nextInt(pool.size)]
         }
 
+        // Dec. 2026: sitting / lying behaviours go to their seat on the furniture.
+        FurnitureSeats.forBehavior(def.id)?.let { seat -> seatStandX(seat)?.let { seat to it } }?.let { (seat, spotX) ->
+            val dir = when (seat.faceLeft) {
+                true -> PetDirection.LEFT
+                false -> PetDirection.RIGHT
+                null -> if (spotX < currentX) PetDirection.LEFT else PetDirection.RIGHT
+            }
+            startBehaviorAt(def, spotX, dir, nowMs)
+            return
+        }
         // Point 7: room activities happen at their piece of furniture.
         furnitureFor(def.id)?.let(::furnitureStandX)?.let { spotX ->
             startBehaviorAt(def, spotX, if (spotX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
@@ -4464,6 +4532,46 @@ class PetEngine(
         return (placed.centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
     }
 
+    private fun seatPlacement(seat: FurnitureSeat): PlacedFurniture? {
+        if (!roomsActive() || currentZone != PetZone.HOME || seat.piece.room != currentRoom) return null
+        return roomLayout(currentRoom).pieces.firstOrNull { it.piece == seat.piece }
+    }
+
+    /** Pet x on [seat] when its piece is shown in the current room, else null. */
+    private fun seatStandX(seat: FurnitureSeat): Float? {
+        val placed = seatPlacement(seat) ?: return null
+        return (placed.x + seat.centerPx * placed.unit - petSizePx / 2f)
+            .coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+    }
+
+    /**
+     * Dec. 2026: sleeping (night and naps) is always in bed while the rooms are shown. Walks to the bedroom first
+     * (one room door), then onto the bed. null = no rooms here (old spot at the camera), false = still on the way,
+     * true = lying in bed now.
+     */
+    private fun prepareBedSleep(nowMs: Long): Boolean? {
+        if (!roomsActive() || currentZone != PetZone.HOME) return null
+        if (roomDoorTo != null) {
+            if (runRoomChange(nowMs)) return false
+        }
+        if (currentRoom != PetRoom.BEDROOM) {
+            if (!initializedPosition || paused || !screenOn || isFullscreenHiddenNow() || isKeyboardModeActive()) return null
+            startRoomChange(PetRoom.BEDROOM, RoomPlanner.Reason.NIGHT, nowMs)
+            return false
+        }
+        val bedX = seatStandX(FurnitureSeats.SLEEP) ?: return null
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        if (abs(currentX - bedX) > 6f) {
+            if (waypoints.isEmpty()) scheduleSmoothPathTo(bedX, statusBarAnchorY(), PetDirection.LEFT)
+            state = PetState.MOVING_TO_TARGET
+            return false
+        }
+        waypoints.clear()
+        direction = PetDirection.LEFT
+        return true
+    }
+
     private fun learnedRoutineForRooms(): LearnedRoutine? {
         val (d, h, _) = routineClock()
         val key = d.toEpochDay() * 24 + h
@@ -4632,17 +4740,14 @@ class PetEngine(
 
     /** Room-bound activities happen at their piece of furniture. */
     private fun furnitureFor(id: String): RoomFurniture? = when (id) {
-        RoomBehaviors.BATH_FOAM, "lr_soap_bubbles" -> RoomFurniture.BATHTUB
+        // Seated behaviours (couch, bed, tub, stool, deckchair) are in FurnitureSeats; these stand in front.
+        "lr_soap_bubbles" -> RoomFurniture.BATHTUB
         "act_morning_brush_teeth" -> RoomFurniture.SINK
         RoomBehaviors.KITCHEN_FRIDGE -> RoomFurniture.FRIDGE
         "lr_cooking" -> RoomFurniture.STOVE
-        "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee" -> RoomFurniture.TABLE
-        RoomBehaviors.BALCONY_DECKCHAIR, "act_sunglasses_chill" -> RoomFurniture.DECKCHAIR
         "lr_watering_plant" -> RoomFurniture.PALM
         "lr_telescope", "act_look_binoculars" -> RoomFurniture.RAILING
-        "lr_armchair_tv", "act_gaming_handheld" -> RoomFurniture.SOFA
         "act_evening_candle" -> RoomFurniture.NIGHT_LAMP
-        "act_stretch_yawn" -> RoomFurniture.BED
         else -> null
     }
 
@@ -4653,6 +4758,7 @@ class PetEngine(
         val steps = home.inventory.upgradeSteps
         val activeId = activeBehavior?.id
         val placement = roomLayout(room)
+        val tvOn = room == PetRoom.LIVING && activeId in FurnitureSeats.TV_BEHAVIORS && pendingArrivalBehavior == null
         val furniture = placement.pieces.map { placed ->
             ZoneFurniture(
                 piece = placed.piece,
@@ -4660,7 +4766,8 @@ class PetEngine(
                 dy = placed.dy,
                 widthUnits = placed.widthUnits,
                 level = RoomFurniture.levelFor(placed.piece, steps),
-                open = placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE
+                open = (placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE) ||
+                    (placed.piece == RoomFurniture.TV_LOWBOARD && tvOn)
             )
         }
         val (h, _) = timeOfDayProvider()
@@ -4680,7 +4787,7 @@ class PetEngine(
         val nightLight = room == PetRoom.BEDROOM && evening
         val bathFoam = room == PetRoom.BATH && activeId == RoomBehaviors.BATH_FOAM
         // Only animated rooms tick (sky, glow, foam); a still room keeps the overlay from redrawing.
-        val animated = sky != RoomSky.NONE || nightLight || bathFoam
+        val animated = sky != RoomSky.NONE || nightLight || bathFoam || tvOn
         return ZoneRoomSnapshot(
             room = room,
             furniture = furniture,
@@ -4724,6 +4831,28 @@ class PetEngine(
     }
 
     /** Test run from the calibration card: change to [room] now (ignores dwell times). */
+    /** Test run: switch straight to the seat's room (no door) and start [id] at its furniture. */
+    private fun testSeat(id: String, nowMs: Long) {
+        val seat = FurnitureSeats.forBehavior(id)
+        if (!roomsActive() || seat == null || currentZone != PetZone.HOME) {
+            triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
+            return
+        }
+        if (!roomInitialized) snapRoom(nowMs)
+        if (currentRoom != seat.piece.room) {
+            currentRoom = seat.piece.room
+            currentRoomReason = RoomPlanner.Reason.DEFAULT
+            roomEnteredAtMs = nowMs
+        }
+        activeReaction = null
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false)
+        if (def == null || seatStandX(seat) == null) {
+            triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
+            return
+        }
+        startAmbientBehavior(def, nowMs)
+    }
+
     private fun testRoomChange(room: PetRoom, nowMs: Long) {
         if (!roomsActive()) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)

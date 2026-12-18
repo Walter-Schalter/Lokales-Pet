@@ -10,6 +10,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.BehaviorRooms
 import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.PetQuickCommand
@@ -200,7 +201,9 @@ class CalibrationSection(
         val plans = ZoneCrossingPlan.TEST_PLANS
         val rooms = PetRoom.entries
         val roomLabels = rooms.map { ctx.getString(R.string.format_calibration_test_room, it.germanLabel) }
-        val homeLabels = roomLabels + listOf(
+        val seats = SEAT_TESTS
+        val seatLabels = seats.map { ctx.getString(R.string.format_calibration_test_seat, it.second) }
+        val homeLabels = roomLabels + seatLabels + listOf(
             ctx.getString(R.string.calibration_test_home_find),
             ctx.getString(R.string.calibration_test_home_upgrade),
             ctx.getString(R.string.calibration_test_routine_morning),
@@ -221,7 +224,11 @@ class CalibrationSection(
                         runTest(label, PetQuickCommand.TestRoom(rooms[index]))
                         return@setItems
                     }
-                    when (index - rooms.size) {
+                    if (index < rooms.size + seats.size) {
+                        runTest(label, PetQuickCommand.TestSeat(seats[index - rooms.size].first))
+                        return@setItems
+                    }
+                    when (index - rooms.size - seats.size) {
                         0 -> runTest(label, PetQuickCommand.TestHome(upgrade = false))
                         1 -> runTest(label, PetQuickCommand.TestHome(upgrade = true))
                         2 -> runTest(label, PetQuickCommand.TestRoutine(evening = false))
@@ -273,6 +280,17 @@ class CalibrationSection(
     }
 
     companion object {
+        /** Test runs "Möbel benutzen": behaviour id → label. */
+        private val SEAT_TESTS: List<Pair<String, String>> = listOf(
+            BehaviorRooms.ROOM_SOFA_SIT to "Couch sitzen",
+            BehaviorRooms.ROOM_SOFA_LIE to "Couch liegen",
+            BehaviorRooms.ROOM_SOFA_TV to "Fernsehen auf der Couch",
+            BehaviorRooms.ROOM_BED_CUDDLE to "Im Bett kuscheln",
+            BehaviorRooms.ROOM_TUB_SOAK to "In der Wanne",
+            BehaviorRooms.ROOM_TABLE_SIT to "Am Tisch essen",
+            BehaviorRooms.ROOM_DECKCHAIR_LIE to "Liegestuhl",
+        )
+
         fun labelRes(line: CalibrationLine): Int = when (line) {
             CalibrationLine.LEFT_ZONE_START -> R.string.calibration_left_zone_start
             CalibrationLine.CAMERA_LEFT -> R.string.calibration_camera_left
