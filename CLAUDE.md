@@ -34,7 +34,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
-| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4, Logik) | `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Engine-Brücke `engine/HomeScene.kt` (`check` gedrosselt, `scene` → `ZoneHomeItem`) |
+| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4) | Logik `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`/`scene`, `HomeKeeper` = Speichern + Szenen-Cache), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`/`homeSceneItems`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_REARRANGE`, Zeichnen `StatusBarZoneOverlayView` (Schritt 0), Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -72,6 +72,9 @@ Gewichtet: Tunnel 45/Tür 20/Unten 15/Sprung 20, nachts Tür ×3, Regen Tunnel �
 Zögern 18 %, morgens 60 % verschlafener Kurzsprung, Marienkäfer-Schreck 4 %. Jeder Frame trägt ein
 `CameraClip` (mind. das Loch), `currentSnapshot` verschiebt nur Frames ohne Clip. Testlauf-Knopf bietet alle
 Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel und als Testlauf-Eintrag.
+Eigenes Zuhause (Punkt 4, Dez. 2026): Pet sammelt über Wochen bis zu 8 von 12 Pixel-Gegenständen (erst nach 24 h,
+dann ≥ 40 h Abstand), räumt alle ≥ 5 Tage mal um; Teile stehen links im Zuhause (Schlafplatz an der Kamera frei),
+weichen Benachrichtigungs-Icons aus, werden in den Prefs gespeichert; Testlauf-Einträge in der Kalibrierkarte.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -104,7 +107,7 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
   morgens verschlafen zu kurz springen; bei Regen lieber Tunnel;
   selten kommt zuerst ein Marienkäfer aus dem Loch und Pet erschrickt.
 
-### 4. Eigenes Zuhause
+### 4. Eigenes Zuhause – ✅ umgesetzt
 - Pet sammelt über Wochen kleine Pixel-Gegenstände (ohne Zutun des Nutzers),
   räumt ab und zu um. Kein Tamagotchi: keine Bedürfnisse, keine Strafen.
 - **Teilweise umgesetzt (18.12.2026):** reine Logik in `engine/HomeCollection.kt` (`HomeItemKind` 12 Gegenstände
@@ -122,11 +125,20 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
   aus `/opt/gradle-8.14.3/lib` + JUnit-Stub geprüft (grün).
 - **Voller Gradle-Lauf nachgeholt (18.12.2026):** `gradle -q testDebugUnitTest` mit Gradle 9.3.1 + SDK: 113 Tests
   in 15 Klassen grün (inkl. `HomeCollectionTest` 6, `HomeItemSpritesTest` 2, `HomeSceneTest` 4).
-- **Fehlt noch (Android-Seite, braucht echten Gradle-Lauf):** Inventar + letzter Check in `PetPreferences`
-  (String-Key), `PetEngine` ruft im Zuhause/Idle `HomeScene.check` auf (Fund-/Umräum-Verhalten in `behaviors/`),
-  Feld `homeItems: List<ZoneHomeItem>` in `ZoneOverlaySnapshot` + Zeichnen per `HomeItemSprites.pixels` in
-  `StatusBarZoneOverlayView`, gesperrte Bereiche aus `NotificationIconEstimator` an `HomeScene.scene` geben.
-- Auf dem Handy testen: noch nichts sichtbar – erst nach der Engine-/Render-Anbindung.
+- **Teil 4 – Android-Anbindung (18.12.2026):** `HomeKeeper` (in `engine/HomeScene.kt`) hält Inventar + letzten Check,
+  speichert als `"lastCheckMs|inventory"` unter Prefs-Key `home_inventory` (`PetPreferences.get/setHomeInventoryRaw`,
+  übergeben in `PetOverlayService.onCreate`). Zeitbasis = Wanduhr (`epochClockMs`), damit 24 h/40 h/5 Tage Neustarts
+  überstehen. `PetEngine.maybeRunHomeCheck` läuft im Idle zu Hause (nicht nachts/leise/Tastatur/Vollbild, vor dem
+  Aussichtspunkt-Bummel); Fund → `zone_home_find` (Pet läuft zum neuen Teil, hält es hoch), Umräumen →
+  `zone_home_rearrange` (fegt/schiebt). `ZoneOverlaySnapshot.homeItems` = `homeSceneItems()`: Bereich
+  `homeZoneBaseMinX` … `homeZoneMaxX + Pet-Breite`, Schlafplatz = 1 Pet-Breite an der Kamera, Benachrichtigungs-Icons
+  (`homeZoneBaseMinX` … `homeZoneMinX`) werden per `pushAside` umgangen; Skala = `ceil(petSize/24)`. Gezeichnet als
+  Schritt 0 (hinter allem) in `StatusBarZoneOverlayView` auf `petFloorYPx`. Testlauf-Dialog der Kalibrierkarte
+  (Knopf heißt jetzt „Testlauf (Seitenwechsel & Zuhause)“) hat „Zuhause: Gegenstand finden“ / „Zuhause: Umräumen“
+  (`PetQuickCommand.TestHome`, erzwingt `HomeCollector.find`). Tests: `HomeKeeperTest` (6), voller Lauf 119 grün.
+- Auf dem Handy testen: Kalibrierkarte → Testlauf → „Zuhause: Gegenstand finden“ (mehrmals), dann „Umräumen“;
+  Teile stehen links in der Statusleiste, nie über der Kamera, weichen neuen Benachrichtigungs-Icons aus und
+  bleiben nach Neustart erhalten. Ohne Testlauf: erster Fund frühestens nach 24 h Eingewöhnung.
 
 ### 5. Alltag lernen
 - Merkt sich Gewohnheiten (welche App wann zuerst, wann Handy abends weg)

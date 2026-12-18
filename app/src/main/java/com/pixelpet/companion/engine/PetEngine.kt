@@ -23,6 +23,7 @@ import java.time.LocalDate
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
@@ -51,7 +52,9 @@ class PetEngine(
     private val hydrationTracker: HydrationMovementTracker = HydrationMovementTracker(),
     private val epochClockMs: () -> Long = { System.currentTimeMillis() },
     private val dailyEventTracker: DailyEventTracker = DailyEventTracker(),
-    private val tiltBall: TiltBallController = TiltBallController(random)
+    private val tiltBall: TiltBallController = TiltBallController(random),
+    /** Point 4 "Eigenes Zuhause": collected items, persisted by the service. */
+    private val home: HomeKeeper = HomeKeeper()
 ) {
     private var settings = PetSettings()
     /** Bounds as Android reports them; [screen] has the user's camera calibration applied. */
@@ -1087,6 +1090,22 @@ class PetEngine(
                 } else {
                     triggerEmote(PetEmote.STAR, now, 1_800L)
                 }
+            }
+
+            is PetQuickCommand.TestHome -> {
+                val event = home.forceEvent(epochClockMs(), random, command.rearrange)
+                if (event == null) {
+                    triggerEmote(PetEmote.QUESTION, now, 1_500L)
+                    return
+                }
+                if (currentZone != PetZone.HOME || !canStartPortalTransition() || zoneCrossingTo != null ||
+                    !startHomeEvent(event, now)
+                ) {
+                    triggerEmote(PetEmote.STAR, now, 1_800L)
+                    return
+                }
+                activeReaction = null
+                evaluateState(now)
             }
 
             is PetQuickCommand.TestZoneCrossing -> {
@@ -2489,7 +2508,8 @@ class PetEngine(
             butterfly = butterfly,
             portalFlashAtCamera = portalFlash,
             dustPuffs = currentDustOverlayList(nowMs),
-            ball = zoneBall
+            ball = zoneBall,
+            homeItems = homeSceneItems()
         )
     }
 
@@ -3195,6 +3215,7 @@ class PetEngine(
                 return
             }
 
+            if (maybeRunHomeCheck(nowMs, nightActive)) return
             if (maybeStartCasualLookout(nowMs, nightActive)) return
 
             idleStrollCounter++
@@ -4206,6 +4227,60 @@ class PetEngine(
         lookoutUntilMs = nowMs + CASUAL_LOOKOUT_MIN_STAY_MS +
             random.nextLong(CASUAL_LOOKOUT_EXTRA_STAY_MS + 1L)
         return manageZones(nowMs)
+    }
+
+    // ------------------------------------------------------------------ own home (point 4)
+
+    /** Idle at home: throttled find/rearrange check (wall clock), plays the matching behavior. */
+    private fun maybeRunHomeCheck(nowMs: Long, nightActive: Boolean): Boolean {
+        if (!geometry.hasHomeZone() ||
+            currentZone != PetZone.HOME ||
+            nightActive ||
+            isQuietMode ||
+            !canRunHomebaseTrigger(nowMs)
+        ) {
+            return false
+        }
+        val event = home.check(epochClockMs(), random) ?: return false
+        return startHomeEvent(event, nowMs)
+    }
+
+    private fun startHomeEvent(event: HomeEvent, nowMs: Long): Boolean {
+        val id = when (event) {
+            is HomeEvent.Found -> ZoneBehaviors.HOME_FIND
+            is HomeEvent.Rearranged -> ZoneBehaviors.HOME_REARRANGE
+        }
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
+        val items = homeSceneItems()
+        if (items.isEmpty()) return false
+        val scale = homeItemScale()
+        val item = when (event) {
+            is HomeEvent.Found -> {
+                val index = home.inventory.items.sortedBy { it.slot }.indexOfFirst { it.slot == event.item.slot }
+                items.getOrNull(index) ?: items.last()
+            }
+            is HomeEvent.Rearranged -> items[items.size / 2]
+        }
+        val centerX = item.x + item.kind.widthPx * scale / 2f
+        val targetX = (centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+        activeBehavior = null
+        startBehaviorAt(def, targetX, if (targetX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
+        quietAtCameraSinceMs = nowMs
+        idleRestUntilMs = nowMs + 3_000L
+        return true
+    }
+
+    /** px per item pixel; rounded up so the layout never packs items tighter than they are drawn. */
+    private fun homeItemScale(): Int = ceil(petSizePx / 24f).toInt().coerceAtLeast(2)
+
+    /** Items between the home's left edge and the sleeping spot at the camera, pushed past notification icons. */
+    private fun homeSceneItems(): List<ZoneHomeItem> {
+        if (!geometry.hasHomeZone() || home.inventory.items.isEmpty()) return emptyList()
+        val start = geometry.homeZoneBaseMinX().toInt()
+        val end = (geometry.homeZoneMaxX() + petSizePx).toInt()
+        val iconsEnd = geometry.homeZoneMinX().toInt()
+        val blocked = if (iconsEnd > start) start until iconsEnd else null
+        return home.scene(start, end, petSizePx, homeItemScale(), blocked)
     }
 
     private fun onNotificationIconPosted(packageName: String, nowMs: Long) {

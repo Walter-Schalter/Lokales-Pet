@@ -49,8 +49,10 @@
     <string name="format_calibration_px">%1$d px</string>
     <string name="format_calibration_px_auto">%1$d px (auto)</string>
     <string name="calibration_reset">Zurücksetzen</string>
-    <string name="calibration_test">Seitenwechsel testen</string>
-    <string name="calibration_test_title">Welche Variante?</string>
+    <string name="calibration_test">Testlauf (Seitenwechsel &amp; Zuhause)</string>
+    <string name="calibration_test_title">Was testen?</string>
+    <string name="calibration_test_home_find">Zuhause: Gegenstand finden</string>
+    <string name="calibration_test_home_rearrange">Zuhause: Umräumen</string>
     <string name="calibration_test_needs_pet">Das Pet muss laufen und darf nicht pausiert sein.</string>
     <string name="format_calibration_test_started">Testlauf: %1$s</string>
     <string name="label_camera_side">Kamera-Basis (Statusleiste rechts neben Frontkamera)</string>

@@ -223,6 +223,13 @@ class PetPreferences(context: Context) {
             .apply()
     }
 
+    // Own home (point 4): "lastCheckMs|inventory", see HomeKeeper
+    fun getHomeInventoryRaw(): String? = prefs.getString(KEY_HOME_INVENTORY, null)
+
+    fun setHomeInventoryRaw(raw: String) {
+        prefs.edit().putString(KEY_HOME_INVENTORY, raw).apply()
+    }
+
     // Reunion persistence
     fun getLastScreenOffEpochMs(): Long = prefs.getLong(KEY_LAST_SCREEN_OFF_EPOCH, 0L)
 
@@ -314,6 +321,7 @@ class PetPreferences(context: Context) {
         private const val KEY_LAST_SCREEN_OFF_DATE = "last_screen_off_date"
         private const val KEY_LAST_MORNING_REUNION_DATE = "last_morning_reunion_date"
         private const val KEY_LAST_GIFT_DATE = "last_gift_date"
+        private const val KEY_HOME_INVENTORY = "home_inventory"
         private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
         private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"
         private const val KEY_LAST_MORNING_SYNC_DATE = "last_morning_sync_date"

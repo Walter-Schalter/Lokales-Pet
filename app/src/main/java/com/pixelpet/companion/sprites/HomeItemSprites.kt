@@ -30,8 +30,12 @@ object HomeItemSprites {
 
     fun rows(kind: HomeItemKind): List<String> = ROWS.getValue(kind)
 
-    /** Opaque pixels of [kind], ready for `drawRect` in the zone overlay. */
-    fun pixels(kind: HomeItemKind): List<Pixel> {
+    private val PIXELS: Map<HomeItemKind, List<Pixel>> by lazy { HomeItemKind.entries.associateWith { buildPixels(it) } }
+
+    /** Opaque pixels of [kind], ready for `drawRect` in the zone overlay (cached, no allocation per frame). */
+    fun pixels(kind: HomeItemKind): List<Pixel> = PIXELS.getValue(kind)
+
+    private fun buildPixels(kind: HomeItemKind): List<Pixel> {
         val rows = rows(kind)
         val out = ArrayList<Pixel>()
         rows.forEachIndexed { r, row ->

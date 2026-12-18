@@ -12,6 +12,7 @@ import com.pixelpet.companion.engine.PetSpriteProvider
 import com.pixelpet.companion.engine.SpriteRenderer
 import com.pixelpet.companion.engine.ZoneOverlaySnapshot
 import com.pixelpet.companion.engine.ZoneWeatherEffect
+import com.pixelpet.companion.sprites.HomeItemSprites
 import com.pixelpet.companion.sprites.PetPalette
 import kotlin.math.roundToInt
 
@@ -108,6 +109,16 @@ class StatusBarZoneOverlayView(
         val px = (petSizePx / 24f).coerceAtLeast(1.5f)
         val topBase = (petFloorYPx - petSizePx).coerceAtLeast(0f)
         val zoneSpan = (maxZoneXPx + petSizePx - minZoneXPx).coerceAtLeast(petSizePx.toFloat())
+
+        // 0. Own home (point 4): collected items standing on the floor, behind everything else.
+        for (item in zoneOverlay.homeItems) {
+            for (p in HomeItemSprites.pixels(item.kind)) {
+                pixelPaint.color = PetPalette.charToColor(p.ch)
+                val left = item.x + p.dx * px
+                val bottom = petFloorYPx - p.dyFromFloor * px
+                canvas.drawRect(left, bottom - px, left + px, bottom, pixelPaint)
+            }
+        }
 
         // 1. Portal flash at camera lens edge
         if (zoneOverlay.portalFlashAtCamera) {

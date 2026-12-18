@@ -18,6 +18,8 @@ object ZoneBehaviors {
     const val CLOCK_CHECK = "zone_clock_check"
     const val ICON_POKE = "zone_icon_poke"
     const val ICON_SIT_BESIDE = "zone_icon_sit_beside"
+    const val HOME_FIND = "zone_home_find"
+    const val HOME_REARRANGE = "zone_home_rearrange"
 
     private fun kf(
         pose: PetPose,
@@ -94,6 +96,42 @@ object ZoneBehaviors {
                 kf(PetPose.SIT, PetEmotion.GREETING, emote = PetEmote.HEART, durationMs = 1_500L),
                 kf(PetPose.SIT_DANGLE, PetEmotion.HAPPY, durationMs = 1_400L),
                 kf(PetPose.SIT, PetEmotion.RELAXED_CLOSED, durationMs = 1_300L)
+            )
+        ),
+        // Point 4 "Eigenes Zuhause": brought a new little thing home, shows it off, puts it down.
+        BehaviorDefinition(
+            id = HOME_FIND,
+            category = BehaviorCategory.ZONE_LIFE,
+            targetState = PetState.MICRO_ACTIVITY,
+            minDurationMs = 4_600L,
+            maxDurationMs = 4_600L,
+            cooldownMs = 0L,
+            frameIntervalMs = 200L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.HOLD_UP_GIFT, PetEmotion.EXCITED, emote = PetEmote.EXCLAMATION, durationMs = 1_200L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.BIG_GRIN, emote = PetEmote.STAR, durationMs = 500L),
+                kf(PetPose.HOLD_UP_GIFT, PetEmotion.HAPPY, durationMs = 900L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, durationMs = 500L),
+                kf(PetPose.SIT, PetEmotion.BLUSH, emote = PetEmote.HEART, durationMs = 1_500L)
+            )
+        ),
+        // Every few days: shoves its things around, then admires the new order.
+        BehaviorDefinition(
+            id = HOME_REARRANGE,
+            category = BehaviorCategory.ZONE_LIFE,
+            targetState = PetState.MICRO_ACTIVITY,
+            minDurationMs = 5_200L,
+            maxDurationMs = 5_200L,
+            cooldownMs = 0L,
+            frameIntervalMs = 200L,
+            loopKeyframes = false,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, emote = PetEmote.DOTS, durationMs = 1_000L),
+                kf(PetPose.SWEEPING, PetEmotion.ATTENTIVE, durationMs = 1_400L),
+                kf(PetPose.PUSHUP_DOWN, PetEmotion.EXHAUSTED, durationMs = 500L),
+                kf(PetPose.SWEEPING, PetEmotion.ATTENTIVE, durationMs = 900L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, emote = PetEmote.STAR, durationMs = 1_400L)
             )
         )
     )

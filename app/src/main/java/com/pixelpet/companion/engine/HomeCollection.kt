@@ -85,6 +85,12 @@ object HomeCollector {
         if (nowMs - base.createdAtMs < SETTLE_IN_MS) return null
         if (base.lastFindAtMs != 0L && nowMs - base.lastFindAtMs < MIN_FIND_INTERVAL_MS) return null
         if (random.nextDouble() >= FIND_CHANCE_PER_CHECK) return null
+        return find(base, nowMs, random)
+    }
+
+    /** Unconditional find (no timing/chance checks), e.g. for the calibration test run. */
+    fun find(inv: HomeInventory, nowMs: Long, random: Random): Pair<HomeInventory, HomeEvent.Found>? {
+        val base = if (inv.createdAtMs == 0L) inv.copy(createdAtMs = nowMs) else inv
         val kind = pickKind(base, random)
         val freeSlot = (0 until MAX_ITEMS).firstOrNull { s -> base.items.none { it.slot == s } }
         return if (freeSlot != null) {

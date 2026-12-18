@@ -26,6 +26,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.BehaviorDirector
+import com.pixelpet.companion.engine.HomeKeeper
 import com.pixelpet.companion.engine.LoopMode
 import com.pixelpet.companion.engine.PetEngine
 import com.pixelpet.companion.engine.PetLiveStatus
@@ -198,7 +199,11 @@ class PetOverlayService : Service() {
         )
         petEngine = PetEngine(
             clockMs = { SystemClock.uptimeMillis() },
-            dailyEventTracker = dailyEventTracker
+            dailyEventTracker = dailyEventTracker,
+            home = HomeKeeper(
+                load = { preferences.getHomeInventoryRaw() },
+                save = { preferences.setHomeInventoryRaw(it) }
+            )
         )
 
         val powerManager = getSystemService(PowerManager::class.java)

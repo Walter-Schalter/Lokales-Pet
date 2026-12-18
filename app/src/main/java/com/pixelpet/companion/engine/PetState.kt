@@ -765,7 +765,9 @@ data class ZoneOverlaySnapshot(
     val dustPuffs: List<ZoneDustPuff> = emptyList(),
     val ball: ZoneBall? = null,
     val door: ZoneDoor? = null,
-    val glowEyes: ZoneGlowEyes? = null
+    val glowEyes: ZoneGlowEyes? = null,
+    /** Collected items in the home zone (point 4), drawn on the floor. */
+    val homeItems: List<ZoneHomeItem> = emptyList()
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -778,7 +780,8 @@ data class ZoneOverlaySnapshot(
             dustPuffs.isNotEmpty() ||
             ball != null ||
             door != null ||
-            glowEyes != null
+            glowEyes != null ||
+            homeItems.isNotEmpty()
 }
 
 /**
@@ -863,6 +866,8 @@ sealed interface PetQuickCommand {
     data object TriggerZeroG : PetQuickCommand
     /** Calibration test run: change sides once with exactly this plan. */
     data class TestZoneCrossing(val plan: ZoneCrossingPlan) : PetQuickCommand
+    /** Calibration test run for the own home: find an item now, or rearrange ([rearrange]). */
+    data class TestHome(val rearrange: Boolean) : PetQuickCommand
 }
 
 /**
