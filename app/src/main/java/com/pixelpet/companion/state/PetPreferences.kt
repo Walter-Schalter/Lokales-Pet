@@ -44,6 +44,8 @@ data class PetSettings(
     val homebaseTriggersEnabled: Boolean = true,
     /** The status bar shows notifications as one small dot (Samsung: „Punkt“), not as app icons. */
     val notificationsAsDot: Boolean = false,
+    /** Dec. 2026: how visible furniture is while the pet does not use it (100 % while in use). */
+    val furnitureOpacityPercent: Int = DEFAULT_FURNITURE_OPACITY_PERCENT,
     val liveWeatherEnabled: Boolean = false,
     val weatherCity: String = "",
     val weatherLat: Double? = null,
@@ -63,6 +65,8 @@ data class PetSettings(
         const val MAX_SIZE_DP = 56
         const val MIN_OPACITY_PERCENT = 30
         const val MAX_OPACITY_PERCENT = 100
+        const val DEFAULT_FURNITURE_OPACITY_PERCENT = 70
+        const val MIN_FURNITURE_OPACITY_PERCENT = 0
         const val MIN_RIGHT_ZONE_END = 0.50f
         const val DEFAULT_RIGHT_ZONE_END = 0.72f
         const val MAX_RIGHT_ZONE_END = 0.95f
@@ -124,6 +128,8 @@ class PetPreferences(context: Context) {
             microAndRareEventsEnabled = prefs.getBoolean(KEY_MICRO_AND_RARE_EVENTS, true),
             homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true),
             notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
+            furnitureOpacityPercent = prefs.getInt(KEY_FURNITURE_OPACITY, PetSettings.DEFAULT_FURNITURE_OPACITY_PERCENT)
+                .coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100),
             liveWeatherEnabled = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false),
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
             weatherLat = lat,
@@ -181,6 +187,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_MICRO_AND_RARE_EVENTS, settings.microAndRareEventsEnabled)
             .putBoolean(KEY_HOMEBASE_TRIGGERS, settings.homebaseTriggersEnabled)
             .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
+            .putInt(KEY_FURNITURE_OPACITY, settings.furnitureOpacityPercent)
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
             .putString(KEY_WEATHER_CITY, settings.weatherCity)
             .putString(KEY_WEATHER_RESOLVED_LABEL, settings.weatherResolvedLabel)
@@ -319,6 +326,7 @@ class PetPreferences(context: Context) {
         private const val KEY_MICRO_AND_RARE_EVENTS = "micro_and_rare_events_enabled"
         private const val KEY_HOMEBASE_TRIGGERS = "homebase_triggers_enabled"
         private const val KEY_NOTIFICATIONS_AS_DOT = "notifications_as_dot"
+        private const val KEY_FURNITURE_OPACITY = "furniture_opacity_percent"
         private const val KEY_LIVE_WEATHER_ENABLED = "live_weather_enabled"
         private const val KEY_WEATHER_CITY = "weather_city"
         private const val KEY_WEATHER_LAT = "weather_lat_bits"

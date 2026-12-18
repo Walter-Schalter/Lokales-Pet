@@ -32,6 +32,8 @@ sealed interface TriggerEvent {
     data object GentleRockDetected : TriggerEvent
     data object DoomscrollDetected : TriggerEvent
     data object TypingImpulse : TriggerEvent
+    /** Some app records from the microphone (voice message, voice search …); nothing is listened to. */
+    data class MicRecordingChanged(val active: Boolean) : TriggerEvent
     data object ScrollActivity : TriggerEvent
     data class ScreenPowerChanged(val isScreenOn: Boolean) : TriggerEvent
     data class FrontCameraActiveChanged(val active: Boolean) : TriggerEvent

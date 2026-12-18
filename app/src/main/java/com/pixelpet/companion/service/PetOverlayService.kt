@@ -47,6 +47,7 @@ import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
 import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.LightTriggerMonitor
+import com.pixelpet.companion.triggers.MicRecordingTriggerMonitor
 import com.pixelpet.companion.triggers.NotificationBurstTracker
 import com.pixelpet.companion.triggers.ReunionTriggerTracker
 import com.pixelpet.companion.triggers.RingerAndDndTriggerMonitor
@@ -124,6 +125,7 @@ class PetOverlayService : Service() {
     private lateinit var connectivityMonitor: ConnectivityTriggerMonitor
     private lateinit var ringerAndDndMonitor: RingerAndDndTriggerMonitor
     private lateinit var sPenMonitor: SPenTriggerMonitor
+    private lateinit var micMonitor: MicRecordingTriggerMonitor
     private lateinit var weatherMonitor: WeatherTriggerMonitor
     private lateinit var lightMonitor: LightTriggerMonitor
     private lateinit var dailyEventTracker: DailyEventTracker
@@ -224,6 +226,7 @@ class PetOverlayService : Service() {
         connectivityMonitor = ConnectivityTriggerMonitor(this, ::handleTriggerEvent)
         ringerAndDndMonitor = RingerAndDndTriggerMonitor(this, ::handleTriggerEvent)
         sPenMonitor = SPenTriggerMonitor(this, ::handleTriggerEvent)
+        micMonitor = MicRecordingTriggerMonitor(this, ::handleTriggerEvent)
         weatherMonitor = WeatherTriggerMonitor(
             context = this,
             preferences = preferences,
@@ -356,6 +359,7 @@ class PetOverlayService : Service() {
             preferences.registerListener(preferenceListener)
             batteryAndScreenMonitor.start()
             sPenMonitor.start()
+            micMonitor.start()
             observeWorldState()
         } else {
             maybeMigrateOverlayHost()
@@ -528,6 +532,7 @@ class PetOverlayService : Service() {
             runCatching { connectivityMonitor.stop() }
             runCatching { ringerAndDndMonitor.stop() }
             runCatching { sPenMonitor.stop() }
+            runCatching { micMonitor.stop() }
             if (::lightMonitor.isInitialized) {
                 runCatching { lightMonitor.stop() }
             }

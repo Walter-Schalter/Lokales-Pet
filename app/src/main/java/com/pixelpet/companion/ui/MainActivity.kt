@@ -71,6 +71,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
+    private lateinit var sliderFurnitureOpacity: Slider
+    private lateinit var tvFurnitureOpacityValue: TextView
     private lateinit var toggleCameraSide: MaterialButtonToggleGroup
     private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
 
@@ -161,6 +163,8 @@ class MainActivity : AppCompatActivity() {
 
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
+        sliderFurnitureOpacity = findViewById(R.id.sliderFurnitureOpacity)
+        tvFurnitureOpacityValue = findViewById(R.id.tvFurnitureOpacityValue)
         toggleCameraSide = findViewById(R.id.toggleCameraSide)
         toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
 
@@ -282,6 +286,13 @@ class MainActivity : AppCompatActivity() {
                 .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
             tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, pct)
             persistUpdatedSettings(currentSettings.copy(opacityPercent = pct))
+        }
+
+        sliderFurnitureOpacity.addOnChangeListener { _, value, fromUser ->
+            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
+            val pct = value.toInt().coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100)
+            tvFurnitureOpacityValue.text = getString(R.string.format_pet_opacity_percent, pct)
+            persistUpdatedSettings(currentSettings.copy(furnitureOpacityPercent = pct))
         }
 
         toggleCameraSide.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -483,6 +494,9 @@ class MainActivity : AppCompatActivity() {
             tvSizeValue.text = getString(R.string.format_pet_size_dp, settings.sizeDp)
 
             sliderPetOpacity.value = settings.opacityPercent.toFloat()
+            sliderFurnitureOpacity.value = (settings.furnitureOpacityPercent / 5 * 5).toFloat()
+            tvFurnitureOpacityValue.text =
+                getString(R.string.format_pet_opacity_percent, settings.furnitureOpacityPercent)
             tvOpacityValue.text =
                 getString(R.string.format_pet_opacity_percent, settings.opacityPercent)
 

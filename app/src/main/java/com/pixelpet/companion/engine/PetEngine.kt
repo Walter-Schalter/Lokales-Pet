@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
+import com.pixelpet.companion.behaviors.VoiceChatBehaviors
 import com.pixelpet.companion.behaviors.BehaviorDefinition
 import com.pixelpet.companion.behaviors.BehaviorKeyframe
 import com.pixelpet.companion.behaviors.InvitationController
@@ -130,6 +131,9 @@ class PetEngine(
     private var focusedLedge: LedgeBounds? = null
 
     private var isMusicPlaying = false
+    /** Dec. 2026: another app records from the microphone (voice message); the pet talks along. */
+    private var micRecording = false
+    private var voiceChatTurn = 0
     private var batteryPercent = 100
     private var isBatteryCharging = false
     private var isFastCharging = false
@@ -766,6 +770,20 @@ class PetEngine(
                 typedDuringKeyboardSession = true
                 recordUserActivity(now)
                 if (lastStaminaSampleMs == 0L) lastStaminaSampleMs = now
+                // „Du hast Vorrang“: it watches what you type.
+                if (!isNapMode && !zeroG.isActive && !tiltBall.isActive) triggerGaze(EyeLookDirection.DOWN, now, 900L)
+            }
+
+            is TriggerEvent.MicRecordingChanged -> {
+                micRecording = event.active
+                if (event.active) {
+                    recordUserActivity(now)
+                    startVoiceChat(now)
+                } else if (activeReaction?.id in VoiceChatBehaviors.IDS) {
+                    // Recording over: back to whatever it was doing (an own activity continues where it was).
+                    activeReaction = null
+                    triggerEmote(PetEmote.HEART, now, 1_200L)
+                }
             }
 
             TriggerEvent.ScrollActivity -> {
@@ -2834,6 +2852,9 @@ class PetEngine(
             return
         }
 
+        // Priority 3c: voice recording – it talks along for as long as the microphone is in use.
+        if (micRecording && activeReaction?.id !in VoiceChatBehaviors.IDS) startVoiceChat(nowMs)
+
         // Priority 4: Transient high-priority camera / Reunion / Action-Bar / S-Pen / Ritual / Invitation Cheer / Peekaboo reactions
         val reaction = activeReaction
         if (reaction != null && nowMs < reactionEndsAtMs) {
@@ -3380,7 +3401,11 @@ class PetEngine(
                 }
             }
 
-            val nextBehavior = director.pickNextCameraBehavior(
+            // „Du hast Vorrang“ (Dec. 2026): while you are busy on the phone it mostly sits and watches instead of
+            // starting something new; its own life goes on in the calmer moments.
+            val watchingUser = nowMs - lastUserActivityAtMs < WATCH_USER_MS && random.nextDouble() < WATCH_INSTEAD_CHANCE
+            if (watchingUser) idleRestUntilMs = nowMs + WATCH_RECHECK_MS
+            val nextBehavior = if (watchingUser) null else director.pickNextCameraBehavior(
                 nowMs = nowMs,
                 timeSlot = timeSlot,
                 hasCameraCutout = screen.hasCameraCutout,
@@ -3764,6 +3789,25 @@ class PetEngine(
             quietMode = isQuietMode
         ) ?: return
         startReaction(def, nowMs)
+    }
+
+    /**
+     * Dec. 2026 „Du hast Vorrang“: the user records a voice message → the pet interrupts its own activity and talks
+     * along (not during a phone call, in the camera app, while hidden or napping). Variants take turns.
+     */
+    private fun startVoiceChat(nowMs: Long) {
+        if (!micRecording || paused || !screenOn || isFullscreenHiddenNow() || isPasswordFocused || isNapMode) return
+        if (callAudioState != CallAudioState.IDLE || appCategory == AppCategory.CAMERA_APP) return
+        if (state == PetState.ZONE_CROSSING || roomDoorTo != null) return
+        val ids = listOf(VoiceChatBehaviors.TALK_ALONG, VoiceChatBehaviors.LISTEN_NOD, VoiceChatBehaviors.TALK_ALONG, VoiceChatBehaviors.TINY_MIC)
+        val id = ids[voiceChatTurn % ids.size]
+        voiceChatTurn++
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return
+        tiltBall.stop()
+        zeroG.stop()
+        invitation.cancel()
+        startReaction(def, nowMs)
+        triggerGaze(EyeLookDirection.DOWN, nowMs, 1_200L)
     }
 
     private fun startReaction(
@@ -4755,6 +4799,24 @@ class PetEngine(
         else -> null
     }
 
+    /**
+     * Dec. 2026: pieces the pet is using right now (arrived at them, not walking): its seat or bed, the furniture of
+     * a room activity, the TV while watching, the jar when it brings a find. These are drawn fully opaque.
+     */
+    private fun furnitureInUse(room: PetRoom, activeId: String?, tvOn: Boolean): Set<RoomFurniture> {
+        if (currentZone != PetZone.HOME || pendingArrivalBehavior != null || waypoints.isNotEmpty()) return emptySet()
+        val used = mutableSetOf<RoomFurniture>()
+        if ((state == PetState.SLEEPING || state == PetState.NAP_SLEEPING) && room == PetRoom.BEDROOM) {
+            used += FurnitureSeats.SLEEP.piece
+        }
+        FurnitureSeats.forBehavior(activeId)?.let { used += it.piece }
+        activeId?.let(::furnitureFor)?.let { used += it }
+        if (activeId == ZoneBehaviors.HOME_FIND) used += RoomFurniture.JAR
+        if (tvOn) { used += RoomFurniture.TV_LOWBOARD; used += RoomFurniture.SOFA }
+        if (activeId == RoomBehaviors.BATH_FOAM) used += RoomFurniture.BATHTUB
+        return used
+    }
+
     private fun buildRoomSnapshot(nowMs: Long): ZoneRoomSnapshot? {
         // A live chip (music, call, timer, navigation) covers the left zone: the flat disappears until it is gone.
         if (!roomsActive() || liveChipShown) return null
@@ -4763,6 +4825,7 @@ class PetEngine(
         val activeId = activeBehavior?.id
         val placement = roomLayout(room)
         val tvOn = room == PetRoom.LIVING && activeId in FurnitureSeats.TV_BEHAVIORS && pendingArrivalBehavior == null
+        val inUse = furnitureInUse(room, activeId, tvOn)
         val furniture = placement.pieces.map { placed ->
             ZoneFurniture(
                 piece = placed.piece,
@@ -4771,7 +4834,8 @@ class PetEngine(
                 widthUnits = placed.widthUnits,
                 level = RoomFurniture.levelFor(placed.piece, steps),
                 open = (placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE) ||
-                    (placed.piece == RoomFurniture.TV_LOWBOARD && tvOn)
+                    (placed.piece == RoomFurniture.TV_LOWBOARD && tvOn),
+                inUse = placed.piece in inUse
             )
         }
         val (h, _) = timeOfDayProvider()
@@ -4803,7 +4867,8 @@ class PetEngine(
             tick = if (animated) ((nowMs / 160L) % 10_000L).toInt() else 0,
             door = door,
             stripLeft = geometry.homeZoneBaseMinX(),
-            stripRight = geometry.homeZoneMaxX() + petSizePx
+            stripRight = geometry.homeZoneMaxX() + petSizePx,
+            idleAlpha = (settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100)
         )
     }
 
@@ -5051,6 +5116,10 @@ class PetEngine(
     private fun dpToPx(dp: Int, density: Float): Int = (dp * density + 0.5f).toInt()
 
     companion object {
+        /** Recent touch/typing/scroll/voice: it prefers watching you over starting an own activity. */
+        const val WATCH_USER_MS = 5_000L
+        const val WATCH_INSTEAD_CHANCE = 0.7
+        const val WATCH_RECHECK_MS = 3_000L
         /** After a usual-time first screen-on, the next unlock within this window gets the morning greeting. */
         private const val ROUTINE_GREETING_WINDOW_MS = 10L * 60_000L
         /** Minimum time at home before a non-urgent (casual/clock) visit to the lookout. */

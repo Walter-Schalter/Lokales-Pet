@@ -38,6 +38,7 @@
     <string name="label_pet_size">Größe</string>
     <string name="format_pet_size_dp">%1$d dp</string>
     <string name="label_pet_opacity">Deckkraft</string>
+    <string name="label_furniture_opacity">Möbel sichtbar (wenn unbenutzt)</string>
     <string name="format_pet_opacity_percent">%1$d %%</string>
     <string name="calibration_title">Kalibrierung Statusleiste</string>
     <string name="calibration_desc">Startwerte kommen aus dem Kamera-Ausschnitt von Android. Beim Verschieben erscheinen oben farbige Linien; mit − / + geht es pixelgenau. Das Pet läuft nie über das Kameraloch.</string>

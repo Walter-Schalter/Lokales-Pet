@@ -133,9 +133,16 @@ Hampelmann) nur Balkon, 06–16 Uhr, Gewicht × 0,35 (`weightScale`, `pickNextCa
 `fitsTime` (Zähneputzen 05–11, Kaffee 05–12, Kerze 18–02, Lagerfeuer 18–24) im `PetEngine.roomAllows`; Kaugummi →
 Wohnzimmer, tollpatschiges Kochen → Küche. Director: keine 72-%-Wohnzimmer-Bevorzugung nach „Überspringen“ mehr;
 Eigenaktivitäten × 1,3 länger (`OWN_ACTIVITY_LENGTH_SCALE`), Ruhepausen 8–16 s statt 4,5–9,5 s. Tests: `OwnLifeTest` (3).
-**Nächster Schritt 2:** „Du hast Vorrang“ – Mikrofon-Aufnahme erkennen (z. B. `AudioManager.AudioRecordingCallback`,
-ohne mitzuhören) → Pet „redet mit“; klare, sofortige Reaktionen auf Tippen/Scrollen/Nachrichten/Kamera, danach
-zurück zur eigenen Aktivität.
+Du hast Vorrang (18.12.2026, Schritt 2): `triggers/MicRecordingTriggerMonitor.kt` (`AudioRecordingCallback`, nur
+Audioquelle, nie Ton/App; `MicRecordingFilter` zählt Mikro/Sprache/Camcorder, nicht Hotword 1999, nicht stummgeschaltet)
+→ `TriggerEvent.MicRecordingChanged` → `PetEngine.startVoiceChat` (Priorität 3c, vor Reaktionen/Tastatur): Pet redet
+mit (`behaviors/VoiceChatBehaviors.kt`: mitreden, zuhören/nicken, Mini-Mikro, abwechselnd, solange aufgenommen wird),
+nicht im Anruf/in der Kamera-App/Nickerchen; Ende → Herz, eigene Aktivität läuft weiter. Tippen → Blick nach unten
+(wie Scrollen). Innerhalb 5 s nach Tippen/Scrollen/Touch/Mikro startet zu 70 % keine neue Eigenaktivität
+(`WATCH_USER_MS`/`WATCH_INSTEAD_CHANCE`): es sitzt und schaut zu. Möbel: Einstellung „Möbel sichtbar (wenn unbenutzt)“
+(`PetSettings.furnitureOpacityPercent`, Prefs `furniture_opacity_percent`, Standard 70 %, Regler unter „Deckkraft“);
+benutzte Möbel (`ZoneFurniture.inUse` aus `PetEngine.furnitureInUse`: Sitz/Bett/TV+Couch/Aktivitäts-Möbel/Schatzglas)
+voll sichtbar, Rest mit `ZoneRoomSnapshot.idleAlpha`. Tests: `YouFirstTest` (4).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 

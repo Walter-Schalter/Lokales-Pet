@@ -468,7 +468,10 @@ class StatusBarZoneOverlayView(
                 canvas.drawRect(cx - 7f * u, top, cx + 7f * u, top + 3f * u, pixelPaint)
             }
             // Backdrops (tiles, railing) are drawn pale so they stay behind the furniture; a spanning railing repeats.
-            val alpha = if (f.piece.faded) FADED_BACKDROP_ALPHA else 255
+            // Furniture the pet does not use right now is drawn at the user's „Möbel sichtbar“ opacity.
+            val useAlpha = if (f.inUse) 255 else room.idleAlpha.coerceIn(0, 255)
+            if (useAlpha == 0) continue
+            val alpha = (if (f.piece.faded) FADED_BACKDROP_ALPHA else 255) * useAlpha / 255
             val pixels = RoomSprites.pixels(f.piece, f.level, f.open)
             var offset = 0
             while (offset < f.widthUnits) {
@@ -486,7 +489,7 @@ class StatusBarZoneOverlayView(
             if (f.piece == RoomFurniture.JAR && room.jarItems.isNotEmpty()) {
                 // Each find fills three cells of the jar, bottom first: it visibly gets fuller.
                 room.jarItems.forEachIndexed { i, kind ->
-                    pixelPaint.color = jarColor(kind)
+                    pixelPaint.color = if (useAlpha < 255) withAlpha(jarColor(kind), useAlpha) else jarColor(kind)
                     for (c in 0 until 3) {
                         val (dx, dy) = RoomSprites.JAR_CELLS.getOrNull(i * 3 + c) ?: continue
                         val left = f.x + dx * u

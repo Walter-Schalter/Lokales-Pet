@@ -742,6 +742,8 @@ data class ZoneFurniture(
     val open: Boolean = false,
     val dy: Int = 0,
     val widthUnits: Int = piece.widthPx,
+    /** The pet uses this piece right now: drawn fully opaque, otherwise at [ZoneRoomSnapshot.idleAlpha]. */
+    val inUse: Boolean = false,
 )
 
 /** Balcony sky decoration. */
@@ -773,7 +775,9 @@ data class ZoneRoomSnapshot(
     val door: ZoneRoomDoor? = null,
     /** Home strip in screen px (for sky effects). */
     val stripLeft: Float = 0f,
-    val stripRight: Float = 0f
+    val stripRight: Float = 0f,
+    /** Alpha (0–255) of furniture the pet does not use right now (setting „Möbel sichtbar“). */
+    val idleAlpha: Int = 255
 )
 
 /** Two glowing eyes moving through the tunnel, drawn just below the camera hole. */
