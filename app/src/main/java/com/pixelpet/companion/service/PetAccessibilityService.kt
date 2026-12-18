@@ -123,7 +123,9 @@ class PetAccessibilityService : AccessibilityService() {
 
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
                 if (!pkg.isNullOrBlank() && pkg != packageName) {
-                    PetWorldState.recordNotificationEvent(now)
+                    // Toasts also arrive here, but without a Notification payload: they leave no icon.
+                    val postsIcon = event.parcelableData is android.app.Notification
+                    PetWorldState.recordNotificationEvent(now, iconPackage = if (postsIcon) pkg else null)
                     if (ClipboardActionDetector.detectMediaNotificationPackage(pkg) &&
                         now - lastMediaNotifPulseMs >= MEDIA_NOTIF_THROTTLE_MS
                     ) {

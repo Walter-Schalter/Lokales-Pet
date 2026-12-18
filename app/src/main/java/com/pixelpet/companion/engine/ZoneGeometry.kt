@@ -3,16 +3,27 @@ package com.pixelpet.companion.engine
 import com.pixelpet.companion.state.PetSettings
 
 /**
- * Pixel geometry of the status-bar zone the pet lives in: visible screen bounds, the walkable
- * strip between the camera cutout and the status icons, and the floor line.
+ * Pixel geometry of the status-bar strip the pet lives in.
  *
- * Reads the current screen, pet size and settings through providers so it can never fall out of
- * sync with [PetEngine], which owns those values.
+ * Two zones beside the camera cutout (S25 Ultra: camera centered, status icons right):
+ * - [PetZone.HOME]: left of the camera, from [PetSettings.leftZoneStartPercent] (after the clock) up
+ *   to the left cutout edge. Notification icons grow into it from the left, so its start is pushed
+ *   right by [notificationIconCount] icon slots.
+ * - [PetZone.LOOKOUT]: right of the camera up to [PetSettings.rightZoneLimitPercent] (status icons).
+ *
+ * All "zone" queries without an explicit zone answer for the zone the pet is in right now
+ * ([effectiveZone]), so existing behaviors work unchanged on either side. Without a usable home
+ * zone (no cutout, camera too far left) everything falls back to LOOKOUT.
+ *
+ * Reads the current screen, pet size, settings, zone and icon count through providers so it can
+ * never fall out of sync with [PetEngine], which owns those values.
  */
 class ZoneGeometry(
     private val screen: () -> PetScreenBounds,
     private val petSizePx: () -> Int,
-    private val settings: () -> PetSettings
+    private val settings: () -> PetSettings,
+    private val activeZone: () -> PetZone = { PetZone.LOOKOUT },
+    private val notificationIconCount: () -> Int = { 0 }
 ) {
 
     fun minVisibleX(): Float {
@@ -32,33 +43,117 @@ class ZoneGeometry(
         return raw.coerceAtLeast(marginPx)
     }
 
-    fun minStatusBarZoneX(): Float {
+    // ------------------------------------------------------------------ zone selection
+
+    /** True when there is a real camera cutout with at least one pet width of room left of it. */
+    fun hasHomeZone(): Boolean {
+        val s = screen()
+        if (!s.hasCameraCutout || s.cameraCutoutLeftPx <= 0 || s.isLandscape) return false
+        return (homeZoneMaxX() - homeZoneBaseMinX()) >= petSizePx().toFloat()
+    }
+
+    fun effectiveZone(): PetZone =
+        if (activeZone() == PetZone.HOME && hasHomeZone()) PetZone.HOME else PetZone.LOOKOUT
+
+    /** Camera lies to the right of the pet (pet is at home). */
+    fun cameraOnRight(zone: PetZone = effectiveZone()): Boolean =
+        zone == PetZone.HOME && hasHomeZone()
+
+    fun towardCameraDirection(zone: PetZone = effectiveZone()): PetDirection =
+        if (cameraOnRight(zone)) PetDirection.RIGHT else PetDirection.LEFT
+
+    fun awayFromCameraDirection(zone: PetZone = effectiveZone()): PetDirection =
+        if (cameraOnRight(zone)) PetDirection.LEFT else PetDirection.RIGHT
+
+    // ------------------------------------------------------------------ home (left of camera)
+
+    /** Left edge of the home zone ignoring notification icons (right after the clock). */
+    fun homeZoneBaseMinX(): Float {
+        val start = settings().leftZoneStartPercent.coerceIn(
+            PetSettings.MIN_LEFT_ZONE_START,
+            PetSettings.MAX_LEFT_ZONE_START
+        )
+        return (screen().widthPx * start).coerceAtLeast(minVisibleX())
+    }
+
+    /** Left edge of the walkable home area, pushed right by the estimated notification icons. */
+    fun homeZoneMinX(): Float {
+        val s = screen()
+        val icons = notificationIconCount().coerceIn(0, MAX_COUNTED_ICONS)
+        val pushed = homeZoneBaseMinX() + icons * NOTIFICATION_ICON_STEP_DP * s.density
+        return pushed.coerceAtMost(homeZoneMaxX())
+    }
+
+    /** Right edge for the pet's left x at home: the pet never overlaps the camera hole. */
+    fun homeZoneMaxX(): Float {
+        val s = screen()
+        val raw = s.cameraCutoutLeftPx - CAMERA_GAP_DP * s.density - petSizePx()
+        return raw.coerceIn(minVisibleX(), maxVisibleX())
+    }
+
+    /** Notification icons leave less than a third of a pet width: time to dodge to the lookout. */
+    fun isHomeCrowded(): Boolean {
+        if (!hasHomeZone()) return false
+        val icons = notificationIconCount().coerceIn(0, MAX_COUNTED_ICONS)
+        val free = homeZoneMaxX() - (homeZoneBaseMinX() + icons * NOTIFICATION_ICON_STEP_DP * screen().density)
+        return free < petSizePx() * 0.34f
+    }
+
+    /** x of the left home boundary line for the calibration preview. */
+    fun leftZoneBoundaryLineX(): Float = homeZoneBaseMinX()
+
+    /** Where the newest notification icon ends: the pet sits/pokes right next to it. */
+    fun newestIconEdgeX(): Float = homeZoneMinX()
+
+    // ------------------------------------------------------------------ lookout (right of camera)
+
+    fun lookoutZoneMinX(): Float {
         val s = screen()
         val cutoutAnchor = if (s.hasCameraCutout && s.cameraCutoutRightPx > 0) {
-            s.cameraCutoutRightPx.toFloat() + (4f * s.density)
+            s.cameraCutoutRightPx.toFloat() + (CAMERA_GAP_DP * s.density)
         } else {
             minVisibleX()
         }
         return cutoutAnchor.coerceAtLeast(minVisibleX()).coerceAtMost(maxVisibleX())
     }
 
-    fun maxStatusBarZoneX(): Float {
+    fun lookoutZoneMaxX(): Float {
         val limit = settings().rightZoneLimitPercent.coerceIn(
             PetSettings.MIN_RIGHT_ZONE_LIMIT,
             PetSettings.MAX_RIGHT_ZONE_LIMIT
         )
         val statusIconSafeEdge = (screen().widthPx * limit) - petSizePx()
         return statusIconSafeEdge
-            .coerceAtLeast(minStatusBarZoneX())
+            .coerceAtLeast(lookoutZoneMinX())
             .coerceAtMost(maxVisibleX())
     }
+
+    // ------------------------------------------------------------------ active zone
+
+    fun minStatusBarZoneX(zone: PetZone = effectiveZone()): Float =
+        if (zone == PetZone.HOME && hasHomeZone()) homeZoneMinX() else lookoutZoneMinX()
+
+    fun maxStatusBarZoneX(zone: PetZone = effectiveZone()): Float =
+        if (zone == PetZone.HOME && hasHomeZone()) homeZoneMaxX() else lookoutZoneMaxX()
 
     fun centerStatusBarZoneX(): Float =
         (minStatusBarZoneX() + maxStatusBarZoneX()) * 0.5f
 
+    /** The pet's x when standing right beside the camera cutout in [zone]. */
+    fun cameraEdgeX(zone: PetZone = effectiveZone()): Float =
+        if (cameraOnRight(zone)) homeZoneMaxX() else lookoutZoneMinX()
+
+    /** The zone edge furthest from the camera (lookout: next to the status icons). */
+    fun farEdgeX(zone: PetZone = effectiveZone()): Float =
+        if (cameraOnRight(zone)) homeZoneMinX() else lookoutZoneMaxX()
+
+    /** Outer edge of the pet sprite on the camera side: where camera flashes are drawn. */
+    fun cameraSideSpriteEdgeX(zone: PetZone = effectiveZone()): Float =
+        if (cameraOnRight(zone)) homeZoneMaxX() + petSizePx() else lookoutZoneMinX()
+
     fun rightZoneBoundaryLineX(): Float {
         val s = screen()
-        return (maxStatusBarZoneX() + petSizePx()).coerceAtMost(s.widthPx.toFloat() - 2f * s.density)
+        return (lookoutZoneMaxX() + petSizePx()).coerceAtMost(s.widthPx.toFloat() - 2f * s.density)
     }
 
     fun statusBarFloorY(): Float = statusBarAnchorY() + petSizePx()
@@ -89,7 +184,27 @@ class ZoneGeometry(
         return raw.coerceAtLeast(2f * s.density)
     }
 
-    fun clampZoneX(x: Float): Float = x.coerceIn(minStatusBarZoneX(), maxStatusBarZoneX())
+    /**
+     * Hard clamp for the pet's position. At home the hard limit ignores notification icons, so a new
+     * icon never teleports the pet: the engine walks it aside instead ([minStatusBarZoneX] does count
+     * icons and is what targets and patrols use).
+     */
+    fun clampZoneX(x: Float): Float {
+        val zone = effectiveZone()
+        val hardMin = if (zone == PetZone.HOME) homeZoneBaseMinX().coerceAtMost(homeZoneMaxX()) else lookoutZoneMinX()
+        return x.coerceIn(hardMin, maxStatusBarZoneX(zone))
+    }
 
     fun clampY(y: Float): Float = y.coerceIn(minVisibleY(), maxVisibleY())
+
+    companion object {
+        /** Gap between the pet and the camera hole. */
+        const val CAMERA_GAP_DP = 4f
+
+        /** Width of one notification icon slot in the status bar (icon + spacing). */
+        const val NOTIFICATION_ICON_STEP_DP = 17f
+
+        /** The status bar shows a handful of icons, then only a dot. */
+        const val MAX_COUNTED_ICONS = 5
+    }
 }

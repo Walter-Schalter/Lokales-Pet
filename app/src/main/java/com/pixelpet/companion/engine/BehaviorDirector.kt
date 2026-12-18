@@ -330,7 +330,8 @@ class BehaviorDirector(
             BehaviorCategory.CLIPBOARD_COURIER,
             BehaviorCategory.INVITATION,
             BehaviorCategory.APP_CAMERA,
-            BehaviorCategory.APP_MESSENGER -> base
+            BehaviorCategory.APP_MESSENGER,
+            BehaviorCategory.ZONE_LIFE -> base
             else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }

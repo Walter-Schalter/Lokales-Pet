@@ -478,6 +478,53 @@
                 app:trackColorActive="@color/accent_primary"
                 app:trackColorInactive="@color/border_subtle" />
 
+            <!-- Left (home) zone start slider (2% - 40%, Default 20%) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/label_left_zone_start"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/tvLeftZoneStartValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="20 %"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/desc_left_zone_start"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/sliderLeftZoneStart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:stepSize="1"
+                android:value="20"
+                android:valueFrom="2"
+                android:valueTo="40"
+                app:labelBehavior="gone"
+                app:thumbColor="@color/accent_primary"
+                app:trackColorActive="@color/accent_primary"
+                app:trackColorInactive="@color/border_subtle" />
+
             <!-- Preferred Park Spot Selector -->
             <TextView
                 android:layout_width="wrap_content"

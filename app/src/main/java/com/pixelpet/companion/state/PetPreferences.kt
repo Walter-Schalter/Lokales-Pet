@@ -24,6 +24,8 @@ data class PetSettings(
     val sizeDp: Int = DEFAULT_SIZE_DP,
     val opacityPercent: Int = MAX_OPACITY_PERCENT,
     val rightZoneLimitPercent: Float = DEFAULT_RIGHT_ZONE_LIMIT,
+    /** Where the left "home" zone starts (fraction of screen width), i.e. right after the clock. */
+    val leftZoneStartPercent: Float = DEFAULT_LEFT_ZONE_START,
     val cameraSide: CameraSide = CameraSide.RIGHT,
     val activityLevel: ActivityLevel = ActivityLevel.NORMAL,
     val touchInteractionEnabled: Boolean = false,
@@ -54,6 +56,9 @@ data class PetSettings(
         const val MIN_RIGHT_ZONE_LIMIT = 0.50f
         const val DEFAULT_RIGHT_ZONE_LIMIT = 0.72f
         const val MAX_RIGHT_ZONE_LIMIT = 0.85f
+        const val MIN_LEFT_ZONE_START = 0.02f
+        const val DEFAULT_LEFT_ZONE_START = 0.20f
+        const val MAX_LEFT_ZONE_START = 0.40f
     }
 }
 
@@ -75,6 +80,8 @@ class PetPreferences(context: Context) {
             .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
         val rightZoneLimit = prefs.getFloat(KEY_RIGHT_ZONE_LIMIT, PetSettings.DEFAULT_RIGHT_ZONE_LIMIT)
             .coerceIn(PetSettings.MIN_RIGHT_ZONE_LIMIT, PetSettings.MAX_RIGHT_ZONE_LIMIT)
+        val leftZoneStart = prefs.getFloat(KEY_LEFT_ZONE_START, PetSettings.DEFAULT_LEFT_ZONE_START)
+            .coerceIn(PetSettings.MIN_LEFT_ZONE_START, PetSettings.MAX_LEFT_ZONE_START)
         val cameraSideName = prefs.getString(KEY_CAMERA_SIDE, CameraSide.RIGHT.name)
         val cameraSide = runCatching { CameraSide.valueOf(cameraSideName ?: CameraSide.RIGHT.name) }
             .getOrDefault(CameraSide.RIGHT)
@@ -91,6 +98,7 @@ class PetPreferences(context: Context) {
             sizeDp = sizeDp,
             opacityPercent = opacityPercent,
             rightZoneLimitPercent = rightZoneLimit,
+            leftZoneStartPercent = leftZoneStart,
             cameraSide = cameraSide,
             activityLevel = activityLevel,
             touchInteractionEnabled = prefs.getBoolean(KEY_TOUCH_INTERACTION, false),
@@ -132,6 +140,13 @@ class PetPreferences(context: Context) {
                 settings.rightZoneLimitPercent.coerceIn(
                     PetSettings.MIN_RIGHT_ZONE_LIMIT,
                     PetSettings.MAX_RIGHT_ZONE_LIMIT
+                )
+            )
+            .putFloat(
+                KEY_LEFT_ZONE_START,
+                settings.leftZoneStartPercent.coerceIn(
+                    PetSettings.MIN_LEFT_ZONE_START,
+                    PetSettings.MAX_LEFT_ZONE_START
                 )
             )
             .putString(KEY_CAMERA_SIDE, settings.cameraSide.name)
@@ -254,6 +269,7 @@ class PetPreferences(context: Context) {
         private const val KEY_OPACITY_PERCENT = "opacity_percent"
         private const val KEY_RIGHT_ZONE_LIMIT = "right_zone_limit_percent"
         private const val KEY_CAMERA_SIDE = "camera_side"
+        private const val KEY_LEFT_ZONE_START = "left_zone_start_percent"
         private const val KEY_ACTIVITY_LEVEL = "activity_level"
         private const val KEY_TOUCH_INTERACTION = "touch_interaction_enabled"
         private const val KEY_KEYBOARD_MODE = "keyboard_mode_enabled"

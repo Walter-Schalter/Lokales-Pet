@@ -104,6 +104,25 @@ enum class InvitationKind {
 }
 
 /**
+ * The two areas beside the camera cutout. HOME = left of the camera (largest free area, notification
+ * icons arrive here as "visitors"), LOOKOUT = right of the camera (short stays up to the status icons).
+ * Without a usable left area (no cutout / camera too far left) the pet always lives in LOOKOUT.
+ */
+enum class PetZone {
+    HOME,
+    LOOKOUT
+}
+
+/** Why the pet is currently staying at the lookout. */
+enum class LookoutPurpose {
+    NONE,
+    CASUAL,
+    CLOCK,
+    BATTERY,
+    CROWDED
+}
+
+/**
  * Controls how a living-room or idle activity uses the horizontal status-bar zone.
  */
 enum class ZoneMotionMode {
@@ -315,7 +334,9 @@ enum class BehaviorCategory {
     APP_GAMES,
     APP_WORK,
     APP_GALLERY,
-    APP_FOOD
+    APP_FOOD,
+    /** Two-zone life: lookout visits, clock check, poking notification icons at home. */
+    ZONE_LIFE
 }
 
 enum class EyeLookDirection {

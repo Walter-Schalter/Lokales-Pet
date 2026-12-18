@@ -61,20 +61,27 @@ class PetEngineTest {
         val initial = engine.currentSnapshot(now)
         val expectedMinX = 580f + 4f * 3f
         val expectedMaxX = 1080f * 0.72f - 108f
-        assertEquals(expectedMaxX, engine.maxStatusBarZoneX(), 0.5f)
+        // Lookout (right of the camera) keeps the old single-zone bounds
+        assertEquals(expectedMinX, engine.lookoutZoneBoundsX().first, 0.5f)
+        assertEquals(expectedMaxX, engine.lookoutZoneBoundsX().second, 0.5f)
+        // The pet starts at home, left of the camera: from 20 % width up to the cutout minus gap & size
+        assertEquals(PetZone.HOME, engine.activeZone())
+        assertEquals(1080f * 0.20f, engine.minStatusBarZoneX(), 0.5f)
+        assertEquals(500f - 12f - 108f, engine.maxStatusBarZoneX(), 0.5f)
         assertEquals(1f, initial.alphaMultiplier, 0.001f)
-        assertTrue(initial.xPx >= expectedMinX - 0.5f)
-        assertTrue(initial.xPx <= expectedMaxX + 0.5f)
+        assertTrue(initial.xPx >= engine.minStatusBarZoneX() - 0.5f)
+        assertTrue(initial.xPx <= engine.maxStatusBarZoneX() + 0.5f)
+        assertTrue("Pet never overlaps the camera hole", initial.xPx + 108f <= 500f)
         assertEquals(PetOutfit.PARTY_HAT, initial.appearance.outfit)
         assertFalse("Default touchable must be OFF", initial.touchable)
 
         // Live-slider range 50%..85% updates maxX & calibration line and keeps pet clamped
         engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.85f))
-        assertEquals(1080f * 0.85f - 108f, engine.maxStatusBarZoneX(), 0.5f)
+        assertEquals(1080f * 0.85f - 108f, engine.lookoutZoneBoundsX().second, 0.5f)
         assertEquals(1080f * 0.85f, engine.rightZoneBoundaryLineX(), 1f)
 
         engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.50f))
-        val minLimitMaxX = engine.maxStatusBarZoneX()
+        val minLimitMaxX = engine.lookoutZoneBoundsX().second
         assertTrue(minLimitMaxX >= expectedMinX - 0.5f)
         val clamped = engine.currentSnapshot(now)
         assertTrue(clamped.xPx >= engine.minStatusBarZoneX() - 0.5f)
@@ -1065,7 +1072,8 @@ class PetEngineTest {
         )
         engine.updateScreenBounds(testScreen())
         engine.executeQuickCommand(PetQuickCommand.ToggleBallGame)
-        engine.onTrigger(TriggerEvent.TiltGravityUpdate(-1.0f))
+        // Tilt toward the camera: at home (left zone) the camera is on the right.
+        engine.onTrigger(TriggerEvent.TiltGravityUpdate(if (engine.cameraOnRight()) 1.0f else -1.0f))
 
         val floorY = engine.statusBarFloorY()
         var sawSwallowed = false

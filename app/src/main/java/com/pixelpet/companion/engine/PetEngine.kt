@@ -7,12 +7,14 @@ import com.pixelpet.companion.behaviors.InvitationController
 import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.behaviors.TiltBallController
+import com.pixelpet.companion.behaviors.ZoneBehaviors
 import com.pixelpet.companion.behaviors.ZeroGController
 import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
+import com.pixelpet.companion.triggers.NotificationIconEstimator
 import com.pixelpet.companion.triggers.SeasonAndHolidayResolver
 import com.pixelpet.companion.triggers.TriggerEvent
 import com.pixelpet.companion.triggers.TypingRhythmKind
@@ -28,9 +30,10 @@ import kotlin.random.Random
  * Pure-Kotlin state machine & status-bar zone motion engine for the Pixel-Pet companion (v0.8.0).
  *
  * Guarantees:
- * - Companion lives permanently inside the upper status-bar zone strictly between
- *   [minStatusBarZoneX = cameraCutoutRight + 4dp] and [maxStatusBarZoneX = screenWidth * rightZoneLimitPercent - petSize],
- *   never descending onto the keyboard and never overlapping status icons or cutout.
+ * - Companion lives permanently inside the upper status bar, in one of two zones beside the camera
+ *   cutout (see [ZoneGeometry]): HOME left of the camera, LOOKOUT right of it up to
+ *   [screenWidth * rightZoneLimitPercent - petSize]. It never descends onto the keyboard and never
+ *   overlaps status icons or the cutout; it changes sides only through the camera (portal crossing).
  * - Keyboard animations play inside this upper status-bar zone with 100% click-through & 100% alpha.
  * - Supports active & subtle roommate behaviors: thermal response, typing cadence empathy, living 0-FPS gaze,
  *   afterglow transitions, scroll cadence sync, camera ball wormhole, messenger letter courier, and daily preference.
@@ -52,7 +55,26 @@ class PetEngine(
     private var settings = PetSettings()
     private var screen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
     private var petSizePx = 105
-    private val geometry = ZoneGeometry({ screen }, { petSizePx }, { settings })
+
+    // Two zones beside the camera: HOME (left) and LOOKOUT (right), see ZoneGeometry
+    private var currentZone = PetZone.HOME
+    private val notificationIcons = NotificationIconEstimator()
+    private var cachedIconCount = 0
+    private val geometry = ZoneGeometry(
+        screen = { screen },
+        petSizePx = { petSizePx },
+        settings = { settings },
+        activeZone = { currentZone },
+        notificationIconCount = { cachedIconCount }
+    )
+    private var lookoutPurpose = LookoutPurpose.NONE
+    private var lookoutUntilMs = 0L
+    private var zoneEnteredAtMs = 0L
+    private var zoneCrossingTo: PetZone? = null
+    private var lastClockCheckHourKey = -1
+    private var clockCheckPending = false
+    private var lastIconPokeAtMs = Long.MIN_VALUE / 2
+    private var nextCasualLookoutAtMs = 0L
 
     // World & trigger states
     private var paused = false
@@ -232,6 +254,9 @@ class PetEngine(
             scheduleNextIdleGaze(now)
             idleRestUntilMs = now + 2_500L
             hydrationTracker.onScreenStateChanged(screenOn, now)
+            zoneEnteredAtMs = now
+            lastClockCheckHourKey = currentHourKey()
+            nextCasualLookoutAtMs = now + CASUAL_LOOKOUT_FIRST_DELAY_MS
         } else {
             currentX = clampZoneX(currentX)
             if (!zeroG.isActive) {
@@ -314,6 +339,8 @@ class PetEngine(
         if (packageChanged) {
             activePackage = packageName
             appCategory = category
+            notificationIcons.onAppOpened(packageName)
+            cachedIconCount = notificationIcons.iconCount(now)
             appEnteredAtMs = now
             recordUserActivity(now)
             if (activeBehavior?.targetState == PetState.SOCIAL_VIDEO_MODE && category != AppCategory.PORTRAIT_VIDEO) {
@@ -443,6 +470,7 @@ class PetEngine(
                     lastFrameTickMs = now
                     quietAtCameraSinceMs = now
                     activeUsageSinceMs = now
+                    returnHomeQuietlyAfterScreenOff()
                     scheduleDailyBudgets(now)
                     invitation.scheduleInitial(now)
                     scheduleNextBlink(now)
@@ -474,8 +502,13 @@ class PetEngine(
                 }
             }
 
+            is TriggerEvent.NotificationIconPosted -> {
+                onNotificationIconPosted(event.packageName, now)
+            }
+
             is TriggerEvent.NotificationArrived -> {
-                if (canRunHomebaseTrigger(now)) {
+                // A fresh icon at home was already answered by walking over and poking it.
+                if (canRunHomebaseTrigger(now) && now - lastIconPokeAtMs > ICON_POKE_REPLACES_REACTION_MS) {
                     pickAndStartReaction(
                         BehaviorCategory.NOTIFICATION,
                         now,
@@ -1124,10 +1157,10 @@ class PetEngine(
         pendingArrivalBehavior = null
         waypoints.clear()
 
-        if (fromPortal && screen.hasCameraCutout && kotlin.math.abs(currentX - minStatusBarZoneX()) <= 30f * screen.density) {
+        if (fromPortal && screen.hasCameraCutout && kotlin.math.abs(currentX - cameraEdgeX()) <= 30f * screen.density) {
             giftPortalPrepEndsAtMs = nowMs + 700L
-            currentX = minStatusBarZoneX()
-            direction = PetDirection.LEFT
+            currentX = cameraEdgeX()
+            direction = towardCameraDirection()
             pendingArrivalBehavior = giftDef
             pendingArrivalDurationMs = director.computeDurationMs(giftDef, settings.activityLevel)
         } else {
@@ -1161,7 +1194,7 @@ class PetEngine(
         miniVisitor.start(
             kind = kind,
             nowMs = nowMs,
-            cameraMinX = minStatusBarZoneX(),
+            cameraMinX = cameraEdgeX(),
             durationMsOverride = durationMsOverride
         )
         quietAtCameraSinceMs = nowMs
@@ -1218,6 +1251,7 @@ class PetEngine(
             density = screen.density,
             durationMsOverride = durationMsOverride
         )
+        val portalOnRight = geometry.cameraOnRight()
         latestZoneBall = tiltBall.update(
             nowMs = nowMs,
             dtSec = 0f,
@@ -1227,7 +1261,8 @@ class PetEngine(
             maxZoneX = maxX,
             floorYPx = floorY,
             petSizePx = petSizePx,
-            density = screen.density
+            density = screen.density,
+            portalOnRight = portalOnRight
         ).ball
         emitDustBurst(centerStatusBarZoneX() + petSizePx * 0.5f, floorY, count = 3, nowMs = nowMs)
     }
@@ -1294,6 +1329,18 @@ class PetEngine(
 
     fun onDragMoved(rawWindowX: Float, rawWindowY: Float) {
         if (!isDragging) return
+        if (geometry.hasHomeZone() && zoneCrossingTo == null) {
+            val petCenter = rawWindowX + petSizePx * 0.5f
+            val cameraCenter = (screen.cameraCutoutLeftPx + screen.cameraCutoutRightPx) * 0.5f
+            val draggedZone = if (petCenter < cameraCenter) PetZone.HOME else PetZone.LOOKOUT
+            if (draggedZone != currentZone) {
+                enterZone(draggedZone, clockMs())
+                if (draggedZone == PetZone.LOOKOUT) {
+                    lookoutPurpose = LookoutPurpose.CASUAL
+                    lookoutUntilMs = clockMs() + DRAGGED_LOOKOUT_STAY_MS
+                }
+            }
+        }
         currentX = clampZoneX(rawWindowX)
         currentY = statusBarAnchorY()
     }
@@ -1401,7 +1448,8 @@ class PetEngine(
             maxZoneX = maxX,
             floorYPx = floorY,
             petSizePx = petSizePx,
-            density = screen.density
+            density = screen.density,
+            portalOnRight = geometry.cameraOnRight()
         )
         latestZoneBall = res.ball
         ballCheerActive = res.cheerActive
@@ -1409,7 +1457,11 @@ class PetEngine(
         ballPortalFlashActive = res.portalFlashActive
         ballPortalConfusedActive = res.portalConfusedActive
         if (res.portalJustEjected) {
-            emitDustBurst(minX + petSizePx * 0.35f, floorY, count = 4, dirSign = 1f, nowMs = nowMs)
+            if (geometry.cameraOnRight()) {
+                emitDustBurst(maxX + petSizePx * 0.65f, floorY, count = 4, dirSign = -1f, nowMs = nowMs)
+            } else {
+                emitDustBurst(minX + petSizePx * 0.35f, floorY, count = 4, dirSign = 1f, nowMs = nowMs)
+            }
         }
         if (wasActive && !tiltBall.isActive) {
             clearBallPortalState()
@@ -1442,7 +1494,7 @@ class PetEngine(
         } else {
             ballSprintingNow = false
             if (res.portalConfusedActive) {
-                direction = PetDirection.LEFT
+                direction = towardCameraDirection()
             }
         }
     }
@@ -1460,7 +1512,8 @@ class PetEngine(
             minZoneX = minStatusBarZoneX(),
             maxZoneX = maxStatusBarZoneX(),
             petSizePx = petSizePx,
-            density = screen.density
+            density = screen.density,
+            cameraOnRight = geometry.cameraOnRight()
         )
     }
 
@@ -1753,7 +1806,11 @@ class PetEngine(
                         wearBluetoothHeadphones = isBluetoothAudioConnected
                     ),
                     state = PetState.MOVING_TO_TARGET,
-                    activeBehaviorId = pendingArrivalBehavior?.id ?: if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) "portal_outfit_walk" else null,
+                    activeBehaviorId = pendingArrivalBehavior?.id ?: when {
+                        portalPhase != OutfitPortalPhase.WALKING_TO_LENS -> null
+                        zoneCrossingTo != null -> "zone_crossing_walk"
+                        else -> "portal_outfit_walk"
+                    },
                     dailyMood = currentMood,
                     isNapMode = isNapMode,
                     weatherCondition = currentWeather,
@@ -1848,9 +1905,14 @@ class PetEngine(
                     direction = direction,
                     appearance = withActiveOutfit(
                         PetAppearance(
-                            pose = PetPose.EXHAUSTED,
+                            // At the lookout it leans tiredly against the real battery icon.
+                            pose = if (isLeaningOnBatteryIcon()) PetPose.LEAN_CAMERA else PetPose.EXHAUSTED,
                             emotion = PetEmotion.SLEEPY,
-                            prop = if (nightActive) PetProp.NIGHT_CAP else PetProp.LOW_BATTERY_ICON,
+                            prop = when {
+                                nightActive -> PetProp.NIGHT_CAP
+                                isLeaningOnBatteryIcon() -> PetProp.NONE
+                                else -> PetProp.LOW_BATTERY_ICON
+                            },
                             emote = activeTransientEmote,
                             isBlinking = isBlink
                         )
@@ -2129,7 +2191,7 @@ class PetEngine(
         val elapsed = (nowMs - portalPhaseStartedMs).coerceAtLeast(0L)
         var appearance = PetAppearance(pose = PetPose.IDLE, emotion = PetEmotion.HAPPY, outfit = currentOutfit)
         var flash = false
-        var dir = PetDirection.LEFT
+        var dir = towardCameraDirection()
         var shadow = 0.55f
 
         when (portalPhase) {
@@ -2206,7 +2268,7 @@ class PetEngine(
             }
 
             OutfitPortalPhase.CHEER -> {
-                dir = PetDirection.RIGHT
+                dir = awayFromCameraDirection()
                 shadow = 1f
                 appearance = PetAppearance(
                     pose = PetPose.WAVE_BOTH,
@@ -2235,7 +2297,11 @@ class PetEngine(
             direction = dir,
             appearance = resolvedAppearance,
             state = PetState.PORTAL_EVENT,
-            activeBehaviorId = "portal_outfit_${portalPhase.name.lowercase()}",
+            activeBehaviorId = if (zoneCrossingTo != null) {
+                "zone_crossing_${portalPhase.name.lowercase()}"
+            } else {
+                "portal_outfit_${portalPhase.name.lowercase()}"
+            },
             dailyMood = currentMood,
             isNapMode = isNapMode,
             weatherCondition = currentWeather,
@@ -2470,6 +2536,19 @@ class PetEngine(
             )?.let { delays.add(it) }
         }
 
+        // Two zones: wake to walk home after a lookout stay, for the full-hour clock check and
+        // when an estimated notification icon expires (home gets roomier again).
+        if (geometry.hasHomeZone() && (state == PetState.IDLE_CAMERA || state == PetState.BATTERY_LOW)) {
+            if (currentZone == PetZone.LOOKOUT && lookoutUntilMs > nowMs) {
+                delays.add((lookoutUntilMs - nowMs).coerceAtLeast(100L))
+            }
+            if (settings.homebaseTriggersEnabled) {
+                val (_, minute) = timeOfDayProvider()
+                delays.add(((60 - minute).coerceAtLeast(1) * 60_000L).coerceAtLeast(1_000L))
+            }
+            notificationIcons.nextExpiryInMs(nowMs)?.let { delays.add(it.coerceAtLeast(1_000L)) }
+        }
+
         return delays.minOrNull()
     }
 
@@ -2561,10 +2640,10 @@ class PetEngine(
         if (reaction != null && nowMs < reactionEndsAtMs) {
             cancelPortalTransition()
             if (reaction.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA &&
-                abs(currentX - minStatusBarZoneX()) > 6f &&
+                abs(currentX - cameraEdgeX()) > 6f &&
                 waypoints.isEmpty()
             ) {
-                scheduleSmoothPathTo(minStatusBarZoneX(), statusBarAnchorY(), PetDirection.LEFT)
+                scheduleSmoothPathTo(cameraEdgeX(), statusBarAnchorY(), towardCameraDirection())
             }
             if (waypoints.isNotEmpty()) {
                 state = PetState.MOVING_TO_TARGET
@@ -2664,6 +2743,9 @@ class PetEngine(
             behaviorStartedMs = nowMs
             behaviorEndsAtMs = nowMs + pendingArrivalDurationMs
         }
+
+        // Priority 5d-2: Two zones (home left / lookout right of the camera), side changes via the camera
+        if (manageZones(nowMs)) return
 
         // Priority 5e: Active Phone Call Companion (Retro ringing phone or calm call notepad)
         if (settings.homebaseTriggersEnabled && callAudioState == CallAudioState.RINGING && !isNapMode) {
@@ -2815,6 +2897,15 @@ class PetEngine(
                     state = warn.targetState
                     return
                 }
+            }
+            if (currentZone == PetZone.LOOKOUT && geometry.hasHomeZone()) {
+                val leanX = geometry.farEdgeX()
+                if (abs(currentX - leanX) > 6f) {
+                    scheduleSmoothPathTo(leanX, statusBarAnchorY(), PetDirection.RIGHT)
+                    state = PetState.MOVING_TO_TARGET
+                    return
+                }
+                direction = PetDirection.RIGHT
             }
             state = PetState.BATTERY_LOW
             return
@@ -3032,6 +3123,8 @@ class PetEngine(
                 return
             }
 
+            if (maybeStartCasualLookout(nowMs, nightActive)) return
+
             idleStrollCounter++
             if (idleStrollCounter % 4 == 0 && hasHorizontalPatrolRoom()) {
                 val targetX = pickRandomZoneX()
@@ -3082,14 +3175,14 @@ class PetEngine(
         portalOldOutfit = oldOutfit
         quietAtCameraSinceMs = nowMs
 
-        val minX = minStatusBarZoneX()
-        if (abs(currentX - minX) > 6f) {
+        val edgeX = cameraEdgeX()
+        if (abs(currentX - edgeX) > 6f) {
             portalPhase = OutfitPortalPhase.WALKING_TO_LENS
             portalPhaseStartedMs = nowMs
-            scheduleSmoothPathTo(minX, statusBarAnchorY(), PetDirection.LEFT)
+            scheduleSmoothPathTo(edgeX, statusBarAnchorY(), towardCameraDirection())
         } else {
-            currentX = minX
-            direction = PetDirection.LEFT
+            currentX = edgeX
+            direction = towardCameraDirection()
             portalPhase = OutfitPortalPhase.ENTERING
             portalPhaseStartedMs = nowMs
         }
@@ -3107,10 +3200,18 @@ class PetEngine(
                 if (elapsed >= totalEnter) {
                     portalPhase = OutfitPortalPhase.INSIDE
                     portalPhaseStartedMs = nowMs
+                    // Zone crossing: inside the camera the pet changes sides.
+                    zoneCrossingTo?.let { target ->
+                        enterZone(target, nowMs)
+                        currentX = cameraEdgeX()
+                        currentY = statusBarAnchorY()
+                        direction = towardCameraDirection()
+                    }
                 }
             }
             OutfitPortalPhase.INSIDE -> {
-                if (elapsed >= PortalBehavior.INSIDE_WAIT_MS) {
+                val insideMs = if (zoneCrossingTo != null) ZONE_CROSSING_INSIDE_MS else PortalBehavior.INSIDE_WAIT_MS
+                if (elapsed >= insideMs) {
                     portalPhase = OutfitPortalPhase.EXITING
                     portalPhaseStartedMs = nowMs
                 }
@@ -3120,9 +3221,17 @@ class PetEngine(
                     PortalBehavior.EXIT_GROW_B_MS +
                     PortalBehavior.EXIT_GROW_A_MS
                 if (elapsed >= totalExit) {
-                    portalPhase = OutfitPortalPhase.CHEER
-                    portalPhaseStartedMs = nowMs
-                    direction = PetDirection.RIGHT
+                    if (zoneCrossingTo != null) {
+                        zoneCrossingTo = null
+                        portalPhase = OutfitPortalPhase.NONE
+                        direction = awayFromCameraDirection()
+                        idleRestUntilMs = nowMs + 1_200L
+                        onArrivedInZone(nowMs)
+                    } else {
+                        portalPhase = OutfitPortalPhase.CHEER
+                        portalPhaseStartedMs = nowMs
+                        direction = awayFromCameraDirection()
+                    }
                 }
             }
             OutfitPortalPhase.CHEER -> {
@@ -3138,6 +3247,7 @@ class PetEngine(
     private fun cancelPortalTransition() {
         portalPhase = OutfitPortalPhase.NONE
         giftPortalPrepEndsAtMs = 0L
+        zoneCrossingTo = null
     }
 
     private fun canStartPortalTransition(): Boolean =
@@ -3337,10 +3447,10 @@ class PetEngine(
 
         val needsCameraEdge = def.requiresCameraCutout ||
             def.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA
-        if (needsCameraEdge && abs(currentX - minStatusBarZoneX()) > 6f) {
+        if (needsCameraEdge && abs(currentX - cameraEdgeX()) > 6f) {
             pendingArrivalBehavior = def
             pendingArrivalDurationMs = durationMs
-            scheduleSmoothPathTo(minStatusBarZoneX(), statusBarAnchorY(), PetDirection.LEFT)
+            scheduleSmoothPathTo(cameraEdgeX(), statusBarAnchorY(), towardCameraDirection())
             return
         }
 
@@ -3409,8 +3519,8 @@ class PetEngine(
         activeReaction = def
         behaviorStartedMs = nowMs
         reactionEndsAtMs = nowMs + director.computeDurationMs(def, settings.activityLevel)
-        if (def.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA && abs(currentX - minStatusBarZoneX()) > 6f) {
-            scheduleSmoothPathTo(minStatusBarZoneX(), statusBarAnchorY(), PetDirection.LEFT)
+        if (def.zoneMotion == ZoneMotionMode.NEXT_TO_CAMERA && abs(currentX - cameraEdgeX()) > 6f) {
+            scheduleSmoothPathTo(cameraEdgeX(), statusBarAnchorY(), towardCameraDirection())
         }
         if (resetQuietTimer) {
             quietAtCameraSinceMs = nowMs
@@ -3658,8 +3768,288 @@ class PetEngine(
         return PetEmote.NONE
     }
 
+    // ---------------------------------------------------------------- two zones (home / lookout)
+
+    fun activeZone(): PetZone = geometry.effectiveZone()
+
+    fun activeLookoutPurpose(): LookoutPurpose = lookoutPurpose
+
+    fun hasHomeZone(): Boolean = geometry.hasHomeZone()
+
+    fun homeZoneBoundsX(): Pair<Float, Float> = geometry.homeZoneMinX() to geometry.homeZoneMaxX()
+
+    fun lookoutZoneBoundsX(): Pair<Float, Float> = geometry.lookoutZoneMinX() to geometry.lookoutZoneMaxX()
+
+    fun leftZoneBoundaryLineX(): Float = geometry.leftZoneBoundaryLineX()
+
+    fun cameraOnRight(): Boolean = geometry.cameraOnRight()
+
+    /** Outer edge of the pet on the camera side, where camera flashes are drawn. */
+    fun cameraSideSpriteEdgeX(): Float = geometry.cameraSideSpriteEdgeX()
+
+    fun notificationIconCount(): Int = cachedIconCount
+
+    fun isZoneCrossingActive(): Boolean = zoneCrossingTo != null
+
+    private fun cameraEdgeX(): Float = geometry.cameraEdgeX()
+
+    private fun towardCameraDirection(): PetDirection = geometry.towardCameraDirection()
+
+    private fun awayFromCameraDirection(): PetDirection = geometry.awayFromCameraDirection()
+
+    private fun enterZone(zone: PetZone, nowMs: Long) {
+        currentZone = zone
+        zoneEnteredAtMs = nowMs
+        if (zone == PetZone.HOME) {
+            lookoutPurpose = LookoutPurpose.NONE
+        }
+    }
+
+    private fun isLeaningOnBatteryIcon(): Boolean =
+        currentZone == PetZone.LOOKOUT &&
+            geometry.hasHomeZone() &&
+            waypoints.isEmpty() &&
+            abs(currentX - geometry.farEdgeX()) <= 6f
+
+    private fun currentHourKey(): Int {
+        val (hour, _) = timeOfDayProvider()
+        return dateProvider().dayOfYear * 24 + hour
+    }
+
+    /** Arms the clock check once per hour, in the first minutes after the full hour while in use. */
+    private fun updateClockCheck(nowMs: Long) {
+        val (hour, minute) = timeOfDayProvider()
+        val key = dateProvider().dayOfYear * 24 + hour
+        if (clockCheckPending && minute > CLOCK_CHECK_WINDOW_MINUTES) {
+            clockCheckPending = false
+        }
+        if (key == lastClockCheckHourKey || minute > CLOCK_CHECK_WINDOW_MINUTES) return
+        lastClockCheckHourKey = key
+        val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
+        if (settings.homebaseTriggersEnabled &&
+            !nightActive &&
+            !isQuietMode &&
+            (nowMs - lastUserActivityAtMs) <= CLOCK_CHECK_RECENT_USE_MS
+        ) {
+            clockCheckPending = true
+        }
+    }
+
+    /**
+     * Decides which zone the pet belongs in and starts a camera crossing when it is on the wrong side.
+     * Returns true when it took over this frame (crossing started or zone walk scheduled).
+     */
+    private fun manageZones(nowMs: Long): Boolean {
+        cachedIconCount = notificationIcons.iconCount(nowMs)
+        if (!geometry.hasHomeZone()) {
+            lookoutPurpose = LookoutPurpose.NONE
+            clockCheckPending = false
+            return false
+        }
+        if (!canStartPortalTransition() ||
+            portalPhase != OutfitPortalPhase.NONE ||
+            tiltBall.isActive ||
+            zeroG.isActive ||
+            miniVisitor.isActive ||
+            invitation.isActive ||
+            callAudioState != CallAudioState.IDLE ||
+            isFrontCameraActive ||
+            giftPortalPrepEndsAtMs > nowMs ||
+            (activeReaction != null && nowMs < reactionEndsAtMs)
+        ) {
+            return false
+        }
+        updateClockCheck(nowMs)
+
+        val batteryLow = batteryPercent < 15 && !isBatteryCharging && settings.homebaseTriggersEnabled
+        // Show the low-battery warning where the pet is first; afterwards it walks over to the battery icon.
+        if (batteryLow && currentZone == PetZone.HOME &&
+            (nowMs - lastBatteryWarnAtMs) >= BATTERY_WARN_INTERVAL_MS && canRunHomebaseTrigger(nowMs)
+        ) {
+            return false
+        }
+        val crowded = geometry.isHomeCrowded()
+        when {
+            batteryLow -> lookoutPurpose = LookoutPurpose.BATTERY
+            lookoutPurpose == LookoutPurpose.BATTERY -> {
+                lookoutPurpose = LookoutPurpose.NONE
+                lookoutUntilMs = 0L
+            }
+        }
+        if (crowded && lookoutPurpose != LookoutPurpose.BATTERY) {
+            lookoutPurpose = LookoutPurpose.CROWDED
+        } else if (!crowded && lookoutPurpose == LookoutPurpose.CROWDED) {
+            // Icons are gone: linger a little, then go home.
+            lookoutPurpose = LookoutPurpose.CASUAL
+            lookoutUntilMs = nowMs + CROWDED_LINGER_MS
+        }
+        if (clockCheckPending && lookoutPurpose != LookoutPurpose.BATTERY) {
+            if (currentZone == PetZone.LOOKOUT) {
+                if (activeBehavior == null || nowMs >= behaviorEndsAtMs ||
+                    activeBehavior?.id == ZoneBehaviors.LOOKOUT_SIT
+                ) {
+                    startClockCheck(nowMs)
+                    state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.MICRO_ACTIVITY
+                    return true
+                }
+            } else if (lookoutPurpose != LookoutPurpose.CROWDED) {
+                lookoutPurpose = LookoutPurpose.CLOCK
+                lookoutUntilMs = nowMs + CLOCK_LOOKOUT_STAY_MS
+            }
+        }
+
+        val desired = when (lookoutPurpose) {
+            LookoutPurpose.BATTERY, LookoutPurpose.CROWDED -> PetZone.LOOKOUT
+            LookoutPurpose.CASUAL, LookoutPurpose.CLOCK ->
+                if (nowMs < lookoutUntilMs) PetZone.LOOKOUT else PetZone.HOME
+            LookoutPurpose.NONE -> PetZone.HOME
+        }
+        if (desired == PetZone.HOME && lookoutPurpose != LookoutPurpose.NONE && nowMs >= lookoutUntilMs) {
+            lookoutPurpose = LookoutPurpose.NONE
+        }
+
+        if (desired == currentZone) {
+            // At home: step aside when new notification icons take the spot the pet stands on.
+            if (currentZone == PetZone.HOME &&
+                currentX < geometry.homeZoneMinX() - 2f &&
+                waypoints.isEmpty()
+            ) {
+                scheduleSmoothPathTo(geometry.homeZoneMinX(), statusBarAnchorY(), PetDirection.LEFT)
+                state = PetState.MOVING_TO_TARGET
+                return true
+            }
+            return false
+        }
+
+        val urgent = lookoutPurpose == LookoutPurpose.BATTERY || lookoutPurpose == LookoutPurpose.CROWDED
+        val busy = activeBehavior != null && nowMs < behaviorEndsAtMs
+        if (busy && !urgent) return false
+
+        startZoneCrossing(desired, nowMs)
+        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.PORTAL_EVENT
+        return true
+    }
+
+    /** Walks to the camera and slips through it to the other side (reuses the portal animation). */
+    private fun startZoneCrossing(target: PetZone, nowMs: Long) {
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+        portalOldOutfit = currentOutfit
+        zoneCrossingTo = target
+        val edgeX = cameraEdgeX()
+        if (abs(currentX - edgeX) > 6f) {
+            portalPhase = OutfitPortalPhase.WALKING_TO_LENS
+            portalPhaseStartedMs = nowMs
+            scheduleSmoothPathTo(edgeX, statusBarAnchorY(), towardCameraDirection())
+        } else {
+            currentX = edgeX
+            direction = towardCameraDirection()
+            portalPhase = OutfitPortalPhase.ENTERING
+            portalPhaseStartedMs = nowMs
+        }
+    }
+
+    private fun onArrivedInZone(nowMs: Long) {
+        if (currentZone != PetZone.LOOKOUT) return
+        when (lookoutPurpose) {
+            LookoutPurpose.CLOCK -> if (clockCheckPending) startClockCheck(nowMs)
+            LookoutPurpose.CASUAL, LookoutPurpose.CROWDED -> {
+                director.getBehaviorById(ZoneBehaviors.LOOKOUT_SIT, nowMs, respectCooldown = false)?.let { sit ->
+                    val spanX = geometry.lookoutZoneMaxX() - geometry.lookoutZoneMinX()
+                    val spotX = geometry.lookoutZoneMinX() + spanX * (0.35f + random.nextFloat() * 0.5f)
+                    startBehaviorAt(sit, spotX, PetDirection.RIGHT, nowMs)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** At the lookout: walks up to the status icons and looks over at the clock. */
+    private fun startClockCheck(nowMs: Long) {
+        clockCheckPending = false
+        val def = director.getBehaviorById(ZoneBehaviors.CLOCK_CHECK, nowMs, respectCooldown = false) ?: return
+        startBehaviorAt(def, geometry.farEdgeX(), PetDirection.RIGHT, nowMs)
+        lookoutPurpose = LookoutPurpose.CASUAL
+        lookoutUntilMs = maxOf(lookoutUntilMs, nowMs + CLOCK_CHECK_THEN_STAY_MS)
+        quietAtCameraSinceMs = nowMs
+    }
+
+    /** Starts [def] at [targetX] (walking there first), facing [endDir]. */
+    private fun startBehaviorAt(def: BehaviorDefinition, targetX: Float, endDir: PetDirection, nowMs: Long) {
+        val durationMs = director.computeDurationMs(def, settings.activityLevel)
+        waypoints.clear()
+        pendingArrivalBehavior = null
+        if (abs(currentX - clampZoneX(targetX)) > 6f) {
+            pendingArrivalBehavior = def
+            pendingArrivalDurationMs = durationMs
+            scheduleSmoothPathTo(targetX, statusBarAnchorY(), endDir)
+        } else {
+            direction = endDir
+            activeBehavior = def
+            behaviorStartedMs = nowMs
+            behaviorEndsAtMs = nowMs + durationMs
+        }
+    }
+
+    private fun maybeStartCasualLookout(nowMs: Long, nightActive: Boolean): Boolean {
+        if (!geometry.hasHomeZone() ||
+            currentZone != PetZone.HOME ||
+            lookoutPurpose != LookoutPurpose.NONE ||
+            nightActive ||
+            isQuietMode ||
+            nowMs < nextCasualLookoutAtMs
+        ) {
+            return false
+        }
+        nextCasualLookoutAtMs = nowMs + CASUAL_LOOKOUT_MIN_GAP_MS +
+            random.nextLong(CASUAL_LOOKOUT_EXTRA_GAP_MS + 1L)
+        if (random.nextDouble() >= CASUAL_LOOKOUT_CHANCE) return false
+        lookoutPurpose = LookoutPurpose.CASUAL
+        lookoutUntilMs = nowMs + CASUAL_LOOKOUT_MIN_STAY_MS +
+            random.nextLong(CASUAL_LOOKOUT_EXTRA_STAY_MS + 1L)
+        return manageZones(nowMs)
+    }
+
+    private fun onNotificationIconPosted(packageName: String, nowMs: Long) {
+        // An app that is open right now rarely leaves an icon behind.
+        if (packageName == activePackage) return
+        val isNew = notificationIcons.onNotificationPosted(packageName, nowMs)
+        cachedIconCount = notificationIcons.iconCount(nowMs)
+        if (!isNew ||
+            currentZone != PetZone.HOME ||
+            !geometry.hasHomeZone() ||
+            geometry.isHomeCrowded() ||
+            !canRunHomebaseTrigger(nowMs) ||
+            isQuietMode ||
+            portalPhase != OutfitPortalPhase.NONE ||
+            tiltBall.isActive ||
+            zeroG.isActive ||
+            miniVisitor.isActive ||
+            invitation.isActive ||
+            (activeReaction != null && nowMs < reactionEndsAtMs)
+        ) {
+            return
+        }
+        val id = if (random.nextFloat() < ICON_POKE_SHARE) ZoneBehaviors.ICON_POKE else ZoneBehaviors.ICON_SIT_BESIDE
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return
+        activeBehavior = null
+        startBehaviorAt(def, geometry.newestIconEdgeX(), PetDirection.LEFT, nowMs)
+        lastIconPokeAtMs = nowMs
+        quietAtCameraSinceMs = nowMs
+        evaluateState(nowMs)
+    }
+
+    private fun returnHomeQuietlyAfterScreenOff() {
+        if (currentZone != PetZone.LOOKOUT || !geometry.hasHomeZone()) return
+        if (lookoutPurpose == LookoutPurpose.BATTERY || lookoutPurpose == LookoutPurpose.CROWDED) return
+        enterZone(PetZone.HOME, clockMs())
+        currentX = cameraEdgeX()
+        direction = towardCameraDirection()
+    }
+
     fun computeCameraHomebase(): Triple<Float, Float, PetDirection> =
-        Triple(minStatusBarZoneX(), statusBarAnchorY(), PetDirection.LEFT)
+        Triple(cameraEdgeX(), statusBarAnchorY(), towardCameraDirection())
 
     private fun buildInteractionAppearance(nowMs: Long): Pair<PetAppearance, PetDirection> {
         return when (interactionKind) {
@@ -3781,6 +4171,7 @@ class PetEngine(
     fun maxVisibleY(): Float = geometry.maxVisibleY()
 
     private fun clampZoneX(x: Float): Float = geometry.clampZoneX(x)
+
     private fun clampY(y: Float): Float = geometry.clampY(y)
 
     private fun currentTimeSlot(): TimeOfDaySlot {
@@ -3791,6 +4182,23 @@ class PetEngine(
     private fun dpToPx(dp: Int, density: Float): Int = (dp * density + 0.5f).toInt()
 
     companion object {
+        // Two zones (home / lookout)
+        const val ZONE_CROSSING_INSIDE_MS = 450L
+        const val CLOCK_CHECK_WINDOW_MINUTES = 2
+        const val CLOCK_CHECK_RECENT_USE_MS = 3L * 60_000L
+        const val CLOCK_LOOKOUT_STAY_MS = 25_000L
+        const val CLOCK_CHECK_THEN_STAY_MS = 14_000L
+        const val CROWDED_LINGER_MS = 8_000L
+        const val DRAGGED_LOOKOUT_STAY_MS = 45_000L
+        const val CASUAL_LOOKOUT_FIRST_DELAY_MS = 3L * 60_000L
+        const val CASUAL_LOOKOUT_MIN_GAP_MS = 4L * 60_000L
+        const val CASUAL_LOOKOUT_EXTRA_GAP_MS = 5L * 60_000L
+        const val CASUAL_LOOKOUT_CHANCE = 0.45
+        const val CASUAL_LOOKOUT_MIN_STAY_MS = 20_000L
+        const val CASUAL_LOOKOUT_EXTRA_STAY_MS = 25_000L
+        const val ICON_POKE_SHARE = 0.6f
+        const val ICON_POKE_REPLACES_REACTION_MS = 1_500L
+
         const val KEYBOARD_EXHAUSTION_MS = 15_000L
         const val READING_IDLE_DELAY_MS = 8_500L
         const val INACTIVITY_KNOCK_DELAY_MS = 150_000L       // 2.5 minutes quiet screen

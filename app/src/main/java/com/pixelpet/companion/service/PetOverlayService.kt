@@ -601,6 +601,9 @@ class PetOverlayService : Service() {
                     }
 
                     is WorldSignal.NotificationPulse -> {
+                        signal.iconPackage?.let { iconPkg ->
+                            petEngine.onTrigger(TriggerEvent.NotificationIconPosted(iconPkg))
+                        }
                         val decision = notificationBurstTracker.onNotificationEvent(signal.uptimeMs)
                         if (decision.shouldTrigger) {
                             petEngine.onTrigger(TriggerEvent.NotificationArrived(decision.isBurst))
@@ -661,8 +664,13 @@ class PetOverlayService : Service() {
 
     private fun handleZoneCalibrationChanged(calibration: ZoneCalibrationState) {
         if (calibration.lastInteractionUptimeMs == 0L && !calibration.isDragging) return
-        if (currentSettings.rightZoneLimitPercent != calibration.rightLimitPercent) {
-            currentSettings = currentSettings.copy(rightZoneLimitPercent = calibration.rightLimitPercent)
+        if (currentSettings.rightZoneLimitPercent != calibration.rightLimitPercent ||
+            currentSettings.leftZoneStartPercent != calibration.leftStartPercent
+        ) {
+            currentSettings = currentSettings.copy(
+                rightZoneLimitPercent = calibration.rightLimitPercent,
+                leftZoneStartPercent = calibration.leftStartPercent
+            )
             petEngine.updateSettings(currentSettings)
         }
         if (calibration.isDragging) {
@@ -713,7 +721,10 @@ class PetOverlayService : Service() {
             petFloorYPx = petEngine.statusBarFloorY(),
             minZoneXPx = zoneMinX,
             maxZoneXPx = zoneMaxX,
-            boundaryLineXPx = petEngine.rightZoneBoundaryLineX()
+            boundaryLineXPx = petEngine.rightZoneBoundaryLineX(),
+            leftBoundaryLineXPx = if (petEngine.hasHomeZone()) petEngine.leftZoneBoundaryLineX() else -1f,
+            cameraEdgeXPx = petEngine.cameraSideSpriteEdgeX(),
+            cameraOnRight = petEngine.cameraOnRight()
         )
     }
 

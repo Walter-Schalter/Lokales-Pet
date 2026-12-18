@@ -22,7 +22,8 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Aussehen/Pixel-Art | `sprites/BaseSprites.kt` (Körper), `EmoteSprites`, `PropSprites`, `OutfitSprites`, `VisitorSprites`, `RareEventSprites`, `IdleActivitySprites`; Farben `sprites/PetPalette.kt` |
 | Outfits/Jahreszeiten/Feiertage | `sprites/OutfitSprites.kt`, `triggers/SeasonAndHolidayResolver.kt`, UI `ui/WardrobeSection.kt` |
 | Einstellungen/Rechte-Screen | `ui/MainActivity.kt`, `res/layout/activity_main.xml`, Werte in `state/PetPreferences.kt` |
-| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt`, `PetOverlayService.readScreenBounds()` |
+| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), `PetOverlayService.readScreenBounds()` |
+| Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -36,10 +37,15 @@ Wiedersehen/Geschenke, Saisonales, Wetter), viele Sensor-Trigger (Akku, Bildschi
 Licht, Bluetooth, Kamera/Taschenlampe, Klingelton/DND, S-Pen, Netz, Live-Wetter, Tipp-/Scroll-Rhythmus,
 Benachrichtigungen, Copy/Paste, Trink-/Bewegungserinnerung), Garderobe mit Jahreszeit-/Feiertags-Outfits,
 Quick-Settings-Kachel, Action-Bar, CI mit signiertem APK-Release.
+Zwei Zonen (Punkt 1, Dez. 2026): Zuhause links der Kamera (Startpunkt per Regler „Zuhause beginnt bei“),
+Aussichtspunkt rechts; Seitenwechsel vorläufig über die Kamera-Portal-Animation (`zoneCrossingTo`);
+Aussichtspunkt für kurze Besuche, Uhr-Check zur vollen Stunde, Anlehnen ans Akku-Icon bei < 15 %;
+neue Benachrichtigungs-Icons (geschätzt über Paketnamen) werden angestupst, bei vielen Icons weicht das Pet aus.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
-### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts)
+### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts) – ✅ umgesetzt
+(„Sachen zur Seite räumen“ folgt mit Punkt 4, sobald es Gegenstände gibt.)
 - Links = Zuhause (größte freie Fläche): gesammelte Gegenstände, Schlafplatz.
 - Rechts = Aussichtspunkt (wenig Platz bis Empfang/Akku/Uhr): kurz sitzen,
   zur vollen Stunde auf die Uhr schauen, bei wenig Akku ans Akku-Icon lehnen.

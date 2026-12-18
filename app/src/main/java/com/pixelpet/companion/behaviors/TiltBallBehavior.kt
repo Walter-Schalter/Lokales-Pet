@@ -99,7 +99,9 @@ class TiltBallController(
         maxZoneX: Float,
         floorYPx: Float,
         petSizePx: Int,
-        density: Float
+        density: Float,
+        /** Camera (wormhole) is at the right zone wall instead of the left one (pet at home). */
+        portalOnRight: Boolean = false
     ): BallStepResult {
         if (!isActive) return BallStepResult(companionTargetX = null)
         if (!wasPortalSwallowed && nowMs - startedAtMs >= totalDurationMs) {
@@ -131,13 +133,18 @@ class TiltBallController(
                 )
             }
             wasPortalSwallowed = false
-            ballX = (leftBound + radius * 0.65f).coerceAtMost(rightBound)
+            val ejectSign = if (portalOnRight) -1f else 1f
+            ballX = if (portalOnRight) {
+                (rightBound - radius * 0.65f).coerceAtLeast(leftBound)
+            } else {
+                (leftBound + radius * 0.65f).coerceAtMost(rightBound)
+            }
             ballY = (floorCenterY - petSizePx * 0.48f).coerceAtLeast(ceilY)
-            vx = (155f + random.nextFloat() * 45f) * density
+            vx = ejectSign * (155f + random.nextFloat() * 45f) * density
             vy = -(95f + random.nextFloat() * 35f) * density
             portalFlashUntilMs = nowMs + PORTAL_FLASH_MS
             portalJustEjected = true
-            bouncedWallAtX = leftBound
+            bouncedWallAtX = if (portalOnRight) rightBound else leftBound
         } else if (dtSec > 0f) {
             val tiltAccel = tiltGravityX * (430f * density)
             val gravityY = 470f * density
@@ -163,7 +170,9 @@ class TiltBallController(
                 vy = abs(vy) * 0.5f
             }
 
-            if (ballX <= leftBound) {
+            val hitPortalWall = if (portalOnRight) ballX >= rightBound else ballX <= leftBound
+            if (hitPortalWall) {
+                val portalWallX = if (portalOnRight) rightBound else leftBound
                 val impactSpeed = abs(vx)
                 val shouldSwallow = nowMs >= portalCooldownUntilMs &&
                     impactSpeed >= PORTAL_SWALLOW_MIN_SPEED_PX_SEC * density &&
@@ -174,13 +183,13 @@ class TiltBallController(
                     portalFlashUntilMs = nowMs + PORTAL_FLASH_MS
                     portalConfusedUntilMs = nowMs + PORTAL_CONFUSED_MS
                     portalCooldownUntilMs = nowMs + PORTAL_COOLDOWN_MS
-                    ballX = leftBound
+                    ballX = portalWallX
                     vx = 0f
                     vy = 0f
                     wasSprinting = false
                     return BallStepResult(
                         companionTargetX = null,
-                        bouncedWallAtX = leftBound,
+                        bouncedWallAtX = portalWallX,
                         cheerActive = false,
                         ball = null,
                         portalSwallowed = true,
@@ -188,8 +197,13 @@ class TiltBallController(
                         portalConfusedActive = true
                     )
                 }
+                ballX = portalWallX
+                val bounceSign = if (portalOnRight) -1f else 1f
+                vx = bounceSign * impactSpeed.coerceAtLeast(52f * density) * 0.85f
+                bouncedWallAtX = portalWallX
+            } else if (ballX <= leftBound) {
                 ballX = leftBound
-                vx = impactSpeed.coerceAtLeast(52f * density) * 0.85f
+                vx = abs(vx).coerceAtLeast(52f * density) * 0.85f
                 bouncedWallAtX = leftBound
             } else if (ballX >= rightBound) {
                 ballX = rightBound

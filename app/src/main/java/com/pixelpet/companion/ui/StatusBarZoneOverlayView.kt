@@ -40,6 +40,9 @@ class StatusBarZoneOverlayView(
     private var minZoneXPx: Float = 0f
     private var maxZoneXPx: Float = 600f
     private var boundaryLineXPx: Float = 700f
+    private var leftBoundaryLineXPx: Float = -1f
+    private var cameraEdgeXPx: Float = 0f
+    private var cameraOnRight: Boolean = false
 
     private var calibrationVisible: Boolean = false
     private var calibrationAlpha: Float = 0f
@@ -54,20 +57,29 @@ class StatusBarZoneOverlayView(
         petFloorYPx: Float,
         minZoneXPx: Float,
         maxZoneXPx: Float,
-        boundaryLineXPx: Float
+        boundaryLineXPx: Float,
+        leftBoundaryLineXPx: Float = -1f,
+        cameraEdgeXPx: Float = minZoneXPx,
+        cameraOnRight: Boolean = false
     ) {
         val changed = this.density != density ||
             this.petSizePx != petSizePx ||
             this.petFloorYPx != petFloorYPx ||
             this.minZoneXPx != minZoneXPx ||
             this.maxZoneXPx != maxZoneXPx ||
-            this.boundaryLineXPx != boundaryLineXPx
+            this.boundaryLineXPx != boundaryLineXPx ||
+            this.leftBoundaryLineXPx != leftBoundaryLineXPx ||
+            this.cameraEdgeXPx != cameraEdgeXPx ||
+            this.cameraOnRight != cameraOnRight
         this.density = density
         this.petSizePx = petSizePx
         this.petFloorYPx = petFloorYPx
         this.minZoneXPx = minZoneXPx
         this.maxZoneXPx = maxZoneXPx
         this.boundaryLineXPx = boundaryLineXPx
+        this.leftBoundaryLineXPx = leftBoundaryLineXPx
+        this.cameraEdgeXPx = cameraEdgeXPx
+        this.cameraOnRight = cameraOnRight
         if (changed) invalidate()
     }
 
@@ -99,7 +111,7 @@ class StatusBarZoneOverlayView(
 
         // 1. Portal flash at camera lens edge
         if (zoneOverlay.portalFlashAtCamera) {
-            val fx = (minZoneXPx - 2f * px).coerceAtLeast(0f)
+            val fx = if (cameraOnRight) cameraEdgeXPx else (cameraEdgeXPx - 2f * px).coerceAtLeast(0f)
             val fy = topBase + 8f * px
             pixelPaint.color = PetPalette.ICE_BLUE
             canvas.drawRect(fx, fy, fx + 2f * px, fy + 2f * px, pixelPaint)
@@ -303,6 +315,15 @@ class StatusBarZoneOverlayView(
 
             pixelPaint.color = (PetPalette.WARM_RED and 0x00FFFFFF) or (alphaByte shl 24)
             canvas.drawRect(x, 0f, x + lineW, lineH, pixelPaint)
+
+            // Start of the home zone left of the camera (right after the clock)
+            if (leftBoundaryLineXPx >= 0f) {
+                val lx = leftBoundaryLineXPx.coerceIn(0f, (width - lineW).coerceAtLeast(0f))
+                pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or (alphaByte shl 24)
+                canvas.drawRect(lx - borderW, 0f, lx + lineW + borderW, lineH, pixelPaint)
+                pixelPaint.color = (PetPalette.ICE_BLUE and 0x00FFFFFF) or (alphaByte shl 24)
+                canvas.drawRect(lx, 0f, lx + lineW, lineH, pixelPaint)
+            }
         }
     }
 }

@@ -72,7 +72,9 @@ class MiniVisitorController(
         minZoneX: Float,
         maxZoneX: Float,
         petSizePx: Int,
-        density: Float
+        density: Float,
+        /** Camera is right of the zone (pet at home): the visitor emerges and leaves on that side. */
+        cameraOnRight: Boolean = false
     ) {
         if (!isActive) return
         val elapsed = (nowMs - startedAtMs).coerceAtLeast(0L)
@@ -84,6 +86,7 @@ class MiniVisitorController(
         val visitorSizePx = (petSizePx * 7f) / 24f
         val maxVisX = (maxZoneX + petSizePx - visitorSizePx).coerceAtLeast(minZoneX)
         val gapPx = (petSizePx * 0.85f).coerceAtLeast(8f * density)
+        val cameraSideX = if (cameraOnRight) maxVisX else minZoneX
 
         val napStart = (totalDurationMs * 0.36f).toLong()
         val napEnd = (totalDurationMs * 0.56f).toLong()
@@ -98,7 +101,11 @@ class MiniVisitorController(
         }
 
         val targetX: Float = when (phase) {
-            Phase.EMERGE -> (minZoneX + 4f * density).coerceAtMost(maxVisX)
+            Phase.EMERGE -> if (cameraOnRight) {
+                (maxVisX - 4f * density).coerceAtLeast(minZoneX)
+            } else {
+                (minZoneX + 4f * density).coerceAtMost(maxVisX)
+            }
             Phase.JOINT_NAP -> {
                 val besideRight = companionX + petSizePx + 2f * density
                 if (besideRight <= maxVisX) besideRight else (companionX - visitorSizePx - 2f * density).coerceAtLeast(minZoneX)
@@ -108,7 +115,7 @@ class MiniVisitorController(
                 if (fareElapsed < FAREWELL_WAVE_MS) {
                     visitorX
                 } else {
-                    minZoneX
+                    cameraSideX
                 }
             }
             Phase.FOLLOW_1, Phase.FOLLOW_2 -> {
@@ -119,7 +126,7 @@ class MiniVisitorController(
                     (companionX + petSizePx + 4f * density).coerceAtMost(maxVisX)
                 }
             }
-            Phase.NONE -> minZoneX
+            Phase.NONE -> cameraSideX
         }
 
         val dx = targetX - visitorX

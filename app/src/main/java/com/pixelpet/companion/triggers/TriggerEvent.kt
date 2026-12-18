@@ -12,6 +12,9 @@ sealed interface TriggerEvent {
     data object UnlockPresent : TriggerEvent
     data object ReunionUnlock : TriggerEvent
     data class NotificationArrived(val isBurst: Boolean) : TriggerEvent
+
+    /** A notification icon from [packageName] appeared in the status bar (package name only). */
+    data class NotificationIconPosted(val packageName: String) : TriggerEvent
     data class MusicPlaybackChanged(val isPlaying: Boolean) : TriggerEvent
     data class HighVolumeDetected(val volumeRatio: Float) : TriggerEvent
     data object PowerConnected : TriggerEvent

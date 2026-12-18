@@ -31,6 +31,7 @@ data class AccessibilityWorldSnapshot(
 data class ZoneCalibrationState(
     val isDragging: Boolean = false,
     val rightLimitPercent: Float = PetSettings.DEFAULT_RIGHT_ZONE_LIMIT,
+    val leftStartPercent: Float = PetSettings.DEFAULT_LEFT_ZONE_START,
     val lastInteractionUptimeMs: Long = 0L
 )
 
@@ -41,7 +42,12 @@ sealed interface WorldSignal {
     data class TypingImpulse(val uptimeMs: Long) : WorldSignal
     data class ScrollImpulse(val uptimeMs: Long, val deltaYPx: Int = 0) : WorldSignal
     data class TypingRhythmPulse(val kind: com.pixelpet.companion.triggers.TypingRhythmKind) : WorldSignal
-    data class NotificationPulse(val uptimeMs: Long, val burstCount: Int) : WorldSignal
+    /** [iconPackage] is the posting package when the notification leaves a status-bar icon (no toasts). */
+    data class NotificationPulse(
+        val uptimeMs: Long,
+        val burstCount: Int,
+        val iconPackage: String? = null
+    ) : WorldSignal
     data object ScreenshotPulse : WorldSignal
     data object MediaTrackPulse : WorldSignal
     data class ClipboardPulse(val isPaste: Boolean) : WorldSignal
@@ -96,11 +102,13 @@ object PetWorldState {
     fun updateZoneCalibration(
         isDragging: Boolean,
         rightLimitPercent: Float,
-        uptimeMs: Long
+        uptimeMs: Long,
+        leftStartPercent: Float = _zoneCalibration.value.leftStartPercent
     ) {
         _zoneCalibration.value = ZoneCalibrationState(
             isDragging = isDragging,
             rightLimitPercent = rightLimitPercent,
+            leftStartPercent = leftStartPercent,
             lastInteractionUptimeMs = uptimeMs
         )
     }
@@ -187,11 +195,11 @@ object PetWorldState {
         _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs, deltaYPx))
     }
 
-    fun recordNotificationEvent(uptimeMs: Long, burstCount: Int = 1) {
+    fun recordNotificationEvent(uptimeMs: Long, burstCount: Int = 1, iconPackage: String? = null) {
         _accessibilityWorld.value = _accessibilityWorld.value.copy(
             lastNotificationEventUptimeMs = uptimeMs
         )
-        _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount))
+        _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount, iconPackage))
     }
 
     fun recordScreenshotEvent() {
