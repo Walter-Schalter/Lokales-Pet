@@ -44,7 +44,7 @@ class PetEngineTest {
     fun statusBarZoneClampsBetweenCameraCutoutRightAndStatusIconSafeEdge() {
         val defaults = PetSettings()
         assertEquals(35, defaults.sizeDp)
-        assertEquals(0.72f, defaults.rightZoneLimitPercent, 0.001f)
+        assertEquals(0.72f, defaults.rightZoneEndPercent, 0.001f)
 
         var now = 10_000L
         val engine = PetEngine(
@@ -76,11 +76,11 @@ class PetEngineTest {
         assertFalse("Default touchable must be OFF", initial.touchable)
 
         // Live-slider range 50%..85% updates maxX & calibration line and keeps pet clamped
-        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.85f))
+        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneEndPercent = 0.85f))
         assertEquals(1080f * 0.85f - 108f, engine.lookoutZoneBoundsX().second, 0.5f)
         assertEquals(1080f * 0.85f, engine.rightZoneBoundaryLineX(), 1f)
 
-        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneLimitPercent = 0.50f))
+        engine.updateSettings(PetSettings(sizeDp = 36, rightZoneEndPercent = 0.50f))
         val minLimitMaxX = engine.lookoutZoneBoundsX().second
         assertTrue(minLimitMaxX >= expectedMinX - 0.5f)
         val clamped = engine.currentSnapshot(now)
@@ -88,7 +88,7 @@ class PetEngineTest {
         assertTrue(clamped.xPx <= engine.maxStatusBarZoneX() + 0.5f)
 
         // Even if CameraSide is switched, companion stays strictly in exclusive right-of-cutout zone
-        engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.LEFT, rightZoneLimitPercent = 0.72f))
+        engine.updateSettings(PetSettings(sizeDp = 36, cameraSide = CameraSide.LEFT, rightZoneEndPercent = 0.72f))
         repeat(60) {
             now += 16L
             val snap = engine.tick(now)

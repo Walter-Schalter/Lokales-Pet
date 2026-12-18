@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.view.View
+import com.pixelpet.companion.engine.CalibrationGuides
+import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.PetEmote
 import com.pixelpet.companion.engine.PetSpriteProvider
 import com.pixelpet.companion.engine.SpriteRenderer
@@ -15,7 +17,7 @@ import kotlin.math.roundToInt
 
 /**
  * Strictly non-touchable status-bar zone layer rendering:
- * 1) Live calibration boundary guide line (2dp wide at exact maxX edge while slider is dragged + ~1s fade)
+ * 1) Live calibration guide lines (5 colored lines, the edited one thicker, fading after the last change)
  * 2) Subtle zone-wide weather effects (raindrops, wind leaves, thunder flash, snowflakes)
  * 3) Tiny 7x7 mini-visitor companion + emote bubble
  * 4) Flying paper plane, drifting soap bubbles, crawling ladybug, fluttering butterfly, portal flash
@@ -39,8 +41,8 @@ class StatusBarZoneOverlayView(
     private var petFloorYPx: Float = (38f * density)
     private var minZoneXPx: Float = 0f
     private var maxZoneXPx: Float = 600f
-    private var boundaryLineXPx: Float = 700f
-    private var leftBoundaryLineXPx: Float = -1f
+    private var guides: CalibrationGuides? = null
+    private var activeLine: CalibrationLine? = null
     private var cameraEdgeXPx: Float = 0f
     private var cameraOnRight: Boolean = false
 
@@ -57,8 +59,7 @@ class StatusBarZoneOverlayView(
         petFloorYPx: Float,
         minZoneXPx: Float,
         maxZoneXPx: Float,
-        boundaryLineXPx: Float,
-        leftBoundaryLineXPx: Float = -1f,
+        guides: CalibrationGuides? = null,
         cameraEdgeXPx: Float = minZoneXPx,
         cameraOnRight: Boolean = false
     ) {
@@ -67,8 +68,7 @@ class StatusBarZoneOverlayView(
             this.petFloorYPx != petFloorYPx ||
             this.minZoneXPx != minZoneXPx ||
             this.maxZoneXPx != maxZoneXPx ||
-            this.boundaryLineXPx != boundaryLineXPx ||
-            this.leftBoundaryLineXPx != leftBoundaryLineXPx ||
+            this.guides != guides ||
             this.cameraEdgeXPx != cameraEdgeXPx ||
             this.cameraOnRight != cameraOnRight
         this.density = density
@@ -76,17 +76,17 @@ class StatusBarZoneOverlayView(
         this.petFloorYPx = petFloorYPx
         this.minZoneXPx = minZoneXPx
         this.maxZoneXPx = maxZoneXPx
-        this.boundaryLineXPx = boundaryLineXPx
-        this.leftBoundaryLineXPx = leftBoundaryLineXPx
+        this.guides = guides
         this.cameraEdgeXPx = cameraEdgeXPx
         this.cameraOnRight = cameraOnRight
         if (changed) invalidate()
     }
 
-    fun updateCalibration(visible: Boolean, alpha: Float) {
-        if (calibrationVisible == visible && calibrationAlpha == alpha) return
+    fun updateCalibration(visible: Boolean, alpha: Float, line: CalibrationLine? = activeLine) {
+        if (calibrationVisible == visible && calibrationAlpha == alpha && activeLine == line) return
         calibrationVisible = visible
         calibrationAlpha = alpha.coerceIn(0f, 1f)
+        activeLine = line
         invalidate()
     }
 
@@ -302,28 +302,42 @@ class StatusBarZoneOverlayView(
             canvas.drawRect(sx, sy, sx + px, sy + px, pixelPaint)
         }
 
-        // 8. Live right-boundary calibration guide line (2dp crisp vertical marker at maxX right edge)
-        if (calibrationVisible && calibrationAlpha > 0.01f) {
-            val lineW = (2f * density).coerceAtLeast(2f)
-            val borderW = (1f * density).coerceAtLeast(1f)
-            val x = boundaryLineXPx.coerceIn(0f, (width - lineW).coerceAtLeast(0f))
+        // 8. Live calibration guide lines: zone start blue, camera edges orange, camera bottom green,
+        //    zone end red. The line being edited is thicker and fully opaque.
+        val g = guides
+        if (calibrationVisible && calibrationAlpha > 0.01f && g != null) {
             val lineH = height.toFloat().coerceAtLeast(petFloorYPx)
-            val alphaByte = (calibrationAlpha * 245f).roundToInt().coerceIn(0, 255)
-
-            pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or (alphaByte shl 24)
-            canvas.drawRect(x - borderW, 0f, x + lineW + borderW, lineH, pixelPaint)
-
-            pixelPaint.color = (PetPalette.WARM_RED and 0x00FFFFFF) or (alphaByte shl 24)
-            canvas.drawRect(x, 0f, x + lineW, lineH, pixelPaint)
-
-            // Start of the home zone left of the camera (right after the clock)
-            if (leftBoundaryLineXPx >= 0f) {
-                val lx = leftBoundaryLineXPx.coerceIn(0f, (width - lineW).coerceAtLeast(0f))
-                pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or (alphaByte shl 24)
-                canvas.drawRect(lx - borderW, 0f, lx + lineW + borderW, lineH, pixelPaint)
-                pixelPaint.color = (PetPalette.ICE_BLUE and 0x00FFFFFF) or (alphaByte shl 24)
-                canvas.drawRect(lx, 0f, lx + lineW, lineH, pixelPaint)
+            fun alphaFor(line: CalibrationLine): Int {
+                val dim = if (activeLine == null || activeLine == line) 1f else 0.55f
+                return (calibrationAlpha * dim * 245f).roundToInt().coerceIn(0, 255)
             }
+            fun widthFor(line: CalibrationLine): Float =
+                ((if (activeLine == line) 3f else 2f) * density).coerceAtLeast(2f)
+            fun vertical(line: CalibrationLine, x: Float, color: Int) {
+                val w = widthFor(line)
+                val a = alphaFor(line)
+                val border = (1f * density).coerceAtLeast(1f)
+                val lx = x.coerceIn(0f, (width - w).coerceAtLeast(0f))
+                pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or (a shl 24)
+                canvas.drawRect(lx - border, 0f, lx + w + border, lineH, pixelPaint)
+                pixelPaint.color = (color and 0x00FFFFFF) or (a shl 24)
+                canvas.drawRect(lx, 0f, lx + w, lineH, pixelPaint)
+            }
+            vertical(CalibrationLine.LEFT_ZONE_START, g.leftZoneStartX, PetPalette.ICE_BLUE)
+            if (g.hasCamera) {
+                // Camera edges: the line sits on the outside of the hole, so it marks the edge itself.
+                vertical(CalibrationLine.CAMERA_LEFT, g.cameraLeftX - widthFor(CalibrationLine.CAMERA_LEFT), PetPalette.WARM_ORANGE)
+                vertical(CalibrationLine.CAMERA_RIGHT, g.cameraRightX, PetPalette.WARM_ORANGE)
+                val w = widthFor(CalibrationLine.CAMERA_BOTTOM)
+                val a = alphaFor(CalibrationLine.CAMERA_BOTTOM)
+                val pad = 8f * density
+                val y = g.cameraBottomY.coerceIn(0f, (lineH - w).coerceAtLeast(0f))
+                pixelPaint.color = (PetPalette.OUTLINE and 0x00FFFFFF) or (a shl 24)
+                canvas.drawRect(g.cameraLeftX - pad, y - density, g.cameraRightX + pad, y + w + density, pixelPaint)
+                pixelPaint.color = (PetPalette.SAGE_GREEN and 0x00FFFFFF) or (a shl 24)
+                canvas.drawRect(g.cameraLeftX - pad, y, g.cameraRightX + pad, y + w, pixelPaint)
+            }
+            vertical(CalibrationLine.RIGHT_ZONE_END, g.rightZoneEndX, PetPalette.WARM_RED)
         }
     }
 }

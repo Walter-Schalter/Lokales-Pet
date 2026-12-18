@@ -9,7 +9,9 @@ import com.pixelpet.companion.state.PetSettings
  * - [PetZone.HOME]: left of the camera, from [PetSettings.leftZoneStartPercent] (after the clock) up
  *   to the left cutout edge. Notification icons grow into it from the left, so its start is pushed
  *   right by [notificationIconCount] icon slots.
- * - [PetZone.LOOKOUT]: right of the camera up to [PetSettings.rightZoneLimitPercent] (status icons).
+ * - [PetZone.LOOKOUT]: right of the camera up to [PetSettings.rightZoneEndPercent] (status icons).
+ *
+ * The screen passed in is already calibrated ([ZoneCalibration.calibrate]): camera values may be the user's.
  *
  * All "zone" queries without an explicit zone answer for the zone the pet is in right now
  * ([effectiveZone]), so existing behaviors work unchanged on either side. Without a usable home
@@ -118,9 +120,9 @@ class ZoneGeometry(
     }
 
     fun lookoutZoneMaxX(): Float {
-        val limit = settings().rightZoneLimitPercent.coerceIn(
-            PetSettings.MIN_RIGHT_ZONE_LIMIT,
-            PetSettings.MAX_RIGHT_ZONE_LIMIT
+        val limit = settings().rightZoneEndPercent.coerceIn(
+            PetSettings.MIN_RIGHT_ZONE_END,
+            PetSettings.MAX_RIGHT_ZONE_END
         )
         val statusIconSafeEdge = (screen().widthPx * limit) - petSizePx()
         return statusIconSafeEdge
@@ -154,6 +156,37 @@ class ZoneGeometry(
     fun rightZoneBoundaryLineX(): Float {
         val s = screen()
         return (lookoutZoneMaxX() + petSizePx()).coerceAtMost(s.widthPx.toFloat() - 2f * s.density)
+    }
+
+    /**
+     * The pet is never drawn over the camera hole: a sprite overlapping the hole (horizontally and
+     * vertically) is pushed to the nearer side of it.
+     */
+    fun keepOffCameraHoleX(x: Float, y: Float): Float {
+        val s = screen()
+        if (!s.hasCameraCutout || s.isLandscape) return x
+        val holeL = s.cameraCutoutLeftPx.toFloat()
+        val holeR = s.cameraCutoutRightPx.toFloat()
+        if (holeR <= holeL || s.cameraCutoutBottomPx <= 0) return x
+        val size = petSizePx().toFloat()
+        if (y >= s.cameraCutoutBottomPx || x + size <= holeL || x >= holeR) return x
+        return if (x + size * 0.5f < (holeL + holeR) * 0.5f) holeL - size else holeR
+    }
+
+    /** Where the five calibration lines are drawn. */
+    fun calibrationGuides(): CalibrationGuides {
+        val s = screen()
+        return CalibrationGuides(
+            leftZoneStartX = homeZoneBaseMinX(),
+            cameraLeftX = s.cameraCutoutLeftPx.toFloat(),
+            cameraRightX = s.cameraCutoutRightPx.toFloat(),
+            cameraBottomY = s.cameraCutoutBottomPx.toFloat(),
+            rightZoneEndX = s.widthPx * settings().rightZoneEndPercent.coerceIn(
+                PetSettings.MIN_RIGHT_ZONE_END,
+                PetSettings.MAX_RIGHT_ZONE_END
+            ),
+            hasCamera = s.hasCameraCutout && s.cameraCutoutRightPx > s.cameraCutoutLeftPx && !s.isLandscape
+        )
     }
 
     fun statusBarFloorY(): Float = statusBarAnchorY() + petSizePx()

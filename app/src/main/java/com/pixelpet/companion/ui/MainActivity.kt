@@ -42,6 +42,7 @@ import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.engine.SpriteRenderer
 import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
+import com.pixelpet.companion.service.ScreenBoundsReader
 import com.pixelpet.companion.state.ActivityLevel
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
@@ -66,14 +67,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvSizeValue: TextView
     private lateinit var tvOpacityValue: TextView
-    private lateinit var tvRightZoneLimitValue: TextView
     private lateinit var tvWeatherStatus: TextView
 
     private lateinit var sliderPetSize: Slider
     private lateinit var sliderPetOpacity: Slider
-    private lateinit var sliderRightZoneLimit: Slider
-    private lateinit var sliderLeftZoneStart: Slider
-    private lateinit var tvLeftZoneStartValue: TextView
     private lateinit var toggleCameraSide: MaterialButtonToggleGroup
     private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
 
@@ -93,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTogglePause: MaterialButton
     private lateinit var wardrobeSection: WardrobeSection
+    private lateinit var calibrationSection: CalibrationSection
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -114,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         bindPermissionButtons()
         bindSettingsListeners()
         bindWardrobe()
+        bindCalibration()
         bindServiceControls()
         applySettingsToUi(currentSettings)
         observeRuntimeStates()
@@ -139,17 +138,9 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun leftStartFromSlider(value: Float): Float =
-        (value.toInt() / 100f).coerceIn(PetSettings.MIN_LEFT_ZONE_START, PetSettings.MAX_LEFT_ZONE_START)
-
     override fun onPause() {
         super.onPause()
-        PetWorldState.updateZoneCalibration(
-            isDragging = false,
-            rightLimitPercent = currentSettings.rightZoneLimitPercent,
-            uptimeMs = SystemClock.uptimeMillis(),
-            leftStartPercent = currentSettings.leftZoneStartPercent
-        )
+        calibrationSection.onPause()
     }
 
     override fun onDestroy() {
@@ -166,13 +157,9 @@ class MainActivity : AppCompatActivity() {
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvSizeValue = findViewById(R.id.tvSizeValue)
         tvOpacityValue = findViewById(R.id.tvOpacityValue)
-        tvRightZoneLimitValue = findViewById(R.id.tvRightZoneLimitValue)
 
         sliderPetSize = findViewById(R.id.sliderPetSize)
         sliderPetOpacity = findViewById(R.id.sliderPetOpacity)
-        sliderRightZoneLimit = findViewById(R.id.sliderRightZoneLimit)
-        sliderLeftZoneStart = findViewById(R.id.sliderLeftZoneStart)
-        tvLeftZoneStartValue = findViewById(R.id.tvLeftZoneStartValue)
         toggleCameraSide = findViewById(R.id.toggleCameraSide)
         toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
 
@@ -192,6 +179,18 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTogglePause = findViewById(R.id.btnTogglePause)
+    }
+
+    private fun bindCalibration() {
+        calibrationSection = CalibrationSection(
+            container = findViewById(R.id.calibrationContainer),
+            resetButton = findViewById(R.id.btnCalibrationReset),
+            testButton = findViewById(R.id.btnCalibrationTest),
+            rawBounds = { ScreenBoundsReader.read(this, windowManager) },
+            currentSettings = { currentSettings },
+            persist = ::persistUpdatedSettings
+        )
+        calibrationSection.bind()
     }
 
     private fun bindWardrobe() {
@@ -278,85 +277,6 @@ class MainActivity : AppCompatActivity() {
                 .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
             tvOpacityValue.text = getString(R.string.format_pet_opacity_percent, pct)
             persistUpdatedSettings(currentSettings.copy(opacityPercent = pct))
-        }
-
-        sliderRightZoneLimit.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: Slider) {
-                val pctFloat = (slider.value / 100f).coerceIn(
-                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
-                    PetSettings.MAX_RIGHT_ZONE_LIMIT
-                )
-                PetWorldState.updateZoneCalibration(
-                    isDragging = true,
-                    rightLimitPercent = pctFloat,
-                    uptimeMs = SystemClock.uptimeMillis(),
-                    leftStartPercent = currentSettings.leftZoneStartPercent
-                )
-            }
-
-            override fun onStopTrackingTouch(slider: Slider) {
-                val pctFloat = (slider.value / 100f).coerceIn(
-                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
-                    PetSettings.MAX_RIGHT_ZONE_LIMIT
-                )
-                PetWorldState.updateZoneCalibration(
-                    isDragging = false,
-                    rightLimitPercent = pctFloat,
-                    uptimeMs = SystemClock.uptimeMillis(),
-                    leftStartPercent = currentSettings.leftZoneStartPercent
-                )
-            }
-        })
-
-        sliderRightZoneLimit.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
-            val pctInt = value.toInt().coerceIn(50, 85)
-            val pctFloat = (pctInt / 100f).coerceIn(
-                PetSettings.MIN_RIGHT_ZONE_LIMIT,
-                PetSettings.MAX_RIGHT_ZONE_LIMIT
-            )
-            tvRightZoneLimitValue.text = getString(R.string.format_right_zone_limit_percent, pctInt)
-            persistUpdatedSettings(currentSettings.copy(rightZoneLimitPercent = pctFloat))
-            PetWorldState.updateZoneCalibration(
-                isDragging = true,
-                rightLimitPercent = pctFloat,
-                uptimeMs = SystemClock.uptimeMillis(),
-                leftStartPercent = currentSettings.leftZoneStartPercent
-            )
-        }
-
-        sliderLeftZoneStart.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: Slider) {
-                PetWorldState.updateZoneCalibration(
-                    isDragging = true,
-                    rightLimitPercent = currentSettings.rightZoneLimitPercent,
-                    uptimeMs = SystemClock.uptimeMillis(),
-                    leftStartPercent = leftStartFromSlider(slider.value)
-                )
-            }
-
-            override fun onStopTrackingTouch(slider: Slider) {
-                PetWorldState.updateZoneCalibration(
-                    isDragging = false,
-                    rightLimitPercent = currentSettings.rightZoneLimitPercent,
-                    uptimeMs = SystemClock.uptimeMillis(),
-                    leftStartPercent = leftStartFromSlider(slider.value)
-                )
-            }
-        })
-
-        sliderLeftZoneStart.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser || isUpdatingUiFromState) return@addOnChangeListener
-            val pctFloat = leftStartFromSlider(value)
-            tvLeftZoneStartValue.text =
-                getString(R.string.format_right_zone_limit_percent, kotlin.math.round(pctFloat * 100f).toInt())
-            persistUpdatedSettings(currentSettings.copy(leftZoneStartPercent = pctFloat))
-            PetWorldState.updateZoneCalibration(
-                isDragging = true,
-                rightLimitPercent = currentSettings.rightZoneLimitPercent,
-                uptimeMs = SystemClock.uptimeMillis(),
-                leftStartPercent = pctFloat
-            )
         }
 
         toggleCameraSide.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -556,26 +476,6 @@ class MainActivity : AppCompatActivity() {
             tvOpacityValue.text =
                 getString(R.string.format_pet_opacity_percent, settings.opacityPercent)
 
-            val rightLimitPctInt = kotlin.math.round(
-                settings.rightZoneLimitPercent.coerceIn(
-                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
-                    PetSettings.MAX_RIGHT_ZONE_LIMIT
-                ) * 100f
-            ).toInt().coerceIn(50, 85)
-            sliderRightZoneLimit.value = rightLimitPctInt.toFloat()
-            tvRightZoneLimitValue.text =
-                getString(R.string.format_right_zone_limit_percent, rightLimitPctInt)
-
-            val leftStartPctInt = kotlin.math.round(
-                settings.leftZoneStartPercent.coerceIn(
-                    PetSettings.MIN_LEFT_ZONE_START,
-                    PetSettings.MAX_LEFT_ZONE_START
-                ) * 100f
-            ).toInt()
-            sliderLeftZoneStart.value = leftStartPctInt.toFloat()
-            tvLeftZoneStartValue.text =
-                getString(R.string.format_right_zone_limit_percent, leftStartPctInt)
-
             val cameraBtnId = when (settings.cameraSide) {
                 CameraSide.LEFT -> R.id.btnCameraLeft
                 CameraSide.RIGHT -> R.id.btnCameraRight
@@ -608,6 +508,7 @@ class MainActivity : AppCompatActivity() {
             }
             updateWeatherStatusText(settings)
             wardrobeSection.apply(settings)
+            calibrationSection.apply(settings)
         } finally {
             isUpdatingUiFromState = false
         }

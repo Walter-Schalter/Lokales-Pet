@@ -23,9 +23,14 @@ enum class ActivityLevel(val pauseScale: Float) {
 data class PetSettings(
     val sizeDp: Int = DEFAULT_SIZE_DP,
     val opacityPercent: Int = MAX_OPACITY_PERCENT,
-    val rightZoneLimitPercent: Float = DEFAULT_RIGHT_ZONE_LIMIT,
+    /** Right end of the lookout zone (fraction of screen width): where the status icons begin. */
+    val rightZoneEndPercent: Float = DEFAULT_RIGHT_ZONE_END,
     /** Where the left "home" zone starts (fraction of screen width), i.e. right after the clock. */
     val leftZoneStartPercent: Float = DEFAULT_LEFT_ZONE_START,
+    /** Camera hole calibration in dp; [CAMERA_AUTO] = use the Android display cutout. */
+    val cameraLeftDp: Float = CAMERA_AUTO,
+    val cameraRightDp: Float = CAMERA_AUTO,
+    val cameraBottomDp: Float = CAMERA_AUTO,
     val cameraSide: CameraSide = CameraSide.RIGHT,
     val activityLevel: ActivityLevel = ActivityLevel.NORMAL,
     val touchInteractionEnabled: Boolean = false,
@@ -47,18 +52,21 @@ data class PetSettings(
     /** When a fixed outfit is chosen, holidays (Christmas, Halloween, ...) may still override it. */
     val wardrobeHolidayOverride: Boolean = true
 ) {
+    fun hasCameraOverride(): Boolean = cameraLeftDp >= 0f || cameraRightDp >= 0f || cameraBottomDp >= 0f
+
     companion object {
+        const val CAMERA_AUTO = -1f
         const val MIN_SIZE_DP = 24
         const val DEFAULT_SIZE_DP = 35
         const val MAX_SIZE_DP = 56
         const val MIN_OPACITY_PERCENT = 30
         const val MAX_OPACITY_PERCENT = 100
-        const val MIN_RIGHT_ZONE_LIMIT = 0.50f
-        const val DEFAULT_RIGHT_ZONE_LIMIT = 0.72f
-        const val MAX_RIGHT_ZONE_LIMIT = 0.85f
+        const val MIN_RIGHT_ZONE_END = 0.50f
+        const val DEFAULT_RIGHT_ZONE_END = 0.72f
+        const val MAX_RIGHT_ZONE_END = 0.95f
         const val MIN_LEFT_ZONE_START = 0.02f
         const val DEFAULT_LEFT_ZONE_START = 0.20f
-        const val MAX_LEFT_ZONE_START = 0.40f
+        const val MAX_LEFT_ZONE_START = 0.45f
     }
 }
 
@@ -78,8 +86,8 @@ class PetPreferences(context: Context) {
             .coerceIn(PetSettings.MIN_SIZE_DP, PetSettings.MAX_SIZE_DP)
         val opacityPercent = prefs.getInt(KEY_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
             .coerceIn(PetSettings.MIN_OPACITY_PERCENT, PetSettings.MAX_OPACITY_PERCENT)
-        val rightZoneLimit = prefs.getFloat(KEY_RIGHT_ZONE_LIMIT, PetSettings.DEFAULT_RIGHT_ZONE_LIMIT)
-            .coerceIn(PetSettings.MIN_RIGHT_ZONE_LIMIT, PetSettings.MAX_RIGHT_ZONE_LIMIT)
+        val rightZoneLimit = prefs.getFloat(KEY_RIGHT_ZONE_LIMIT, PetSettings.DEFAULT_RIGHT_ZONE_END)
+            .coerceIn(PetSettings.MIN_RIGHT_ZONE_END, PetSettings.MAX_RIGHT_ZONE_END)
         val leftZoneStart = prefs.getFloat(KEY_LEFT_ZONE_START, PetSettings.DEFAULT_LEFT_ZONE_START)
             .coerceIn(PetSettings.MIN_LEFT_ZONE_START, PetSettings.MAX_LEFT_ZONE_START)
         val cameraSideName = prefs.getString(KEY_CAMERA_SIDE, CameraSide.RIGHT.name)
@@ -97,8 +105,11 @@ class PetPreferences(context: Context) {
         return PetSettings(
             sizeDp = sizeDp,
             opacityPercent = opacityPercent,
-            rightZoneLimitPercent = rightZoneLimit,
+            rightZoneEndPercent = rightZoneLimit,
             leftZoneStartPercent = leftZoneStart,
+            cameraLeftDp = readCameraDp(KEY_CAMERA_LEFT_DP),
+            cameraRightDp = readCameraDp(KEY_CAMERA_RIGHT_DP),
+            cameraBottomDp = readCameraDp(KEY_CAMERA_BOTTOM_DP),
             cameraSide = cameraSide,
             activityLevel = activityLevel,
             touchInteractionEnabled = prefs.getBoolean(KEY_TOUCH_INTERACTION, false),
@@ -122,6 +133,9 @@ class PetPreferences(context: Context) {
         )
     }
 
+    private fun readCameraDp(key: String): Float =
+        prefs.getFloat(key, PetSettings.CAMERA_AUTO).let { if (it.isNaN() || it < 0f) PetSettings.CAMERA_AUTO else it }
+
     fun saveSettings(settings: PetSettings) {
         val editor = prefs.edit()
             .putInt(
@@ -137,9 +151,9 @@ class PetPreferences(context: Context) {
             )
             .putFloat(
                 KEY_RIGHT_ZONE_LIMIT,
-                settings.rightZoneLimitPercent.coerceIn(
-                    PetSettings.MIN_RIGHT_ZONE_LIMIT,
-                    PetSettings.MAX_RIGHT_ZONE_LIMIT
+                settings.rightZoneEndPercent.coerceIn(
+                    PetSettings.MIN_RIGHT_ZONE_END,
+                    PetSettings.MAX_RIGHT_ZONE_END
                 )
             )
             .putFloat(
@@ -149,6 +163,9 @@ class PetPreferences(context: Context) {
                     PetSettings.MAX_LEFT_ZONE_START
                 )
             )
+            .putFloat(KEY_CAMERA_LEFT_DP, settings.cameraLeftDp.coerceAtLeast(PetSettings.CAMERA_AUTO))
+            .putFloat(KEY_CAMERA_RIGHT_DP, settings.cameraRightDp.coerceAtLeast(PetSettings.CAMERA_AUTO))
+            .putFloat(KEY_CAMERA_BOTTOM_DP, settings.cameraBottomDp.coerceAtLeast(PetSettings.CAMERA_AUTO))
             .putString(KEY_CAMERA_SIDE, settings.cameraSide.name)
             .putString(KEY_ACTIVITY_LEVEL, settings.activityLevel.name)
             .putBoolean(KEY_TOUCH_INTERACTION, settings.touchInteractionEnabled)
@@ -270,6 +287,9 @@ class PetPreferences(context: Context) {
         private const val KEY_RIGHT_ZONE_LIMIT = "right_zone_limit_percent"
         private const val KEY_CAMERA_SIDE = "camera_side"
         private const val KEY_LEFT_ZONE_START = "left_zone_start_percent"
+        private const val KEY_CAMERA_LEFT_DP = "camera_left_dp"
+        private const val KEY_CAMERA_RIGHT_DP = "camera_right_dp"
+        private const val KEY_CAMERA_BOTTOM_DP = "camera_bottom_dp"
         private const val KEY_ACTIVITY_LEVEL = "activity_level"
         private const val KEY_TOUCH_INTERACTION = "touch_interaction_enabled"
         private const val KEY_KEYBOARD_MODE = "keyboard_mode_enabled"

@@ -1,0 +1,240 @@
+package com.pixelpet.companion.ui
+
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.Slider
+import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.CalibrationLine
+import com.pixelpet.companion.engine.PetQuickCommand
+import com.pixelpet.companion.engine.PetScreenBounds
+import com.pixelpet.companion.engine.ZoneCalibration
+import com.pixelpet.companion.engine.ZoneCrossingVariant
+import com.pixelpet.companion.state.PetSettings
+import com.pixelpet.companion.state.PetWorldState
+
+/**
+ * Settings card "Kalibrierung" (roadmap point 2): five sliders in screen pixels with -/+ buttons for
+ * single-pixel steps, live preview lines in the status bar, reset to the Android cutout and a test run
+ * for every zone-crossing variant. The rows are built in code; the layout only holds [container].
+ */
+class CalibrationSection(
+    private val container: LinearLayout,
+    private val resetButton: MaterialButton,
+    private val testButton: MaterialButton,
+    private val rawBounds: () -> PetScreenBounds,
+    private val currentSettings: () -> PetSettings,
+    private val persist: (PetSettings) -> Unit
+) {
+    private class Row(val slider: Slider, val value: TextView)
+
+    private val rows = LinkedHashMap<CalibrationLine, Row>()
+    private var isApplying = false
+    private var builtForWidth = -1
+
+    fun bind() {
+        resetButton.setOnClickListener {
+            val updated = ZoneCalibration.reset(currentSettings())
+            persist(updated)
+            preview(updated, line = null, dragging = false)
+            apply(updated)
+        }
+        testButton.setOnClickListener { chooseTestVariant() }
+    }
+
+    fun apply(settings: PetSettings) {
+        val bounds = rawBounds()
+        if (builtForWidth != bounds.widthPx) buildRows(bounds)
+        val px = ZoneCalibration.currentPx(bounds, settings)
+        isApplying = true
+        try {
+            rows.forEach { (line, row) ->
+                val v = px.valueOf(line).coerceIn(row.slider.valueFrom.toInt(), row.slider.valueTo.toInt())
+                row.slider.value = v.toFloat()
+                row.value.text = formatValue(line, v, bounds, settings)
+            }
+        } finally {
+            isApplying = false
+        }
+    }
+
+    /** Hide the lines a moment after leaving the screen. */
+    fun onPause() {
+        PetWorldState.updateZoneCalibration(
+            isDragging = false,
+            activeLine = null,
+            settings = currentSettings(),
+            uptimeMs = SystemClock.uptimeMillis()
+        )
+    }
+
+    // ------------------------------------------------------------------ rows
+
+    private fun buildRows(bounds: PetScreenBounds) {
+        container.removeAllViews()
+        rows.clear()
+        builtForWidth = bounds.widthPx
+        CalibrationLine.entries.forEach { line -> rows[line] = addRow(line, bounds) }
+    }
+
+    private fun addRow(line: CalibrationLine, bounds: PetScreenBounds): Row {
+        val ctx = container.context
+        val density = ctx.resources.displayMetrics.density
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        }
+        val label = TextView(ctx).apply {
+            text = ctx.getString(labelRes(line))
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+            textSize = 14f
+        }
+        val swatch = TextView(ctx).apply {
+            text = "■ "
+            setTextColor(colorFor(line))
+            textSize = 14f
+        }
+        val value = TextView(ctx).apply {
+            setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        header.addView(swatch)
+        header.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(value)
+        container.addView(header)
+
+        val range = ZoneCalibration.range(line, bounds)
+        val slider = Slider(ctx).apply {
+            valueFrom = range.fromPx.toFloat()
+            valueTo = range.toPx.toFloat().coerceAtLeast(range.fromPx + 1f)
+            stepSize = 1f
+            this.value = range.fromPx.toFloat()
+            labelBehavior = com.google.android.material.slider.LabelFormatter.LABEL_GONE
+        }
+        val minus = stepButton("−") { step(line, -1) }
+        val plus = stepButton("+") { step(line, +1) }
+        val sliderRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        sliderRow.addView(minus)
+        sliderRow.addView(slider, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sliderRow.addView(plus)
+        container.addView(sliderRow)
+
+        val row = Row(slider, value)
+        slider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(s: Slider) = preview(currentSettings(), line, dragging = true)
+            override fun onStopTrackingTouch(s: Slider) = preview(currentSettings(), line, dragging = false)
+        })
+        slider.addOnChangeListener { _, v, fromUser ->
+            if (!fromUser || isApplying) return@addOnChangeListener
+            setValue(line, v.toInt(), dragging = true)
+        }
+        return row
+    }
+
+    private fun stepButton(text: String, onClick: () -> Unit): MaterialButton {
+        val ctx = container.context
+        val density = ctx.resources.displayMetrics.density
+        return MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            this.text = text
+            minWidth = (44 * density).toInt()
+            minimumWidth = (44 * density).toInt()
+            setPadding(0, 0, 0, 0)
+            insetTop = 0
+            insetBottom = 0
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun step(line: CalibrationLine, delta: Int) {
+        val current = ZoneCalibration.currentPx(rawBounds(), currentSettings()).valueOf(line)
+        setValue(line, current + delta, dragging = false)
+    }
+
+    private fun setValue(line: CalibrationLine, px: Int, dragging: Boolean) {
+        val bounds = rawBounds()
+        val updated = ZoneCalibration.withValue(currentSettings(), bounds, line, px)
+        persist(updated)
+        preview(updated, line, dragging)
+        if (dragging) {
+            val shown = ZoneCalibration.currentPx(bounds, updated).valueOf(line)
+            rows[line]?.value?.text = formatValue(line, shown, bounds, updated)
+        } else {
+            apply(updated)
+        }
+    }
+
+    private fun preview(settings: PetSettings, line: CalibrationLine?, dragging: Boolean) {
+        PetWorldState.updateZoneCalibration(
+            isDragging = dragging,
+            activeLine = line,
+            settings = settings,
+            uptimeMs = SystemClock.uptimeMillis()
+        )
+    }
+
+    private fun formatValue(line: CalibrationLine, px: Int, bounds: PetScreenBounds, settings: PetSettings): String {
+        val ctx = container.context
+        val auto = line != CalibrationLine.LEFT_ZONE_START &&
+            line != CalibrationLine.RIGHT_ZONE_END &&
+            !settings.hasCameraOverride()
+        return ctx.getString(if (auto) R.string.format_calibration_px_auto else R.string.format_calibration_px, px)
+    }
+
+    // ------------------------------------------------------------------ test run
+
+    private fun chooseTestVariant() {
+        val ctx = container.context
+        val variants = ZoneCrossingVariant.entries
+        if (variants.size == 1) {
+            runTest(variants.first())
+            return
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.calibration_test_title)
+            .setItems(variants.map { it.label }.toTypedArray()) { _, which -> runTest(variants[which]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun runTest(variant: ZoneCrossingVariant) {
+        val ctx = container.context
+        if (!PetWorldState.overlayRunning.value || PetWorldState.paused.value) {
+            android.widget.Toast.makeText(ctx, R.string.calibration_test_needs_pet, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        PetWorldState.dispatchQuickCommand(PetQuickCommand.TestZoneCrossing(variant))
+        android.widget.Toast.makeText(
+            ctx,
+            ctx.getString(R.string.format_calibration_test_started, variant.label),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    companion object {
+        fun labelRes(line: CalibrationLine): Int = when (line) {
+            CalibrationLine.LEFT_ZONE_START -> R.string.calibration_left_zone_start
+            CalibrationLine.CAMERA_LEFT -> R.string.calibration_camera_left
+            CalibrationLine.CAMERA_RIGHT -> R.string.calibration_camera_right
+            CalibrationLine.CAMERA_BOTTOM -> R.string.calibration_camera_bottom
+            CalibrationLine.RIGHT_ZONE_END -> R.string.calibration_right_zone_end
+        }
+
+        /** Same colors as the preview lines in the status bar. */
+        fun colorFor(line: CalibrationLine): Int = when (line) {
+            CalibrationLine.LEFT_ZONE_START -> com.pixelpet.companion.sprites.PetPalette.ICE_BLUE
+            CalibrationLine.CAMERA_LEFT, CalibrationLine.CAMERA_RIGHT -> com.pixelpet.companion.sprites.PetPalette.WARM_ORANGE
+            CalibrationLine.CAMERA_BOTTOM -> com.pixelpet.companion.sprites.PetPalette.SAGE_GREEN
+            CalibrationLine.RIGHT_ZONE_END -> com.pixelpet.companion.sprites.PetPalette.WARM_RED
+        }
+    }
+}

@@ -23,7 +23,7 @@ class ExtractedEngineComponentsTest {
 
     @Test
     fun zoneGeometryFollowsCutoutLimitAndLiveSettings() {
-        var settings = PetSettings(rightZoneLimitPercent = 0.72f)
+        var settings = PetSettings(rightZoneEndPercent = 0.72f)
         var size = 108
         val geo = ZoneGeometry({ screen }, { size }, { settings })
 
@@ -38,7 +38,7 @@ class ExtractedEngineComponentsTest {
         assertTrue(geo.hasHorizontalPatrolRoom())
 
         // Providers are read live: settings and size changes apply without re-creating it
-        settings = PetSettings(rightZoneLimitPercent = 0.85f)
+        settings = PetSettings(rightZoneEndPercent = 0.85f)
         size = 72
         assertEquals(1080f * 0.85f - 72f, geo.maxStatusBarZoneX(), 0.01f)
     }

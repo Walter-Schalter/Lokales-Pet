@@ -29,7 +29,8 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Aussehen/Pixel-Art | `sprites/BaseSprites.kt` (Körper), `EmoteSprites`, `PropSprites`, `OutfitSprites`, `VisitorSprites`, `RareEventSprites`, `IdleActivitySprites`; Farben `sprites/PetPalette.kt` |
 | Outfits/Jahreszeiten/Feiertage | `sprites/OutfitSprites.kt`, `triggers/SeasonAndHolidayResolver.kt`, UI `ui/WardrobeSection.kt` |
 | Einstellungen/Rechte-Screen | `ui/MainActivity.kt`, `res/layout/activity_main.xml`, Werte in `state/PetPreferences.kt` |
-| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), `PetOverlayService.readScreenBounds()` |
+| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), Roh-Bounds `service/ScreenBoundsReader.kt` |
+| Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
@@ -48,6 +49,13 @@ Zwei Zonen (Punkt 1, Dez. 2026): Zuhause links der Kamera (Startpunkt per Regler
 Aussichtspunkt rechts; Seitenwechsel vorläufig über die Kamera-Portal-Animation (`zoneCrossingTo`);
 Aussichtspunkt für kurze Besuche, Uhr-Check zur vollen Stunde, Anlehnen ans Akku-Icon bei < 15 %;
 neue Benachrichtigungs-Icons (geschätzt über Paketnamen) werden angestupst, bei vielen Icons weicht das Pet aus.
+Kalibrierung (Punkt 2, Dez. 2026): Karte „Kalibrierung Statusleiste“ mit 5 Reglern in px (Linke Zone Anfang,
+Kamera links/rechts/Höhe, Rechte Zone Ende) + −/+ je 1 px, Startwerte aus dem Android-Cutout („auto“), Zurücksetzen,
+farbige Live-Linien (blau/orange/grün/rot, aktive Linie dicker, ~2,5 s Nachlauf), Knopf „Seitenwechsel testen“
+(bisher nur Variante Kamera-Portal; Punkt 3 ergänzt `ZoneCrossingVariant`). Kamera-Werte als dp-Override
+(`cameraLeftDp` … , `-1` = auto), Zonenränder als Bildschirmanteil; `rightZoneLimitPercent` heißt jetzt
+`rightZoneEndPercent` (gleicher Prefs-Key). Die Engine rechnet nur noch mit kalibrierten Bounds;
+`currentSnapshot` schiebt das Pet nie über das Kameraloch (`ZoneGeometry.keepOffCameraHoleX`).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -60,7 +68,7 @@ neue Benachrichtigungs-Icons (geschätzt über Paketnamen) werden angestupst, be
   setzt sich neben neue Icons/stupst sie an; bei vielen Icons kurz nach rechts ausweichen.
 - Umbau: `ZoneGeometry` von einer Zone auf zwei Zonen (links/rechts der Kamera).
 
-### 2. Kalibrierung in der App (5 Regler)
+### 2. Kalibrierung in der App (5 Regler) – ✅ umgesetzt
 - Linke Zone Anfang, Kamera links, Kamera rechts, Kamera Höhe, Rechte Zone Ende
   (ersetzt `rightZoneLimitPercent`).
 - Startwerte aus Android-Cutout, −/+ Knöpfe für Pixel-Feinschritte.
@@ -98,7 +106,8 @@ neue Benachrichtigungs-Icons (geschätzt über Paketnamen) werden angestupst, be
 - `gradle testDebugUnitTest` – JVM-Unit-Tests (`app/src/test/...`: PetEngine, SpriteRenderer, BehaviorDirector, Triggers)
 - `gradle assembleRelease` – signiert nur, wenn `KEYSTORE_FILE` & Co. gesetzt sind
 - CI: `.github/workflows/build.yml` (Push auf `main` → Tests, signiertes APK, GitHub-Release `latest`)
-- Kein Gradle-Wrapper im Repo; CI nutzt Gradle 9.3.1. Lokal braucht der Build das Android-SDK
+- Kein Gradle-Wrapper im Repo; CI nutzt Gradle 9.3.1 (in der Cloud-Umgebung: `/opt/gradle-9.3.1/bin/gradle`,
+  das `gradle` im PATH ist 8.14 und zu alt). Lokal braucht der Build das Android-SDK
   (Platform `android-37.0`, Build-Tools 36.0.0) über `ANDROID_HOME` oder `local.properties`.
 
 ## Aufbau (`app/src/main/java/com/pixelpet/companion/`)

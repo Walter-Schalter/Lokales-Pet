@@ -26,12 +26,13 @@ data class AccessibilityWorldSnapshot(
 )
 
 /**
- * Live state for the right status-bar boundary calibration helper line.
+ * Live state of the status-bar calibration (roadmap point 2): which line the user is editing and the
+ * values being previewed, so the overlay can draw the colored guide lines before prefs round-trip.
  */
 data class ZoneCalibrationState(
     val isDragging: Boolean = false,
-    val rightLimitPercent: Float = PetSettings.DEFAULT_RIGHT_ZONE_LIMIT,
-    val leftStartPercent: Float = PetSettings.DEFAULT_LEFT_ZONE_START,
+    val activeLine: com.pixelpet.companion.engine.CalibrationLine? = null,
+    val settings: PetSettings? = null,
     val lastInteractionUptimeMs: Long = 0L
 )
 
@@ -101,14 +102,14 @@ object PetWorldState {
 
     fun updateZoneCalibration(
         isDragging: Boolean,
-        rightLimitPercent: Float,
-        uptimeMs: Long,
-        leftStartPercent: Float = _zoneCalibration.value.leftStartPercent
+        activeLine: com.pixelpet.companion.engine.CalibrationLine?,
+        settings: PetSettings,
+        uptimeMs: Long
     ) {
         _zoneCalibration.value = ZoneCalibrationState(
             isDragging = isDragging,
-            rightLimitPercent = rightLimitPercent,
-            leftStartPercent = leftStartPercent,
+            activeLine = activeLine,
+            settings = settings,
             lastInteractionUptimeMs = uptimeMs
         )
     }

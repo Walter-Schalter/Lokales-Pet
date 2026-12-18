@@ -431,99 +431,52 @@
                 app:trackColorActive="@color/accent_primary"
                 app:trackColorInactive="@color/border_subtle" />
 
-            <!-- Right Zone Limit Live Slider (50% - 85%, Default 72%) -->
-            <LinearLayout
+            <!-- Calibration (roadmap point 2): 5 rows built in CalibrationSection -->
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/label_right_zone_limit"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/tvRightZoneLimitValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="72 %"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:layout_marginTop="16dp"
+                android:text="@string/calibration_title"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="@string/desc_right_zone_limit"
+                android:text="@string/calibration_desc"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderRightZoneLimit"
+            <LinearLayout
+                android:id="@+id/calibrationContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:stepSize="1"
-                android:value="72"
-                android:valueFrom="50"
-                android:valueTo="85"
-                app:labelBehavior="gone"
-                app:thumbColor="@color/accent_primary"
-                app:trackColorActive="@color/accent_primary"
-                app:trackColorInactive="@color/border_subtle" />
+                android:orientation="vertical" />
 
-            <!-- Left (home) zone start slider (2% - 40%, Default 20%) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCalibrationReset"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/calibration_reset" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCalibrationTest"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/label_left_zone_start"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/tvLeftZoneStartValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="20 %"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:text="@string/calibration_test" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/desc_left_zone_start"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderLeftZoneStart"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="1"
-                android:value="20"
-                android:valueFrom="2"
-                android:valueTo="40"
-                app:labelBehavior="gone"
-                app:thumbColor="@color/accent_primary"
-                app:trackColorActive="@color/accent_primary"
-                app:trackColorInactive="@color/border_subtle" />
 
             <!-- Preferred Park Spot Selector -->
             <TextView

@@ -823,6 +823,8 @@ sealed interface PetQuickCommand {
     data object TriggerTrick : PetQuickCommand
     data object ToggleBallGame : PetQuickCommand
     data object TriggerZeroG : PetQuickCommand
+    /** Calibration test run: change sides once with the given variant. */
+    data class TestZoneCrossing(val variant: ZoneCrossingVariant) : PetQuickCommand
 }
 
 /**

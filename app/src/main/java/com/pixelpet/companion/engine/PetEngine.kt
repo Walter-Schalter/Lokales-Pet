@@ -32,7 +32,7 @@ import kotlin.random.Random
  * Guarantees:
  * - Companion lives permanently inside the upper status bar, in one of two zones beside the camera
  *   cutout (see [ZoneGeometry]): HOME left of the camera, LOOKOUT right of it up to
- *   [screenWidth * rightZoneLimitPercent - petSize]. It never descends onto the keyboard and never
+ *   [screenWidth * rightZoneEndPercent - petSize]. It never descends onto the keyboard and never
  *   overlaps status icons or the cutout; it changes sides only through the camera (portal crossing).
  * - Keyboard animations play inside this upper status-bar zone with 100% click-through & 100% alpha.
  * - Supports active & subtle roommate behaviors: thermal response, typing cadence empathy, living 0-FPS gaze,
@@ -53,7 +53,9 @@ class PetEngine(
     private val tiltBall: TiltBallController = TiltBallController(random)
 ) {
     private var settings = PetSettings()
-    private var screen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
+    /** Bounds as Android reports them; [screen] has the user's camera calibration applied. */
+    private var rawScreen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
+    private var screen = rawScreen
     private var petSizePx = 105
 
     // Two zones beside the camera: HOME (left) and LOOKOUT (right), see ZoneGeometry
@@ -232,7 +234,8 @@ class PetEngine(
     fun updateScreenBounds(bounds: PetScreenBounds) {
         val sizePx = dpToPx(settings.sizeDp, bounds.density).coerceAtLeast(24)
         val firstInit = !initializedPosition
-        screen = bounds
+        rawScreen = bounds
+        screen = ZoneCalibration.calibrate(bounds, settings)
         petSizePx = sizePx
 
         val (homeX, homeY, homeDir) = computeCameraHomebase()
@@ -271,6 +274,7 @@ class PetEngine(
         val wardrobeChanged = settings.wardrobeOutfit != newSettings.wardrobeOutfit ||
             settings.wardrobeHolidayOverride != newSettings.wardrobeHolidayOverride
         settings = newSettings
+        screen = ZoneCalibration.calibrate(rawScreen, newSettings)
         if (wardrobeChanged) {
             applyWardrobeChange(clockMs())
         }
@@ -1072,6 +1076,29 @@ class PetEngine(
                 }
             }
 
+            is PetQuickCommand.TestZoneCrossing -> {
+                if (!geometry.hasHomeZone() || !canStartPortalTransition() || zoneCrossingTo != null) {
+                    triggerEmote(PetEmote.QUESTION, now, 1_500L)
+                    return
+                }
+                cancelPortalTransition()
+                miniVisitor.abort()
+                tiltBall.stop()
+                clearBallPortalState()
+                zeroG.stop()
+                invitation.cancel()
+                activeReaction = null
+                val target = if (currentZone == PetZone.HOME) PetZone.LOOKOUT else PetZone.HOME
+                if (target == PetZone.LOOKOUT) {
+                    lookoutPurpose = LookoutPurpose.CASUAL
+                    lookoutUntilMs = now + DRAGGED_LOOKOUT_STAY_MS
+                }
+                when (command.variant) {
+                    ZoneCrossingVariant.PORTAL -> startZoneCrossing(target, now)
+                }
+                state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.PORTAL_EVENT
+            }
+
             PetQuickCommand.TriggerTrick -> {
                 val pool = TRICK_IDS.filter { it != lastTrickId }.ifEmpty { TRICK_IDS }
                 val trickId = pool[random.nextInt(pool.size)]
@@ -1558,6 +1585,12 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
+        val snap = buildSnapshot(nowMs)
+        val safeX = geometry.keepOffCameraHoleX(snap.xPx, snap.yPx)
+        return if (safeX == snap.xPx) snap else snap.copy(xPx = safeX)
+    }
+
+    private fun buildSnapshot(nowMs: Long): PetRenderSnapshot {
         val currentMood = director.currentDailyMood(nowMs)
         if (!screenOn || paused || isFullscreenHiddenNow()) {
             return PetRenderSnapshot(
@@ -3781,6 +3814,11 @@ class PetEngine(
     fun lookoutZoneBoundsX(): Pair<Float, Float> = geometry.lookoutZoneMinX() to geometry.lookoutZoneMaxX()
 
     fun leftZoneBoundaryLineX(): Float = geometry.leftZoneBoundaryLineX()
+
+    /** Screen bounds with the camera calibration applied (overlay height, guide lines). */
+    fun calibratedScreenBounds(): PetScreenBounds = screen
+
+    fun calibrationGuides(): CalibrationGuides = geometry.calibrationGuides()
 
     fun cameraOnRight(): Boolean = geometry.cameraOnRight()
 

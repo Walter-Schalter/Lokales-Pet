@@ -32,6 +32,7 @@ import com.pixelpet.companion.engine.PetLiveStatus
 import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetRenderSnapshot
 import com.pixelpet.companion.engine.PetScreenBounds
+import com.pixelpet.companion.engine.ZoneCalibration
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
@@ -664,26 +665,20 @@ class PetOverlayService : Service() {
 
     private fun handleZoneCalibrationChanged(calibration: ZoneCalibrationState) {
         if (calibration.lastInteractionUptimeMs == 0L && !calibration.isDragging) return
-        if (currentSettings.rightZoneLimitPercent != calibration.rightLimitPercent ||
-            currentSettings.leftZoneStartPercent != calibration.leftStartPercent
-        ) {
-            currentSettings = currentSettings.copy(
-                rightZoneLimitPercent = calibration.rightLimitPercent,
-                leftZoneStartPercent = calibration.leftStartPercent
-            )
+        val preview = calibration.settings
+        if (preview != null && !ZoneCalibration.sameCalibration(currentSettings, preview)) {
+            currentSettings = ZoneCalibration.copyCalibration(preview, currentSettings)
             petEngine.updateSettings(currentSettings)
         }
-        if (calibration.isDragging) {
-            cancelCalibrationTimers()
-            calibrationVisible = true
-            calibrationAlpha = 1f
-            zoneOverlayView?.updateCalibration(visible = true, alpha = 1f)
-            refreshZoneOverlayMetrics(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
-            syncZoneOverlayWindowVisibility()
-        } else if (calibrationVisible) {
-            mainHandler.removeCallbacks(calibrationDelayRunnable)
-            mainHandler.removeCallbacks(calibrationFadeRunnable)
-            mainHandler.postDelayed(calibrationDelayRunnable, 800L)
+        cancelCalibrationTimers()
+        calibrationVisible = true
+        calibrationAlpha = 1f
+        zoneOverlayView?.updateCalibration(visible = true, alpha = 1f, line = calibration.activeLine)
+        refreshRenderNow()
+        syncZoneOverlayWindowVisibility()
+        if (!calibration.isDragging) {
+            // Released or a +/- tap: keep the lines a moment so the user can check them, then fade.
+            mainHandler.postDelayed(calibrationDelayRunnable, CALIBRATION_HOLD_MS)
         }
     }
 
@@ -700,7 +695,8 @@ class PetOverlayService : Service() {
         calibrationAlpha = 0f
     }
 
-    private fun computeZoneOverlayHeightPx(bounds: PetScreenBounds): Int {
+    private fun computeZoneOverlayHeightPx(rawBounds: PetScreenBounds): Int {
+        val bounds = ZoneCalibration.calibrate(rawBounds, currentSettings)
         val petSizePx = (currentSettings.sizeDp * bounds.density + 0.5f).toInt().coerceAtLeast(24)
         val anchorBottom = if (bounds.hasCameraCutout && bounds.cameraCutoutBottomPx > 0) {
             bounds.cameraCutoutBottomPx + (4f * bounds.density).roundToInt()
@@ -721,8 +717,7 @@ class PetOverlayService : Service() {
             petFloorYPx = petEngine.statusBarFloorY(),
             minZoneXPx = zoneMinX,
             maxZoneXPx = zoneMaxX,
-            boundaryLineXPx = petEngine.rightZoneBoundaryLineX(),
-            leftBoundaryLineXPx = if (petEngine.hasHomeZone()) petEngine.leftZoneBoundaryLineX() else -1f,
+            guides = petEngine.calibrationGuides(),
             cameraEdgeXPx = petEngine.cameraSideSpriteEdgeX(),
             cameraOnRight = petEngine.cameraOnRight()
         )
@@ -1012,52 +1007,7 @@ class PetOverlayService : Service() {
         return flags
     }
 
-    private fun readScreenBounds(): PetScreenBounds {
-        val density = resources.displayMetrics.density
-        val isLandscape =
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val metrics = windowManager.currentWindowMetrics
-            val bounds = metrics.bounds
-            val insets = metrics.windowInsets
-            val navInsets = insets.getInsets(WindowInsets.Type.navigationBars())
-            val cutout = insets.displayCutout
-            val topCutout = cutout?.boundingRects
-                ?.filter { it.top < bounds.height() / 4 }
-                ?.minByOrNull { it.top }
-
-            val safeTopPx = cutout?.safeInsetTop ?: insets.getInsets(WindowInsets.Type.statusBars()).top
-            val safeBottomPx = maxOf(navInsets.bottom, cutout?.safeInsetBottom ?: 0)
-            val safeLeftPx = maxOf(navInsets.left, cutout?.safeInsetLeft ?: 0)
-            val safeRightPx = maxOf(navInsets.right, cutout?.safeInsetRight ?: 0)
-
-            return PetScreenBounds(
-                widthPx = bounds.width(),
-                heightPx = bounds.height(),
-                density = density,
-                safeTopPx = safeTopPx,
-                safeBottomPx = safeBottomPx,
-                safeLeftPx = safeLeftPx,
-                safeRightPx = safeRightPx,
-                cameraCutoutLeftPx = topCutout?.left ?: 0,
-                cameraCutoutRightPx = topCutout?.right ?: 0,
-                cameraCutoutBottomPx = topCutout?.bottom ?: 0,
-                hasCameraCutout = topCutout != null && topCutout.width() > 0,
-                isLandscape = isLandscape
-            )
-        }
-
-        val dm = resources.displayMetrics
-        return PetScreenBounds(
-            widthPx = dm.widthPixels,
-            heightPx = dm.heightPixels,
-            density = density,
-            safeTopPx = (28f * density).toInt(),
-            safeBottomPx = (48f * density).toInt(),
-            isLandscape = isLandscape
-        )
-    }
+    private fun readScreenBounds(): PetScreenBounds = ScreenBoundsReader.read(this, windowManager)
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
@@ -1120,6 +1070,8 @@ class PetOverlayService : Service() {
     }
 
     companion object {
+        /** How long the calibration lines stay after the last change before fading. */
+        private const val CALIBRATION_HOLD_MS = 2_500L
         const val ACTION_START = "com.pixelpet.companion.action.START_PET"
         const val ACTION_STOP = "com.pixelpet.companion.action.STOP_PET"
         const val ACTION_TOGGLE_PET = "com.pixelpet.companion.action.TOGGLE_PET"
