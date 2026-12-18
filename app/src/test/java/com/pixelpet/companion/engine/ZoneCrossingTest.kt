@@ -27,6 +27,8 @@ class ZoneCrossingTest {
         var crossingFrames = 0
         var maxOverlapIntoHole = 0f
         var door = false
+        var leftOpenAtFrame = -1
+        var rightOpenAtFrame = -1
         var eyes = false
         var ladybug = false
         var zzz = false
@@ -68,7 +70,11 @@ class ZoneCrossingTest {
                 seen.crossingFrames++
                 val overlap = minOf(snap.xPx + 108f, holeR) - maxOf(snap.xPx, holeL)
                 seen.maxOverlapIntoHole = maxOf(seen.maxOverlapIntoHole, overlap)
-                if (snap.zoneOverlay.door != null) seen.door = true
+                snap.zoneOverlay.door?.let { d ->
+                    seen.door = true
+                    if (d.leftOpenness >= 0.99f && seen.leftOpenAtFrame < 0) seen.leftOpenAtFrame = seen.crossingFrames
+                    if (d.rightOpenness >= 0.99f && seen.rightOpenAtFrame < 0) seen.rightOpenAtFrame = seen.crossingFrames
+                }
                 if (snap.zoneOverlay.glowEyes != null) seen.eyes = true
                 if (snap.zoneOverlay.ladybug != null) seen.ladybug = true
                 if (snap.appearance.emote == PetEmote.ZZZ) seen.zzz = true
@@ -110,6 +116,21 @@ class ZoneCrossingTest {
         val seen = playOnce(e, now, ZoneCrossingPlan(ZoneCrossingVariant.TUNNEL))
         assertTrue("pet moves into the hole area (then clipped)", seen.maxOverlapIntoHole > 40f)
         assertTrue("glowing eyes in the middle", seen.eyes)
+    }
+
+    @Test
+    fun doorOpensBothLeavesEntrySideFirstInBothDirections() {
+        val now = longArrayOf(60_000L)
+        val e = engine({ now[0] })
+        val startedLeft = e.activeZone() == PetZone.HOME
+        val first = playOnce(e, now, ZoneCrossingPlan(ZoneCrossingVariant.DOOR))
+        val second = playOnce(e, now, ZoneCrossingPlan(ZoneCrossingVariant.DOOR))
+        for ((seen, fromLeft) in listOf(first to startedLeft, second to !startedLeft)) {
+            assertTrue("left leaf opens", seen.leftOpenAtFrame >= 0)
+            assertTrue("right leaf opens", seen.rightOpenAtFrame >= 0)
+            if (fromLeft) assertTrue("entry (left) first", seen.leftOpenAtFrame < seen.rightOpenAtFrame)
+            else assertTrue("entry (right) first", seen.rightOpenAtFrame < seen.leftOpenAtFrame)
+        }
     }
 
     @Test

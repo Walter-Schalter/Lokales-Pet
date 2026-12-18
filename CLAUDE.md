@@ -68,7 +68,8 @@ den optionalen `service/PetNotificationListener` (Benachrichtigungszugriff, Rech
 Kategorie) → Chip endet sofort mit der Benachrichtigung. Ohne Zugriff: Navi wird ignoriert, Timer endet mit dem
 Alarmton oder nach 60 min (Accessibility sieht kein Entfernen).
 Seitenwechsel-Varianten (Punkt 3, Dez. 2026): Tunnel (Haupt-, an den kalibrierten Kamerakanten abgeschnitten,
-in der Mitte nur leuchtende Augen unter dem Loch), Tür (Pfosten neben dem Loch, Flügel, Staub beim
+in der Mitte nur leuchtende Augen unter dem Loch), Tür (Pfosten neben dem Loch, zwei Flügel: Eingangsseite öffnet zuerst,
+schließt hinter dem Pet, während die Ausgangsseite aufgeht – `ZoneDoor.leftOpenness`/`rightOpenness`; Staub beim
 Verschwinden), Untendurch (flach robbend), Drübersprung (Anlauf, Bogen hinter der Kamera, Landungs-Wackler).
 Gewichtet: Tunnel 45/Tür 20/Unten 15/Sprung 20, nachts Tür ×3, Regen Tunnel ×2 & Sprung ×0,5; Extras:
 Zögern 18 %, morgens 60 % verschlafener Kurzsprung, Marienkäfer-Schreck 4 %. Jeder Frame trägt ein

@@ -724,8 +724,10 @@ data class ZoneDoor(
     val holeLeftPx: Float,
     val holeRightPx: Float,
     val floorYPx: Float,
-    /** 0 = closed, 1 = open. */
-    val openness: Float,
+    /** Leaf beside the left post: 0 = closed, 1 = open (swings out to the left). */
+    val leftOpenness: Float,
+    /** Leaf beside the right post: 0 = closed, 1 = open (swings out to the right). */
+    val rightOpenness: Float,
     /** Pop-in/out scale 0..1. */
     val scale: Float
 )

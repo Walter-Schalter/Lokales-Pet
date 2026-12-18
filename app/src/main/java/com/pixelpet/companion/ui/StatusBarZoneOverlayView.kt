@@ -241,16 +241,28 @@ class StatusBarZoneOverlayView(
                 pixelPaint.color = PetPalette.WARM_WOOD
                 canvas.drawRect(door.holeLeftPx - postW, top + px * 0.5f, door.holeLeftPx - px * 0.5f, bottom, pixelPaint)
                 canvas.drawRect(door.holeRightPx + px * 0.5f, top + px * 0.5f, door.holeRightPx + postW, bottom, pixelPaint)
-                val leafW = 3f * px * door.openness.coerceIn(0f, 1f)
-                if (leafW > 0.5f) {
+                val knobY = top + (bottom - top) * 0.55f
+                // Left leaf swings out to the left of the left post.
+                val leftW = 3f * px * door.leftOpenness.coerceIn(0f, 1f)
+                if (leftW > 0.5f) {
                     val leafR = door.holeLeftPx - postW
                     pixelPaint.color = PetPalette.OUTLINE
-                    canvas.drawRect(leafR - leafW - px * 0.5f, top, leafR, bottom, pixelPaint)
+                    canvas.drawRect(leafR - leftW - px * 0.5f, top, leafR, bottom, pixelPaint)
                     pixelPaint.color = PetPalette.WARM_ORANGE
-                    canvas.drawRect(leafR - leafW, top + px * 0.5f, leafR - px * 0.5f, bottom, pixelPaint)
+                    canvas.drawRect(leafR - leftW, top + px * 0.5f, leafR - px * 0.5f, bottom, pixelPaint)
                     pixelPaint.color = PetPalette.HONEY_YELLOW
-                    val knobY = top + (bottom - top) * 0.55f
-                    canvas.drawRect(leafR - leafW, knobY, leafR - leafW + px * 0.8f, knobY + px * 0.8f, pixelPaint)
+                    canvas.drawRect(leafR - leftW, knobY, leafR - leftW + px * 0.8f, knobY + px * 0.8f, pixelPaint)
+                }
+                // Right leaf: mirror image, swings out to the right of the right post.
+                val rightW = 3f * px * door.rightOpenness.coerceIn(0f, 1f)
+                if (rightW > 0.5f) {
+                    val leafL = door.holeRightPx + postW
+                    pixelPaint.color = PetPalette.OUTLINE
+                    canvas.drawRect(leafL, top, leafL + rightW + px * 0.5f, bottom, pixelPaint)
+                    pixelPaint.color = PetPalette.WARM_ORANGE
+                    canvas.drawRect(leafL + px * 0.5f, top + px * 0.5f, leafL + rightW, bottom, pixelPaint)
+                    pixelPaint.color = PetPalette.HONEY_YELLOW
+                    canvas.drawRect(leafL + rightW - px * 0.8f, knobY, leafL + rightW, knobY + px * 0.8f, pixelPaint)
                 }
             }
         }

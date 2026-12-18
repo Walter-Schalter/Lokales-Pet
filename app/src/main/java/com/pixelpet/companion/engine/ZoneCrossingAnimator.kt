@@ -274,22 +274,30 @@ class ZoneCrossingAnimator(
     }
 
     private fun addDoor(list: MutableList<Step>) {
-        fun door(open: Float, scale: Float) = ZoneDoor(g.holeLeft, g.holeRight, g.floorY, open, scale)
-        list += Step(350L) { t, _ -> frameAt(g.fromX, emotion = PetEmotion.CURIOUS, door = door(0f, t)) }
+        // Two leaves: the entry leaf (side the pet comes from) opens, closes behind it while the exit leaf on
+        // the other side of the camera opens, and the exit leaf closes once the pet is out.
+        val enterFromLeft = g.fromX < g.holeLeft
+        fun door(entry: Float, exit: Float, scale: Float) = ZoneDoor(
+            g.holeLeft, g.holeRight, g.floorY,
+            leftOpenness = if (enterFromLeft) entry else exit,
+            rightOpenness = if (enterFromLeft) exit else entry,
+            scale = scale
+        )
+        list += Step(350L) { t, _ -> frameAt(g.fromX, emotion = PetEmotion.CURIOUS, door = door(0f, 0f, t)) }
         list += Step(550L) { _, ms ->
-            frameAt(g.fromX, pose = if ((ms / 140L) % 2L == 0L) PetPose.KNOCK_GLASS else PetPose.IDLE, door = door(0f, 1f))
+            frameAt(g.fromX, pose = if ((ms / 140L) % 2L == 0L) PetPose.KNOCK_GLASS else PetPose.IDLE, door = door(0f, 0f, 1f))
         }
-        list += Step(250L) { t, _ -> frameAt(g.fromX, emotion = PetEmotion.HAPPY, door = door(t, 1f)) }
+        list += Step(250L) { t, _ -> frameAt(g.fromX, emotion = PetEmotion.HAPPY, door = door(t, 0f, 1f)) }
         list += Step(750L) { t, ms ->
-            frameAt(lerp(g.fromX, enterEndX, t), pose = walkPose(ms), emotion = PetEmotion.HAPPY, clip = enterClip, door = door(1f, 1f))
+            frameAt(lerp(g.fromX, enterEndX, t), pose = walkPose(ms), emotion = PetEmotion.HAPPY, clip = enterClip, door = door(1f, 0f, 1f))
         }
-        list += Step(450L) { _, _ -> frameAt(exitStartX, clip = exitClip, door = door(1f, 1f)) }
+        list += Step(450L) { t, _ -> frameAt(exitStartX, clip = exitClip, door = door(1f - t, t, 1f)) }
         list += Step(750L) { t, ms ->
-            frameAt(lerp(exitStartX, g.toX, t), pose = walkPose(ms), emotion = PetEmotion.HAPPY, clip = exitClip, door = door(1f, 1f))
+            frameAt(lerp(exitStartX, g.toX, t), pose = walkPose(ms), emotion = PetEmotion.HAPPY, clip = exitClip, door = door(0f, 1f, 1f))
         }
-        list += Step(250L) { t, _ -> frameAt(g.toX, direction = away, door = door(1f - t, 1f)) }
+        list += Step(250L) { t, _ -> frameAt(g.toX, direction = away, door = door(0f, 1f - t, 1f)) }
         list += Step(450L, dust = DustCue((g.holeLeft + g.holeRight) * 0.5f, g.floorY, 4, 0f)) { t, _ ->
-            frameAt(g.toX, emotion = PetEmotion.HAPPY, direction = away, door = door(0f, 1f - t))
+            frameAt(g.toX, emotion = PetEmotion.HAPPY, direction = away, door = door(0f, 0f, 1f - t))
         }
     }
 
