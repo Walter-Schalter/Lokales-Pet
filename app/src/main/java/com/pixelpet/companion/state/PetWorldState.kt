@@ -102,6 +102,16 @@ object PetWorldState {
         _bluetoothAudioConnected.value = connected
     }
 
+    /** Live-chip notifications from [com.pixelpet.companion.service.PetNotificationListener]; null = no access. */
+    private val _liveChipNotifications =
+        MutableStateFlow<Map<String, com.pixelpet.companion.triggers.LiveChipKind>?>(null)
+    val liveChipNotifications: StateFlow<Map<String, com.pixelpet.companion.triggers.LiveChipKind>?> =
+        _liveChipNotifications.asStateFlow()
+
+    fun updateLiveChipNotifications(chips: Map<String, com.pixelpet.companion.triggers.LiveChipKind>?) {
+        _liveChipNotifications.value = chips
+    }
+
     fun updateZoneCalibration(
         isDragging: Boolean,
         activeLine: com.pixelpet.companion.engine.CalibrationLine?,

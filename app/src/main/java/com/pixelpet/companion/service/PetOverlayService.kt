@@ -653,6 +653,12 @@ class PetOverlayService : Service() {
         }
 
         serviceScope.launch {
+            PetWorldState.liveChipNotifications.collect { chips ->
+                petEngine.updateLiveChipNotifications(chips)
+            }
+        }
+
+        serviceScope.launch {
             PetWorldState.quickCommands.collect { command ->
                 executeQuickCommandSynced(command)
             }

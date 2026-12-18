@@ -24,6 +24,10 @@
     <string name="step_battery_desc">Auf „Nicht eingeschränkt“ stellen, damit Samsung One UI den Dienst nicht im Standby beendet.</string>
     <string name="btn_battery_grant">Akku-Status öffnen</string>
 
+    <string name="notification_listener_label">Pixel-Pet Live-Chips</string>
+    <string name="step_listener_title">5. Benachrichtigungszugriff (optional)</string>
+    <string name="step_listener_desc">Damit sieht das Pet genau, wann ein Timer- oder Navi-Chip links verschwindet, und kommt sofort zurück. Gelesen werden nur App-Name, „laufend“ und Kategorie, nie der Inhalt. Ohne Zugriff zählen nur Musik, Anrufe und Timer (bis zum Klingeln).</string>
+    <string name="btn_listener_open">Zugriff erlauben</string>
     <string name="step_accessibility_title">4. Eingabehilfe / Accessibility</string>
     <string name="step_accessibility_desc">Erkennt Tastatur-Aktivität, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Reader-Apps, Benachrichtigungs-Impulse und App-Kontexte.</string>
     <string name="step_accessibility_hint">Falls ausgegraut: Erst hier antippen, dann in den App-Infos oben rechts über das Drei-Punkte-Menü \'Eingeschränkte Einstellungen zulassen\' aktivieren. Zudem muss unter Android 17 der optionale \'Erweiterte Schutz\' (Advanced Protection) deaktiviert sein.</string>

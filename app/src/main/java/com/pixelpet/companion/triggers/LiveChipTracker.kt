@@ -11,9 +11,12 @@ enum class LiveChipKind {
  * in the left part of the status bar, i.e. in the pet's home zone.
  *
  * Sources: music ([musicActive], from `AudioManager.isMusicActive`), call ([inCall], from the audio
- * mode) and ongoing timer/navigation notifications ([onChipNotification], package + kind only).
- * The accessibility service sees notifications being posted but never removed, so a notification
- * chip counts until its lifetime runs out; a timer chip also ends when an alarm/timer sound stops.
+ * mode) and ongoing timer/navigation notifications (package + kind only):
+ * - With notification access ([setListenerChips] != null) the listener's list is exact: a chip ends
+ *   the moment its notification is removed (navigation ends → pet comes back right away).
+ * - Without it only the accessibility service's posts are known, never removals. Then only timers
+ *   count ([onChipNotification]), ending with the alarm sound or after [TIMER_LIFETIME_MS];
+ *   navigation is ignored, because its end could not be seen.
  *
  * [isShown] is debounced: the chip must be present [enterDelayMs] before it counts and absent
  * [leaveDelayMs] before it stops counting, so a short music pause does not make the pet pendle.
@@ -26,13 +29,20 @@ class LiveChipTracker(
     var inCall: Boolean = false
 
     private val chips = HashMap<String, Pair<LiveChipKind, Long>>()
+    private var listenerChips: Map<String, LiveChipKind>? = null
     private var shown = false
     private var rawChangedAtMs = -1L
     private var lastRaw = false
 
+    /** Fallback without notification access: posts seen by the accessibility service. */
     fun onChipNotification(packageName: String, kind: LiveChipKind, nowMs: Long) {
-        if (packageName.isBlank()) return
+        if (packageName.isBlank() || kind != LiveChipKind.TIMER) return
         chips[packageName] = kind to nowMs
+    }
+
+    /** Exact chip notifications from the notification listener; null = no notification access. */
+    fun setListenerChips(current: Map<String, LiveChipKind>?) {
+        listenerChips = current
     }
 
     /** An alarm or timer sound stopped: a rung-out timer chip disappears with it. */
@@ -50,7 +60,8 @@ class LiveChipTracker(
     }
 
     fun hasChipNotification(nowMs: Long): Boolean {
-        chips.entries.removeAll { (_, v) -> nowMs - v.second >= lifetimeFor(v.first) }
+        listenerChips?.let { return it.isNotEmpty() }
+        chips.entries.removeAll { (_, v) -> nowMs - v.second >= TIMER_LIFETIME_MS }
         return chips.isNotEmpty()
     }
 
@@ -75,12 +86,6 @@ class LiveChipTracker(
         const val ENTER_DELAY_MS = 3_000L
         const val LEAVE_DELAY_MS = 8_000L
         const val TIMER_LIFETIME_MS = 60L * 60_000L
-        const val NAVIGATION_LIFETIME_MS = 30L * 60_000L
-
-        private fun lifetimeFor(kind: LiveChipKind): Long = when (kind) {
-            LiveChipKind.TIMER -> TIMER_LIFETIME_MS
-            LiveChipKind.NAVIGATION -> NAVIGATION_LIFETIME_MS
-        }
 
         private val TIMER_PACKAGES = setOf(
             "com.sec.android.app.clockpackage",

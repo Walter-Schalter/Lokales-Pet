@@ -251,6 +251,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnGrantBattery).setOnClickListener {
             openBatteryOptimizationSettings()
         }
+        findViewById<MaterialButton>(R.id.btnOpenListener).setOnClickListener {
+            openSettingsIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
         findViewById<MaterialButton>(R.id.btnOpenAccessibility).setOnClickListener {
             openSettingsIntent(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -603,6 +606,11 @@ class MainActivity : AppCompatActivity() {
         updateBadge(tvBatteryStatus, ok = batteryExempt, optionalMissing = true)
 
         updateBadge(tvAccessibilityStatus, ok = accEnabled, optionalMissing = false)
+
+        val listenerEnabled = androidx.core.app.NotificationManagerCompat
+            .getEnabledListenerPackages(this)
+            .contains(packageName)
+        updateBadge(findViewById(R.id.tvListenerStatus), ok = listenerEnabled, optionalMissing = true)
     }
 
     private fun updateBadge(view: TextView, ok: Boolean, optionalMissing: Boolean) {

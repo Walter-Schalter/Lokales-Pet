@@ -60,16 +60,25 @@ class LiveChipTest {
     }
 
     @Test
-    fun chipNotificationsExpireAndTimerEndsWithTheAlarm() {
+    fun withoutListenerOnlyTimersCountAndEndWithTheAlarm() {
         val t = LiveChipTracker()
+        // Navigation end is invisible without notification access: not counted at all
         t.onChipNotification("com.google.android.apps.maps", LiveChipKind.NAVIGATION, 0L)
-        assertTrue(t.isRawActive(1_000L))
-        assertFalse(t.isRawActive(LiveChipTracker.NAVIGATION_LIFETIME_MS))
+        assertFalse(t.isRawActive(1_000L))
 
         t.onChipNotification("com.sec.android.app.clockpackage", LiveChipKind.TIMER, 0L)
         assertTrue(t.isRawActive(1_000L))
         t.onAlarmEnded()
         assertFalse(t.isRawActive(1_000L))
+    }
+
+    @Test
+    fun listenerListIsExactNavigationEndsImmediately() {
+        val t = LiveChipTracker()
+        t.setListenerChips(mapOf("com.google.android.apps.maps" to LiveChipKind.NAVIGATION))
+        assertTrue(t.isRawActive(1_000L))
+        t.setListenerChips(emptyMap())
+        assertFalse(t.isRawActive(1_001L))
     }
 
     @Test
@@ -132,8 +141,12 @@ class LiveChipTest {
         run(engine, now, 30_000L)
         assertEquals(PetZone.HOME, engine.activeZone())
 
-        engine.onTrigger(TriggerEvent.LiveChipNotification("com.google.android.apps.maps", LiveChipKind.NAVIGATION))
+        engine.updateLiveChipNotifications(mapOf("com.google.android.apps.maps" to LiveChipKind.NAVIGATION))
         run(engine, now, 15_000L)
         assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        // Navigation ends: back home after the leave delay + linger, no 30-minute wait
+        engine.updateLiveChipNotifications(emptyMap())
+        run(engine, now, 20_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
     }
 }

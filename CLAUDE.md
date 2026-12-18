@@ -59,9 +59,10 @@ farbige Live-Linien (blau/orange/grün/rot, aktive Linie dicker, ~2,5 s Nachlauf
 `currentSnapshot` schiebt das Pet nie über das Kameraloch (`ZoneGeometry.keepOffCameraHoleX`).
 Live-Chip (Nachtrag Punkt 2): Musik (`isMusicActive`), Anruf (Audio-Modus) oder laufender Timer/Navi
 (laufende Benachrichtigung, nur Kategorie + Paketname) → `LookoutPurpose.LIVE_CHIP`, Pet bleibt rechts.
-Entprellt in `triggers/LiveChipTracker.kt` (3 s rein, 8 s raus, danach 4 s Nachsitzen). Grenze: Accessibility
-sieht kein Entfernen von Benachrichtigungen → Timer-Chip endet mit dem Alarmton oder nach 60 min,
-Navi-Chip 30 min nach der letzten Benachrichtigung.
+Entprellt in `triggers/LiveChipTracker.kt` (3 s rein, 8 s raus, danach 4 s Nachsitzen). Timer/Navi exakt über
+den optionalen `service/PetNotificationListener` (Benachrichtigungszugriff, Rechte-Karte 5; nur Paket, „laufend“,
+Kategorie) → Chip endet sofort mit der Benachrichtigung. Ohne Zugriff: Navi wird ignoriert, Timer endet mit dem
+Alarmton oder nach 60 min (Accessibility sieht kein Entfernen).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 

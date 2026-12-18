@@ -3817,6 +3817,11 @@ class PetEngine(
 
     fun activeLookoutPurpose(): LookoutPurpose = lookoutPurpose
 
+    /** Exact live-chip notifications from the notification listener (null = no access). */
+    fun updateLiveChipNotifications(chips: Map<String, com.pixelpet.companion.triggers.LiveChipKind>?) {
+        liveChips.setListenerChips(chips)
+    }
+
     fun hasHomeZone(): Boolean = geometry.hasHomeZone()
 
     fun homeZoneBoundsX(): Pair<Float, Float> = geometry.homeZoneMinX() to geometry.homeZoneMaxX()
