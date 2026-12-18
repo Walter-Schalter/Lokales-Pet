@@ -3390,7 +3390,8 @@ class PetEngine(
                 quietMode = isQuietMode,
                 weatherCondition = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL,
                 dayKey = today.year * 1000 + today.dayOfYear,
-                allow = ::roomAllows
+                allow = ::roomAllows,
+                weightOf = BehaviorRooms::weightScale
             )
             if (nextBehavior != null) {
                 startAmbientBehavior(nextBehavior, nowMs)
@@ -4734,9 +4735,12 @@ class PetEngine(
         roomDoorTo = null
     }
 
-    /** Room filter for idle picks (null room = the pet is at the lookout). */
-    private fun roomAllows(id: String): Boolean =
-        BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())
+    /** Room + time filter for own activities (null room = the pet is at the lookout). */
+    private fun roomAllows(id: String): Boolean {
+        if (!BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())) return false
+        val (hour, minute) = timeOfDayProvider()
+        return BehaviorRooms.fitsTime(id, hour * 60 + minute)
+    }
 
     /** Room-bound activities happen at their piece of furniture. */
     private fun furnitureFor(id: String): RoomFurniture? = when (id) {

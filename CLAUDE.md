@@ -125,6 +125,18 @@ der Teil unter der Möbel-Vorderkante (`frontPx`) per `SeatClip` ausgeblendet �
 Pet sitzt *in* Couch/Bett/Wanne. Testlauf-Dialog: „Möbel: …“ (7 Einträge). Tests: `SeatTest` (5),
 `PetEngineTest` an Nickerchen im Bett angepasst; lokal ohne SDK nur Engine-Tests isoliert (121 grün).
 
+Eigenes Leben mit Sinn (18.12.2026, Schritt 1 von „Begleiter statt Bewohner“; Feedback: „macht Handstand in der
+Küche“): `BehaviorRooms.RETIRED` (nie mehr als Eigenaktivität: Handstand – bleibt als Aktionsmenü-Trick –, Klimmzüge,
+Skateboard, Trampolin, Schattenboxen, Ball gegen Kamera, Balance-Ball + Duplikate act_yoyo/act_rubiks_cube/
+act_paint_statusbar/act_paper_plane_throw/rare_campfire); Sport (Joggen, Seil, Hula-Hoop, Liegestütze, Hanteln,
+Hampelmann) nur Balkon, 06–16 Uhr, Gewicht × 0,35 (`weightScale`, `pickNextCameraBehavior(weightOf)`); Zeitfenster
+`fitsTime` (Zähneputzen 05–11, Kaffee 05–12, Kerze 18–02, Lagerfeuer 18–24) im `PetEngine.roomAllows`; Kaugummi →
+Wohnzimmer, tollpatschiges Kochen → Küche. Director: keine 72-%-Wohnzimmer-Bevorzugung nach „Überspringen“ mehr;
+Eigenaktivitäten × 1,3 länger (`OWN_ACTIVITY_LENGTH_SCALE`), Ruhepausen 8–16 s statt 4,5–9,5 s. Tests: `OwnLifeTest` (3).
+**Nächster Schritt 2:** „Du hast Vorrang“ – Mikrofon-Aufnahme erkennen (z. B. `AudioManager.AudioRecordingCallback`,
+ohne mitzuhören) → Pet „redet mit“; klare, sofortige Reaktionen auf Tippen/Scrollen/Nachrichten/Kamera, danach
+zurück zur eigenen Aktivität.
+
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
 ### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts) – ✅ umgesetzt

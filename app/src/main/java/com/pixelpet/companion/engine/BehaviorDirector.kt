@@ -124,7 +124,9 @@ class BehaviorDirector(
         weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
         dayKey: Int = 0,
         /** Point 7: room filter ([BehaviorRooms.allows]); applies to weather reactions and the idle pool. */
-        allow: (String) -> Boolean = { true }
+        allow: (String) -> Boolean = { true },
+        /** Extra weight per own activity ([BehaviorRooms.weightScale]: sport is rare). */
+        weightOf: (String) -> Double = { 1.0 }
     ): BehaviorDefinition? {
         if (!allowMicroAndRare) return null
         val mood = currentDailyMood(nowMs)
@@ -199,7 +201,8 @@ class BehaviorDirector(
             season = season,
             holiday = holiday,
             quietMode = quietMode,
-            dailyPreference = preference
+            dailyPreference = preference,
+            weightOf = weightOf
         ) ?: return null
 
         val finalChoice = maybeSubstituteClumsy(selected, nowMs)
@@ -226,18 +229,9 @@ class BehaviorDirector(
         }.ifEmpty {
             BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { allow(it.id) }
         }
-        val livingPreferred = pool.filter {
-            it.category == BehaviorCategory.LIVING_ROOM_SPORT ||
-                it.category == BehaviorCategory.LIVING_ROOM_CHILL ||
-                it.category == BehaviorCategory.LIVING_ROOM_PLAY
-        }
-        val activePool = if (livingPreferred.isNotEmpty() && random.nextDouble() < 0.72) {
-            livingPreferred
-        } else {
-            pool
-        }
+        // Dec. 2026: no living-room preference any more – the room/time filter decides what fits.
         val chosen = selectWeightedFromIdle(
-            candidates = activePool,
+            candidates = pool,
             nowMs = nowMs,
             timeSlot = timeSlot,
             mood = mood,
@@ -338,7 +332,8 @@ class BehaviorDirector(
             BehaviorCategory.APP_CAMERA,
             BehaviorCategory.APP_MESSENGER,
             BehaviorCategory.ZONE_LIFE -> base
-            else -> (base * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
+            // Own activities last a bit longer (calmer, fewer different things per hour).
+            else -> (base * OWN_ACTIVITY_LENGTH_SCALE * activityLevel.pauseScale.coerceIn(0.8f, 1.35f)).toLong()
         }
     }
 
@@ -348,8 +343,9 @@ class BehaviorDirector(
         nightModeEnabled: Boolean,
         quietMode: Boolean = false
     ): Long {
-        val baseMin = 4_500L
-        val baseMax = 9_500L
+        // Dec. 2026: longer calm pauses (sitting and looking) between own activities.
+        val baseMin = 8_000L
+        val baseMax = 16_000L
         val base = baseMin + random.nextLong(baseMax - baseMin + 1L)
         val circadianRest = when (circadianPhaseForSlot(timeSlot)) {
             CircadianPhase.MORNING_COZY -> 1.22f
@@ -399,7 +395,8 @@ class BehaviorDirector(
         season: Season?,
         holiday: Holiday,
         quietMode: Boolean,
-        dailyPreference: DailyPreference? = null
+        dailyPreference: DailyPreference? = null,
+        weightOf: (String) -> Double = { 1.0 }
     ): BehaviorDefinition? {
         if (candidates.isEmpty()) return null
         val history = recentByCategory.getOrPut(BehaviorCategory.IDLE_SPORT) { ArrayDeque() }
@@ -421,7 +418,8 @@ class BehaviorDirector(
             holiday = holiday,
             quietMode = quietMode,
             applyCircadian = true,
-            dailyPreference = dailyPreference
+            dailyPreference = dailyPreference,
+            weightOf = weightOf
         ) ?: return null
         history.addLast(chosen.id)
         while (history.size > maxHistory) {
@@ -487,7 +485,8 @@ class BehaviorDirector(
         holiday: Holiday,
         quietMode: Boolean,
         applyCircadian: Boolean,
-        dailyPreference: DailyPreference? = null
+        dailyPreference: DailyPreference? = null,
+        weightOf: (String) -> Double = { 1.0 }
     ): BehaviorDefinition? {
         if (pool.isEmpty()) return null
         if (pool.size == 1) return pool.first()
@@ -501,7 +500,7 @@ class BehaviorDirector(
             } else {
                 1.0
             }
-            return (base * circadianMult * prefMult).coerceAtLeast(0.01)
+            return (base * circadianMult * prefMult * weightOf(def.id)).coerceAtLeast(0.01)
         }
 
         var totalWeight = 0.0
@@ -532,6 +531,7 @@ class BehaviorDirector(
     }
 
     companion object {
+        const val OWN_ACTIVITY_LENGTH_SCALE = 1.3
         const val ULTRA_RARE_GLOBAL_COOLDOWN_MS = 4L * 60L * 60L * 1000L
         const val ULTRA_RARE_TRIGGER_CHANCE = 0.035
         const val WEATHER_TRIGGER_CHANCE = 0.26
