@@ -11,6 +11,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 - `PetEngine.kt` (~3850 Zeilen), `BaseSprites.kt` und `PropSprites.kt` **nie komplett lesen**, sondern nur die
   gesuchte Funktion bzw. das gesuchte Sprite per `grep -n` anspringen.
 - Nach jedem fertigen Feature: Abschnitt „Stand“ unten und ggf. „Wo finde ich was“ aktualisieren.
+- **Git: immer direkt auf `main` committen und pushen, keine eigenen Branches anlegen.**
 - **Pro Chat nur EINEN Punkt** aus „Offen / Ideen“ umsetzen, danach committen, Stand aktualisieren und stoppen.
 - **Build-/Test-Ausgaben kurz halten:** Gradle immer mit `-q` und gekürzter Ausgabe, z. B.
   `gradle -q testDebugUnitTest 2>&1 | tail -40`. Bei Fehlern nur die betroffene Stelle gezielt nachsehen
