@@ -34,6 +34,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
+| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4, Logik) | `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`) |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -106,6 +107,16 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
 ### 4. Eigenes Zuhause
 - Pet sammelt über Wochen kleine Pixel-Gegenstände (ohne Zutun des Nutzers),
   räumt ab und zu um. Kein Tamagotchi: keine Bedürfnisse, keine Strafen.
+- **Teilweise umgesetzt (18.12.2026):** reine Logik in `engine/HomeCollection.kt` (`HomeItemKind` 12 Gegenstände
+  mit Gewicht/Breite, `HomeInventory` + `serialize`/`parse`, `HomeCollector.maybeFind` = 24 h Eingewöhnung,
+  ≥ 40 h Abstand, 8 % je Prüfung, max. 8 Slots, volle Wohnung tauscht häufigstes/ältestes Teil;
+  `maybeRearrange` ≥ 5 Tage; `layout` hält Schlafplatz frei; `pushAside` = „Sachen zur Seite räumen“) +
+  `HomeCollectionTest`. Diese Sitzung hatte weder Gradle 9.3.1 noch Android-SDK noch Maven-Zugriff; die Tests
+  wurden nur isoliert mit kotlinc 2.0.21 + JUnit-Stub geprüft (alle grün), der volle Gradle-Lauf steht aus.
+- **Fehlt noch:** Speichern in `PetPreferences` (String-Key), Aufruf aus `PetEngine` (gelegentlich im Zuhause/Idle
+  prüfen, Fund-/Umräum-Verhalten in `behaviors/`), Sprites der 12 Gegenstände in `PropSprites`, Zeichnen in
+  `StatusBarZoneOverlayView` über `ZoneOverlaySnapshot`, `pushAside` mit `NotificationIconEstimator` verbinden.
+- Auf dem Handy testen: noch nichts sichtbar – erst nach der Engine-/Render-Anbindung.
 
 ### 5. Alltag lernen
 - Merkt sich Gewohnheiten (welche App wann zuerst, wann Handy abends weg)
