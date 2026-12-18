@@ -252,6 +252,18 @@ Kühlschrank auf, Kochen am Herd, Nachtlicht abends, Liegestuhl auf dem Balkon.
     Benachrichtigungen links nur 8 dp, die Zone ist nie „voll“ (kein Ausweichen nach rechts), der Raum nutzt die
     ganze linke Zone. Automatisch erkennen geht nicht ohne fremde Einstellungen/UI-Text zu lesen.
   - Tests: `RoomsTest` 14, voller Lauf 150 grün.
+- **Nachbesserung 2 (18.12.2026, Feedback vom Handy):**
+  - Raum verteilt sich über die ganze linke Zone (vom Benachrichtigungspunkt bis zur Kamera): `RoomSlot.group`,
+    `RoomLayout.place` lässt die Lücken zwischen den Möbelgruppen um je höchstens 30 Einheiten
+    (`MAX_GAP_GROWTH_UNITS`) wachsen, rechte Gruppe bleibt an der Kamera; Balkongeländer (`spans`) wächst mit
+    und wird beim Zeichnen wiederholt (`ZoneFurniture.widthUnits`).
+  - Bodenlinie unter dem Raum entfernt.
+  - Bad: Fliesen als ruhiges Raster statt Punktlinien, blass (`faded`, Alpha 95); Handtuchständer → niedriges
+    Handtuchregal (10 × 13); Waschbecken als Unterschrank, Spiegel direkt über dem Hahn auf den Fliesen.
+  - Balkon: Geländer blass hinter allem, Beistelltisch kräftiger.
+  - Wohnzimmer: Schatzglas steht auf einem kleinen Beistelltisch rechts neben der Couch (`JAR` = Tisch + Glas,
+    10 × 22, Tischplatte 12), Stehlampe links hinter der Armlehne, Topfpflanze als eigene Gruppe in der Ecke.
+  - Tests: `RoomsTest` 15, voller Lauf 151 grün.
 
 ## Build & Tests
 

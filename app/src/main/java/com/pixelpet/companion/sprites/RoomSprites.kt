@@ -106,17 +106,30 @@ object RoomSprites {
         if (level >= 2) { g.px(4, 11, 'R'); g.px(2, 9, 'C'); g.px(7, 9, 'Y') }
     }
 
-    /** Interior cells of the jar (x, y from the floor) – filled with finds by the overlay. */
-    private val JAR_INTERIOR: List<Pair<Int, Int>> = (1..6).flatMap { y -> (2..5).map { x -> x to y } }
+    /** The jar stands on the side table: its left edge and floor in the piece's coordinates. */
+    private const val JAR_X = 1
+    private const val JAR_Y = 12
 
+    /** Interior cells of the jar (x, y from the floor) – filled with finds by the overlay. */
+    private val JAR_INTERIOR: List<Pair<Int, Int>> =
+        (1..6).flatMap { y -> (2..5).map { x -> (x + JAR_X) to (y + JAR_Y) } }
+
+    /** Small side table next to the couch with the treasure jar on top. */
     private fun jar(g: Grid, level: Int) {
-        g.fill(1, 0, 6, 8, '#')
-        g.fill(0, 1, 8, 6, '#')
+        // table: two legs, a lower shelf, the top board at 10–11
+        g.vline(1, 0, 10, 'D'); g.vline(8, 0, 10, 'D')
+        g.hline(1, 3, 8, 'D')
+        g.box(0, 10, 10, 2, 'D')
+        if (level >= 1) { g.hline(0, 11, 10, 'O'); g.fill(3, 4, 2, 2, 'B'); g.px(5, 4, 'R') }
+        // jar
+        val x0 = JAR_X; val y0 = JAR_Y
+        g.fill(x0 + 1, y0, 6, 8, '#')
+        g.fill(x0, y0 + 1, 8, 6, '#')
         JAR_INTERIOR.forEach { (x, y) -> g.px(x, y, 'I') }
-        g.px(1, 2, 'I'); g.px(6, 2, 'I'); g.px(1, 5, 'I'); g.px(6, 5, 'I')
-        g.px(2, 5, 'W'); g.px(2, 4, 'W')
-        g.box(2, 7, 4, 3, if (level >= 1) 'R' else 'D')
-        if (level >= 2) { g.px(1, 8, 'Y'); g.px(6, 8, 'Y'); g.px(4, 9, 'Y') }
+        g.px(x0 + 1, y0 + 2, 'I'); g.px(x0 + 6, y0 + 2, 'I'); g.px(x0 + 1, y0 + 5, 'I'); g.px(x0 + 6, y0 + 5, 'I')
+        g.px(x0 + 2, y0 + 5, 'W'); g.px(x0 + 2, y0 + 4, 'W')
+        g.box(x0 + 2, y0 + 7, 4, 3, if (level >= 1) 'R' else 'D')
+        if (level >= 2) { g.px(x0 + 1, y0 + 8, 'Y'); g.px(x0 + 6, y0 + 8, 'Y'); g.px(x0 + 4, y0 + 9, 'Y') }
     }
 
     private fun rug(g: Grid, level: Int, main: Char, accent: Char) {
@@ -185,33 +198,39 @@ object RoomSprites {
         if (level >= 2) { g.fill(30, 11, 3, 2, 'Y'); g.px(29, 12, 'O'); g.px(32, 12, '#') }
     }
 
+    /** Vanity: a solid cabinet with the basin as its top (15), mirror right above the tap on the tiled wall. */
     private fun sink(g: Grid, level: Int) {
-        g.box(2, 18, 10, 6, 'I')         // mirror on the wall
-        g.px(4, 21, 'W'); g.px(5, 22, 'W')
-        if (level >= 2) { g.hline(2, 23, 10, 'Y'); g.hline(2, 18, 10, 'Y') }
-        g.box(5, 0, 4, 12, 'W')          // pedestal
-        g.box(0, 11, 14, 4, 'W')         // basin, top at 15
-        g.hline(2, 13, 10, 'I')
+        g.box(1, 0, 12, 13, 'W')         // cabinet
+        g.vline(7, 1, 10, 'S')           // two doors
+        g.px(5, 7, 'G'); g.px(9, 7, 'G') // knobs
+        g.box(0, 12, 14, 3, 'W')         // counter + basin, top at 15
+        g.hline(3, 13, 8, 'I')
         g.fill(6, 15, 2, 2, 'G')         // tap
-        if (level >= 1) { g.fill(11, 15, 2, 2, 'C'); g.px(1, 15, 'L') }
+        g.box(2, 17, 10, 7, 'I')         // mirror, right above the tap
+        g.px(4, 20, 'W'); g.px(5, 21, 'W')
+        if (level >= 1) { g.fill(11, 15, 2, 2, 'C'); g.px(1, 15, 'L'); g.px(5, 7, 'Y'); g.px(9, 7, 'Y') }
+        if (level >= 2) { g.hline(2, 23, 10, 'Y'); g.hline(2, 17, 10, 'Y') }
     }
 
+    /** Low open shelf with two stacks of folded towels (no stand: nothing that looks like a drip stand). */
     private fun towels(g: Grid, level: Int) {
-        g.fill(2, 0, 5, 1, '#')
-        g.vline(4, 1, 19, 'G')
-        g.hline(1, 20, 7, 'G')
-        g.box(1, 11, 7, 9, 'L')
-        g.hline(2, 13, 5, 'W')
-        if (level >= 1) g.box(2, 6, 5, 6, 'C')
-        if (level >= 2) { g.hline(2, 16, 5, 'Y'); g.px(4, 8, 'W') }
+        g.fill(0, 0, 10, 13, 'D')        // wooden frame
+        g.fill(1, 1, 8, 11, 'S')
+        g.fill(1, 1, 8, 4, 'I'); g.hline(1, 3, 8, 'W')   // lower stack
+        g.hline(1, 5, 8, 'D')                            // middle board
+        g.fill(1, 6, 8, 4, 'C'); g.hline(1, 8, 8, 'W')   // upper stack
+        if (level >= 1) g.fill(2, 10, 6, 2, 'Y')         // little basket on top
+        if (level >= 2) { g.px(3, 12, 'L'); g.px(6, 12, 'L') }
     }
 
-    /** Quiet tiles: only the grout as faint dots and a top edge, so the wall does not shout. */
+    /** Tiled wall: a calm grid of tiles (drawn faded behind the furniture), no dotted lines. */
     private fun tiles(g: Grid, level: Int) {
+        g.fill(0, 0, g.w, g.h, 'I')
+        for (y in 0 until g.h step 4) g.hline(0, y, g.w, 'S')
+        for (x in 0 until g.w step 5) g.vline(x, 0, g.h, 'S')
         g.hline(0, g.h - 1, g.w, 'S')
-        for (y in 0 until g.h - 1 step 4) for (x in (if ((y / 4) % 2 == 0) 0 else 2) until g.w step 4) g.px(x, y, 'S')
-        if (level >= 1) for (x in 0 until g.w step 2) g.px(x, g.h - 2, 'I')
-        if (level >= 2) for (x in 3 until g.w step 8) g.px(x, 5, 'B')
+        if (level >= 1) g.hline(0, g.h - 2, g.w, 'W')
+        if (level >= 2) for (x in 2 until g.w step 10) g.px(x, 6, 'B')
     }
 
     // ------------------------------------------------------------------ kitchen
@@ -272,11 +291,13 @@ object RoomSprites {
         if (level >= 2) { g.box(3, 9, 5, 4, 'Y'); g.px(5, 11, 'O') }
     }
 
+    /** Solid little side table (top at 10) with a drink, so it reads in front of the railing. */
     private fun sideTable(g: Grid, level: Int) {
-        g.vline(4, 0, 9, 'D')
-        g.fill(2, 0, 5, 1, 'D')
-        g.box(0, 8, 9, 2, 'D')           // top at 10
-        g.box(3, 10, 3, 1, 'O')
+        g.fill(3, 0, 3, 8, 'D')
+        g.fill(1, 0, 7, 1, 'D')
+        g.box(0, 8, 9, 2, 'O')           // top at 10
+        g.hline(0, 8, 9, 'D')
+        g.box(3, 10, 3, 1, 'C')
         if (level >= 1) g.vline(5, 10, 1, 'L')
         if (level >= 2) { g.px(2, 10, 'Y'); g.px(7, 10, 'R') }
     }
@@ -294,12 +315,16 @@ object RoomSprites {
         if (level >= 2) { g.fill(5, 20, 2, 2, 'D'); g.fill(8, 20, 2, 2, 'D') }
     }
 
+    /**
+     * Railing behind everything (drawn faded): handrail, base and bars every 4 px, so it repeats seamlessly when it
+     * spans a wider balcony (width 76 = 19 × 4).
+     */
     private fun railing(g: Grid, level: Int) {
-        g.hline(0, 10, g.w, 'G'); g.hline(0, 9, g.w, 'G')
+        g.hline(0, 10, g.w, 'G')
         g.hline(0, 0, g.w, 'G')
-        for (x in 0 until g.w step 4) g.vline(x, 1, 8, 'G')
-        if (level >= 1) for (x in 46 until 70 step 10) { g.box(x, 6, 7, 3, 'D'); g.px(x + 2, 9, 'R'); g.px(x + 4, 9, 'Y') }
-        if (level >= 2) for (x in 1 until g.w step 5) g.px(x, 10, 'Y')
+        for (x in 0 until g.w step 4) g.vline(x, 1, 9, 'G')
+        if (level >= 1) g.hline(0, 9, g.w, 'D')
+        if (level >= 2) for (x in 2 until g.w step 8) g.px(x, 10, 'Y')
     }
 
     // ------------------------------------------------------------------ public API

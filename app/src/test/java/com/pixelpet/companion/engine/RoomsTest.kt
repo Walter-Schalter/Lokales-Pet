@@ -60,7 +60,9 @@ class RoomsTest {
         assertTrue("table top ~½ pet", seat(RoomFurniture.TABLE) in 0.4f..0.6f)
         assertTrue("nightstand lamp below the pet", h(RoomFurniture.NIGHT_LAMP) < 1f)
         assertTrue("deckchair low", seat(RoomFurniture.DECKCHAIR) < 0.4f)
-        assertTrue("jar small", h(RoomFurniture.JAR) < 0.5f)
+        assertTrue("jar stands on a side table at seat height", seat(RoomFurniture.JAR) in 0.4f..0.6f)
+        assertTrue("side table with jar below the pet", h(RoomFurniture.JAR) < 1f)
+        assertTrue("towel shelf low, no tall stand", h(RoomFurniture.TOWELS) < 0.6f)
     }
 
     @Test
@@ -74,7 +76,8 @@ class RoomsTest {
             assertEquals("$room anchor = widest piece", comp.anchor, pieces.maxBy { it.piece.widthPx }.piece)
             assertTrue("$room different heights", pieces.map { it.piece.heightPx }.toSet().size >= 3)
             assertEquals("$room one wall element", 1, decor.count { it.dy > 0 || it.piece == RoomFurniture.RAILING })
-            assertTrue("$room fits the left zone", comp.widthUnits <= 80)
+            assertTrue("$room fits the left zone", comp.widthUnits <= 84)
+            assertTrue("$room has groups that can move apart", comp.groupCount >= 2)
             // depth: at least one pair of pieces overlaps a little (never more than a quarter of the smaller one)
             val sorted = pieces.sortedBy { it.x }
             val overlaps = sorted.zipWithNext().map { (a, b) -> a.x + a.piece.widthPx - b.x }
@@ -137,6 +140,42 @@ class RoomsTest {
             assertEquals(left + comp.slots.first { it.piece == c.piece }.x * crowded.unit, c.x, 0.01f)
         }
         assertTrue(RoomLayout.place(PetRoom.BATH, 0f, 0f, 0f, unit).pieces.isEmpty())
+    }
+
+    @Test
+    fun aWideZoneSpreadsTheGroupsFromTheNotificationsToTheCamera() {
+        val unit = 3.5f
+        val start = 106f
+        val end = 690f
+        for (room in PetRoom.entries) {
+            val comp = RoomCompositions.of(room)
+            val compact = RoomLayout.place(room, start, start + (comp.widthUnits + RoomLayout.RIGHT_MARGIN_UNITS) * unit, start, unit)
+            val wide = RoomLayout.place(room, start, end, start, unit)
+            assertEquals("$room pet scale", unit, wide.unit, 0.001f)
+            assertEquals("$room all pieces", comp.slots.size, wide.pieces.size)
+            assertEquals("$room right end at the camera", end - RoomLayout.RIGHT_MARGIN_UNITS * unit, wide.pieces.maxOf { it.right }, 0.01f)
+            val spanCompact = compact.pieces.maxOf { it.right } - compact.pieces.minOf { it.x }
+            val spanWide = wide.pieces.maxOf { it.right } - wide.pieces.minOf { it.x }
+            assertTrue("$room spreads out", spanWide > spanCompact + 20f * unit)
+            assertTrue("$room never past the notifications", wide.pieces.all { it.x >= start - 0.01f })
+            // pieces of one group keep their distances; only the gaps between groups grow (≤ 2 pets each)
+            comp.slots.groupBy { it.group }.values.forEach { group ->
+                val a = group.first()
+                group.forEach { b ->
+                    val pa = wide.pieces.first { it.piece == a.piece }
+                    val pb = wide.pieces.first { it.piece == b.piece }
+                    assertEquals("$room ${b.piece}", (b.x - a.x) * unit, pb.x - pa.x, 0.01f)
+                }
+            }
+            val growth = (spanWide - spanCompact) / unit / (comp.groupCount - 1)
+            assertTrue("$room gap growth capped", growth <= RoomLayout.MAX_GAP_GROWTH_UNITS + 0.01f)
+        }
+        // the balcony railing stays behind the whole balcony
+        val balcony = RoomLayout.place(PetRoom.BALCONY, start, end, start, unit)
+        val railing = balcony.pieces.first { it.piece == RoomFurniture.RAILING }
+        assertEquals(balcony.pieces.minOf { it.x }, railing.x, 0.01f)
+        assertEquals(balcony.pieces.maxOf { it.right }, railing.right, 0.01f)
+        assertTrue(RoomFurniture.RAILING.faded && RoomFurniture.TILES.faded)
     }
 
     @Test

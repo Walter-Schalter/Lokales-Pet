@@ -734,7 +734,15 @@ data class ZoneDoor(
 
 /** Point 7: one piece of furniture as drawn: left edge [x], [level] 0..2, [open] = fridge door open. */
 /** [dy] = units above the floor (wall decoration), in the room's [ZoneRoomSnapshot.unit]. */
-data class ZoneFurniture(val piece: RoomFurniture, val x: Float, val level: Int, val open: Boolean = false, val dy: Int = 0)
+/** [widthUnits] > sprite width only for a spanning piece (balcony railing): the sprite repeats. */
+data class ZoneFurniture(
+    val piece: RoomFurniture,
+    val x: Float,
+    val level: Int,
+    val open: Boolean = false,
+    val dy: Int = 0,
+    val widthUnits: Int = piece.widthPx,
+)
 
 /** Balcony sky decoration. */
 enum class RoomSky { NONE, SUN, RAIN, STARS }

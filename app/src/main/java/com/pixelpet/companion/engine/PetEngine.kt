@@ -4645,6 +4645,7 @@ class PetEngine(
                 piece = placed.piece,
                 x = placed.x,
                 dy = placed.dy,
+                widthUnits = placed.widthUnits,
                 level = RoomFurniture.levelFor(placed.piece, steps),
                 open = placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE
             )

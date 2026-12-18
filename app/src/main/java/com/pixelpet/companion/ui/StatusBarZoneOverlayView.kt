@@ -23,6 +23,9 @@ import com.pixelpet.companion.sprites.RoomSprites
 import com.pixelpet.companion.sprites.PetPalette
 import kotlin.math.roundToInt
 
+/** Room backdrops (bath tiles, balcony railing) are drawn this opaque, so they stay behind the furniture. */
+private const val FADED_BACKDROP_ALPHA = 95
+
 /**
  * Strictly non-touchable status-bar zone layer rendering:
  * 1) Live calibration guide lines (5 colored lines, the edited one thicker, fading after the last change)
@@ -453,10 +456,6 @@ class StatusBarZoneOverlayView(
             RoomSky.NONE -> Unit
         }
 
-        // Quiet floor line under the whole room.
-        pixelPaint.color = withAlpha(PetPalette.BODY_SHADOW, 90)
-        canvas.drawRect(room.stripLeft, floor, room.stripRight, floor + maxOf(1f, u * 0.5f), pixelPaint)
-
         for (f in room.furniture) {
             // Warm glow of the night light, behind the lamp.
             if (room.nightLight && f.piece == RoomFurniture.NIGHT_LAMP) {
@@ -467,11 +466,21 @@ class StatusBarZoneOverlayView(
                 pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, 45)
                 canvas.drawRect(cx - 7f * u, top, cx + 7f * u, top + 3f * u, pixelPaint)
             }
-            for (p in RoomSprites.pixels(f.piece, f.level, f.open)) {
-                pixelPaint.color = PetPalette.charToColor(p.ch)
-                val left = f.x + p.dx * u
-                val bottom = floor - (p.dyFromFloor + f.dy) * u
-                canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
+            // Backdrops (tiles, railing) are drawn pale so they stay behind the furniture; a spanning railing repeats.
+            val alpha = if (f.piece.faded) FADED_BACKDROP_ALPHA else 255
+            val pixels = RoomSprites.pixels(f.piece, f.level, f.open)
+            var offset = 0
+            while (offset < f.widthUnits) {
+                for (p in pixels) {
+                    val dx = p.dx + offset
+                    if (dx >= f.widthUnits) continue
+                    val color = PetPalette.charToColor(p.ch)
+                    pixelPaint.color = if (alpha < 255) withAlpha(color, alpha) else color
+                    val left = f.x + dx * u
+                    val bottom = floor - (p.dyFromFloor + f.dy) * u
+                    canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
+                }
+                offset += f.piece.widthPx
             }
             if (f.piece == RoomFurniture.JAR && room.jarItems.isNotEmpty()) {
                 // Each find fills three cells of the jar, bottom first: it visibly gets fuller.
