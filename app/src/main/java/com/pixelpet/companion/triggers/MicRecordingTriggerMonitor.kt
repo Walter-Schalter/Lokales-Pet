@@ -47,10 +47,11 @@ class MicRecordingTriggerMonitor(
     }
 
     fun start() {
-        if (registered || audioManager == null) return
+        val am = audioManager ?: return
+        if (registered) return
         registered = true
-        runCatching { audioManager.registerAudioRecordingCallback(callback, handler) }
-        runCatching { publish(audioManager.activeRecordingConfigurations) }
+        runCatching { am.registerAudioRecordingCallback(callback, handler) }
+        runCatching { publish(am.activeRecordingConfigurations) }
     }
 
     fun stop() {
