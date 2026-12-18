@@ -35,6 +35,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4) | Logik `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`/`scene`, `HomeKeeper` = Speichern + Szenen-Cache), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`/`homeSceneItems`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_REARRANGE`, Zeichnen `StatusBarZoneOverlayView` (Schritt 0), Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome` |
+| Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -75,6 +76,11 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
 Eigenes Zuhause (Punkt 4, Dez. 2026): Pet sammelt über Wochen bis zu 8 von 12 Pixel-Gegenständen (erst nach 24 h,
 dann ≥ 40 h Abstand), räumt alle ≥ 5 Tage mal um; Teile stehen links im Zuhause (Schlafplatz an der Kamera frei),
 weichen Benachrichtigungs-Icons aus, werden in den Prefs gespeichert; Testlauf-Einträge in der Kalibrierkarte.
+Alltag lernen (Punkt 5, Dez. 2026): merkt sich je Tag erstes Display-an (05–13 Uhr), erste App danach (≤ 30 min,
+ohne Launcher/SystemUI) und letztes Display-aus (18–04 Uhr); 21 Tage gespeichert, gelernt = Median der letzten
+14 Tage (ab 3 Tagen, Wochenende/Werktag getrennt, wenn je ≥ 3 Tage). Morgens ±45 min um die gewohnte Zeit: erstes
+Entsperren → „wartet schon“ (`routine_morning_waiting`) statt Unlock-/Wiedersehens-Reaktion; gewohnte erste App →
+Herz; abends 30 min vor bis 10 min nach der gewohnten Handy-weg-Zeit einmal `routine_evening_yawn`.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -140,10 +146,18 @@ weichen Benachrichtigungs-Icons aus, werden in den Prefs gespeichert; Testlauf-E
   Teile stehen links in der Statusleiste, nie über der Kamera, weichen neuen Benachrichtigungs-Icons aus und
   bleiben nach Neustart erhalten. Ohne Testlauf: erster Fund frühestens nach 24 h Eingewöhnung.
 
-### 5. Alltag lernen
+### 5. Alltag lernen – ✅ umgesetzt
 - Merkt sich Gewohnheiten (welche App wann zuerst, wann Handy abends weg)
   und passt sich an: wartet morgens schon, gähnt abends zur gewohnten Zeit.
 - Nur lokal speichern, nur Paketnamen + Uhrzeiten (Datenschutz-Konvention).
+- **Umgesetzt (18.12.2026):** `engine/DailyRoutine.kt` (rein Kotlin; „Routinetag“ ab 04:00, Minuten ab 04:00, damit
+  23:30/01:00 zum selben Abend gehören), Prefs-Key `routine_log` (`r1;Datum,ersteAnMin,ersteApp,letzteAusMin;…`).
+  Engine: Display an/aus in `onTrigger(ScreenPowerChanged)`, App-Wechsel in `updateAccessibilityWorld`; Morgengruß
+  gilt 10 min nach dem ersten Display-an für das nächste `UnlockPresent`/`ReunionUnlock`; Gähnen im Idle (9b-2).
+  Testlauf-Dialog: „Alltag: Morgens schon warten“, „Alltag: Abends gähnen“, „Alltag: Was hat das Pet gelernt?“
+  (liest nur die lokalen Prefs). Tests: `DailyRoutineTest` (10), voller Lauf 129 grün.
+- Auf dem Handy testen: Testlauf-Einträge sofort; echtes Lernen nach 3 Tagen normaler Nutzung, dann „Was hat das
+  Pet gelernt?“ prüfen und am 4. Morgen zur gewohnten Zeit entsperren bzw. abends vor der gewohnten Zeit schauen.
 
 ### 6. Kleine Erfolge mitfeiern
 - Kurzer Freudensprung z. B. bei Wecker sofort aus oder Handy weglegen nach

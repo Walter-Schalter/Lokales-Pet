@@ -26,6 +26,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.BehaviorDirector
+import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.HomeKeeper
 import com.pixelpet.companion.engine.LoopMode
 import com.pixelpet.companion.engine.PetEngine
@@ -203,6 +204,10 @@ class PetOverlayService : Service() {
             home = HomeKeeper(
                 load = { preferences.getHomeInventoryRaw() },
                 save = { preferences.setHomeInventoryRaw(it) }
+            ),
+            routine = DailyRoutine(
+                load = { preferences.getRoutineLogRaw() },
+                save = { preferences.setRoutineLogRaw(it) }
             )
         )
 

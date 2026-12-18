@@ -53,6 +53,11 @@
     <string name="calibration_test_title">Was testen?</string>
     <string name="calibration_test_home_find">Zuhause: Gegenstand finden</string>
     <string name="calibration_test_home_rearrange">Zuhause: Umräumen</string>
+    <string name="calibration_test_routine_morning">Alltag: Morgens schon warten</string>
+    <string name="calibration_test_routine_evening">Alltag: Abends gähnen</string>
+    <string name="calibration_test_routine_learned">Alltag: Was hat das Pet gelernt?</string>
+    <string name="routine_unknown">noch unbekannt</string>
+    <string name="format_routine_learned">Beobachtete Tage: %1$d\nMorgens wach: %2$s\nErste App: %3$s\nHandy abends weg: %4$s\n\nBraucht mind. 3 Tage. Gespeichert werden nur Uhrzeiten und Paketnamen, nur auf diesem Handy.</string>
     <string name="calibration_test_needs_pet">Das Pet muss laufen und darf nicht pausiert sein.</string>
     <string name="format_calibration_test_started">Testlauf: %1$s</string>
     <string name="label_camera_side">Kamera-Basis (Statusleiste rechts neben Frontkamera)</string>

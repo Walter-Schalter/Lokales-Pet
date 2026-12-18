@@ -11,6 +11,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.CalibrationLine
+import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetScreenBounds
 import com.pixelpet.companion.engine.ZoneCalibration
@@ -197,7 +198,10 @@ class CalibrationSection(
         val plans = ZoneCrossingPlan.TEST_PLANS
         val homeLabels = listOf(
             ctx.getString(R.string.calibration_test_home_find),
-            ctx.getString(R.string.calibration_test_home_rearrange)
+            ctx.getString(R.string.calibration_test_home_rearrange),
+            ctx.getString(R.string.calibration_test_routine_morning),
+            ctx.getString(R.string.calibration_test_routine_evening),
+            ctx.getString(R.string.calibration_test_routine_learned)
         )
         MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.calibration_test_title)
@@ -205,11 +209,39 @@ class CalibrationSection(
                 if (which < plans.size) {
                     runTest(plans[which].first, PetQuickCommand.TestZoneCrossing(plans[which].second))
                 } else {
-                    val rearrange = which - plans.size == 1
-                    runTest(homeLabels[which - plans.size], PetQuickCommand.TestHome(rearrange))
+                    val label = homeLabels[which - plans.size]
+                    when (which - plans.size) {
+                        0 -> runTest(label, PetQuickCommand.TestHome(rearrange = false))
+                        1 -> runTest(label, PetQuickCommand.TestHome(rearrange = true))
+                        2 -> runTest(label, PetQuickCommand.TestRoutine(evening = false))
+                        3 -> runTest(label, PetQuickCommand.TestRoutine(evening = true))
+                        else -> showLearnedRoutine()
+                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Shows what the pet learned so far (read from the local prefs, nothing leaves the phone). */
+    private fun showLearnedRoutine() {
+        val ctx = container.context
+        val raw = com.pixelpet.companion.state.PetPreferences(ctx).getRoutineLogRaw()
+        val routine = DailyRoutine(load = { raw })
+        val cal = java.util.Calendar.getInstance()
+        val learned = routine.learned(java.time.LocalDate.now(), cal.get(java.util.Calendar.HOUR_OF_DAY))
+        val unknown = ctx.getString(R.string.routine_unknown)
+        val message = ctx.getString(
+            R.string.format_routine_learned,
+            routine.log.days.size,
+            learned.wakeClockMin?.let { DailyRoutine.formatClock(it) } ?: unknown,
+            learned.firstApp ?: unknown,
+            learned.bedClockMin?.let { DailyRoutine.formatClock(it) } ?: unknown
+        )
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.calibration_test_routine_learned)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
             .show()
     }
 

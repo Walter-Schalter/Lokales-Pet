@@ -6,6 +6,7 @@ import com.pixelpet.companion.behaviors.BehaviorKeyframe
 import com.pixelpet.companion.behaviors.InvitationController
 import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
+import com.pixelpet.companion.behaviors.RoutineBehaviors
 import com.pixelpet.companion.behaviors.TiltBallController
 import com.pixelpet.companion.behaviors.ZoneBehaviors
 import com.pixelpet.companion.behaviors.ZeroGController
@@ -54,8 +55,13 @@ class PetEngine(
     private val dailyEventTracker: DailyEventTracker = DailyEventTracker(),
     private val tiltBall: TiltBallController = TiltBallController(random),
     /** Point 4 "Eigenes Zuhause": collected items, persisted by the service. */
-    private val home: HomeKeeper = HomeKeeper()
+    private val home: HomeKeeper = HomeKeeper(),
+    /** Point 5 "Alltag lernen": usual wake-up / first app / "Handy weg" times, persisted by the service. */
+    private val routine: DailyRoutine = DailyRoutine()
 ) {
+    /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
+    private var routineMorningGreetingUntilMs = 0L
+
     private var settings = PetSettings()
     /** Bounds as Android reports them; [screen] has the user's camera calibration applied. */
     private var rawScreen = PetScreenBounds(widthPx = 1080, heightPx = 2400, density = 3f)
@@ -356,6 +362,7 @@ class PetEngine(
             cachedIconCount = notificationIcons.iconCount(now)
             appEnteredAtMs = now
             recordUserActivity(now)
+            onRoutineAppOpened(packageName, now)
             if (activeBehavior?.targetState == PetState.SOCIAL_VIDEO_MODE && category != AppCategory.PORTRAIT_VIDEO) {
                 activeBehavior = null
             }
@@ -458,6 +465,7 @@ class PetEngine(
             is TriggerEvent.ScreenPowerChanged -> {
                 screenOn = event.isScreenOn
                 hydrationTracker.onScreenStateChanged(screenOn, now)
+                onRoutineScreenPower(screenOn, now)
                 if (!screenOn) {
                     waypoints.clear()
                     pendingArrivalBehavior = null
@@ -499,7 +507,9 @@ class PetEngine(
             TriggerEvent.UnlockPresent -> {
                 recordUserActivity(now)
                 refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
-                if (canRunHomebaseTrigger(now) && portalPhase == OutfitPortalPhase.NONE) {
+                if (maybePlayRoutineMorningGreeting(now)) {
+                    // The learned wake-up greeting replaces the generic unlock reaction.
+                } else if (canRunHomebaseTrigger(now) && portalPhase == OutfitPortalPhase.NONE) {
                     pickAndStartReaction(BehaviorCategory.UNLOCK, now, isNotificationBurst = false)
                 }
             }
@@ -507,7 +517,9 @@ class PetEngine(
             TriggerEvent.ReunionUnlock -> {
                 recordUserActivity(now)
                 refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
-                if (canRunHomebaseTrigger(now)) {
+                if (maybePlayRoutineMorningGreeting(now)) {
+                    // Morning reunion at the usual time: "it was already waiting" instead of the plain joy.
+                } else if (canRunHomebaseTrigger(now)) {
                     cancelPortalTransition()
                     director.getBehaviorById("reunion_joy", now, respectCooldown = false)?.let {
                         startReaction(it, now)
@@ -1105,6 +1117,12 @@ class PetEngine(
                     return
                 }
                 activeReaction = null
+                evaluateState(now)
+            }
+
+            is PetQuickCommand.TestRoutine -> {
+                val id = if (command.evening) RoutineBehaviors.EVENING_YAWN else RoutineBehaviors.MORNING_WAITING
+                if (!startRoutineBehavior(id, now)) triggerEmote(PetEmote.QUESTION, now, 1_500L)
                 evaluateState(now)
             }
 
@@ -3098,6 +3116,7 @@ class PetEngine(
 
         // Priority 9b-2: Periodic ambient reactions (Navigation Maps, Messenger waiting, Airplane paper plane, Daytime Fast-Charge cheer)
         if (nowMs >= idleRestUntilMs && canRunHomebaseTrigger(nowMs) && !miniVisitor.isActive) {
+            if (maybeRoutineEveningYawn(nowMs)) return
             val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
             if (isFastCharging &&
                 !isBedtimeChargeWindow() &&
@@ -4229,6 +4248,56 @@ class PetEngine(
         return manageZones(nowMs)
     }
 
+    // ------------------------------------------------------------------ daily routine (point 5)
+
+    private fun routineClock(): Triple<LocalDate, Int, Int> {
+        val (h, m) = timeOfDayProvider()
+        return Triple(dateProvider(), h, m)
+    }
+
+    private fun onRoutineScreenPower(on: Boolean, nowMs: Long) {
+        val (d, h, m) = routineClock()
+        if (!on) {
+            routine.onScreenOff(d, h, m)
+            return
+        }
+        if (routine.onScreenOn(d, h, m) && routine.isNearUsualWake(d, h, m)) {
+            routineMorningGreetingUntilMs = nowMs + ROUTINE_GREETING_WINDOW_MS
+        }
+    }
+
+    private fun onRoutineAppOpened(packageName: String, nowMs: Long) {
+        if (packageName.isEmpty()) return
+        val (d, h, m) = routineClock()
+        // "Wie immer": the usual first app of the morning gets a small knowing heart.
+        if (routine.onAppOpened(packageName, d, h, m) && screenOn && !paused) {
+            triggerEmote(PetEmote.HEART, nowMs, 1_800L)
+        }
+    }
+
+    private fun maybePlayRoutineMorningGreeting(nowMs: Long): Boolean {
+        if (nowMs >= routineMorningGreetingUntilMs) return false
+        routineMorningGreetingUntilMs = 0L
+        if (!canRunHomebaseTrigger(nowMs)) return false
+        return startRoutineBehavior(RoutineBehaviors.MORNING_WAITING, nowMs)
+    }
+
+    private fun maybeRoutineEveningYawn(nowMs: Long): Boolean {
+        val (d, h, m) = routineClock()
+        if (isQuietMode || !routine.shouldYawnNow(d, h, m)) return false
+        routine.markYawned(d, h)
+        return startRoutineBehavior(RoutineBehaviors.EVENING_YAWN, nowMs)
+    }
+
+    private fun startRoutineBehavior(id: String, nowMs: Long): Boolean {
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
+        cancelPortalTransition()
+        activeBehavior = null
+        startReaction(def, nowMs, resetQuietTimer = true)
+        state = def.targetState
+        return true
+    }
+
     // ------------------------------------------------------------------ own home (point 4)
 
     /** Idle at home: throttled find/rearrange check (wall clock), plays the matching behavior. */
@@ -4458,6 +4527,8 @@ class PetEngine(
     private fun dpToPx(dp: Int, density: Float): Int = (dp * density + 0.5f).toInt()
 
     companion object {
+        /** After a usual-time first screen-on, the next unlock within this window gets the morning greeting. */
+        private const val ROUTINE_GREETING_WINDOW_MS = 10L * 60_000L
         // Two zones (home / lookout)
         const val ZONE_CROSSING_INSIDE_MS = 450L
         const val CLOCK_CHECK_WINDOW_MINUTES = 2

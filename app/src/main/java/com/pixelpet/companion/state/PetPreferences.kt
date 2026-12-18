@@ -230,6 +230,13 @@ class PetPreferences(context: Context) {
         prefs.edit().putString(KEY_HOME_INVENTORY, raw).apply()
     }
 
+    // Daily routine (point 5): only dates, minutes and package names, see DailyRoutine
+    fun getRoutineLogRaw(): String? = prefs.getString(KEY_ROUTINE_LOG, null)
+
+    fun setRoutineLogRaw(raw: String) {
+        prefs.edit().putString(KEY_ROUTINE_LOG, raw).apply()
+    }
+
     // Reunion persistence
     fun getLastScreenOffEpochMs(): Long = prefs.getLong(KEY_LAST_SCREEN_OFF_EPOCH, 0L)
 
@@ -322,6 +329,7 @@ class PetPreferences(context: Context) {
         private const val KEY_LAST_MORNING_REUNION_DATE = "last_morning_reunion_date"
         private const val KEY_LAST_GIFT_DATE = "last_gift_date"
         private const val KEY_HOME_INVENTORY = "home_inventory"
+        private const val KEY_ROUTINE_LOG = "routine_log"
         private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
         private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"
         private const val KEY_LAST_MORNING_SYNC_DATE = "last_morning_sync_date"

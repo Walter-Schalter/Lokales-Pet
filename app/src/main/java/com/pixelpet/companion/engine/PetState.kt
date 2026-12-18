@@ -868,6 +868,8 @@ sealed interface PetQuickCommand {
     data class TestZoneCrossing(val plan: ZoneCrossingPlan) : PetQuickCommand
     /** Calibration test run for the own home: find an item now, or rearrange ([rearrange]). */
     data class TestHome(val rearrange: Boolean) : PetQuickCommand
+    /** Test run for point 5: morning "already waiting" greeting, or the evening yawn ([evening]). */
+    data class TestRoutine(val evening: Boolean) : PetQuickCommand
 }
 
 /**
