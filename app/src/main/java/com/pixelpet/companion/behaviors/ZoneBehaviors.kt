@@ -19,7 +19,7 @@ object ZoneBehaviors {
     const val ICON_POKE = "zone_icon_poke"
     const val ICON_SIT_BESIDE = "zone_icon_sit_beside"
     const val HOME_FIND = "zone_home_find"
-    const val HOME_REARRANGE = "zone_home_rearrange"
+    const val HOME_UPGRADE = "zone_home_upgrade"
 
     private fun kf(
         pose: PetPose,
@@ -116,9 +116,9 @@ object ZoneBehaviors {
                 kf(PetPose.SIT, PetEmotion.BLUSH, emote = PetEmote.HEART, durationMs = 1_500L)
             )
         ),
-        // Every few days: shoves its things around, then admires the new order.
+        // Every few days a piece of furniture gets nicer: polishes it, then admires it.
         BehaviorDefinition(
-            id = HOME_REARRANGE,
+            id = HOME_UPGRADE,
             category = BehaviorCategory.ZONE_LIFE,
             targetState = PetState.MICRO_ACTIVITY,
             minDurationMs = 5_200L,

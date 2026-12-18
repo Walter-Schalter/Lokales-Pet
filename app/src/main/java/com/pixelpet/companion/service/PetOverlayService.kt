@@ -436,10 +436,6 @@ class PetOverlayService : Service() {
             }
         }
 
-        targetWm.addView(view, params)
-        petView = view
-        layoutParams = params
-
         val zoneView = StatusBarZoneOverlayView(this).apply {
             visibility = View.GONE
         }
@@ -462,9 +458,14 @@ class PetOverlayService : Service() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        // The zone overlay (rooms, furniture, effects) is added first so it lies BELOW the pet window.
         targetWm.addView(zoneView, zoneParams)
         zoneOverlayView = zoneView
         zoneLayoutParams = zoneParams
+
+        targetWm.addView(view, params)
+        petView = view
+        layoutParams = params
 
         activeWindowManager = targetWm
         activeWindowType = windowType

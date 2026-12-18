@@ -122,7 +122,9 @@ class BehaviorDirector(
         holiday: Holiday = Holiday.NONE,
         quietMode: Boolean = false,
         weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
-        dayKey: Int = 0
+        dayKey: Int = 0,
+        /** Point 7: room filter ([BehaviorRooms.allows]); applies to weather reactions and the idle pool. */
+        allow: (String) -> Boolean = { true }
     ): BehaviorDefinition? {
         if (!allowMicroAndRare) return null
         val mood = currentDailyMood(nowMs)
@@ -161,7 +163,8 @@ class BehaviorDirector(
         // Occasional live weather reaction when weather condition is active
         if (weatherCondition != WeatherCondition.NEUTRAL) {
             val weatherEligible = WeatherBehaviors.forCondition(weatherCondition).filter { def ->
-                isOffCooldown(def, nowMs) &&
+                allow(def.id) &&
+                    isOffCooldown(def, nowMs) &&
                     def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
             }
             if (weatherEligible.isNotEmpty() && random.nextDouble() < WEATHER_TRIGGER_CHANCE) {
@@ -184,7 +187,8 @@ class BehaviorDirector(
         }
 
         val microPool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
-            (!def.requiresCameraCutout || hasCameraCutout) &&
+            allow(def.id) &&
+                (!def.requiresCameraCutout || hasCameraCutout) &&
                 def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
         }
         val selected = selectWeightedFromIdle(
@@ -210,15 +214,17 @@ class BehaviorDirector(
         hasCameraCutout: Boolean,
         season: Season? = null,
         holiday: Holiday = Holiday.NONE,
-        quietMode: Boolean = false
+        quietMode: Boolean = false,
+        allow: (String) -> Boolean = { true }
     ): BehaviorDefinition? {
         val mood = currentDailyMood(nowMs)
         val pool = BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { def ->
             def.id != excludeId &&
+                allow(def.id) &&
                 (!def.requiresCameraCutout || hasCameraCutout) &&
                 def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
         }.ifEmpty {
-            BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES
+            BehaviorRegistry.ALL_CAMERA_MICRO_ACTIVITIES.filter { allow(it.id) }
         }
         val livingPreferred = pool.filter {
             it.category == BehaviorCategory.LIVING_ROOM_SPORT ||

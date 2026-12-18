@@ -34,7 +34,8 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
-| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4) | Logik `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`/`scene`, `HomeKeeper` = Speichern + Szenen-Cache), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`/`homeSceneItems`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_REARRANGE`, Zeichnen `StatusBarZoneOverlayView` (Schritt 0), Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome` |
+| Räume (Punkt 7: ein Raum links, Möbel, Raumtür, Raumwahl) | Daten/Logik `engine/Rooms.kt` (`PetRoom`, `RoomFurniture` = Möbel + Upgrade-Reihenfolge, `RoomLayout.place`, `RoomPlanner.choose` = Uhrzeit/Gewohnheit/App/Wetter, `BehaviorRooms` = welches Verhalten in welchen Raum), Tür `engine/RoomDoorAnimator.kt`, Pixel `sprites/RoomSprites.kt` (Stufen 0–2, offener Kühlschrank, `JAR_CELLS`), Raum-Verhalten `behaviors/RoomBehaviors.kt`, Engine `PetEngine.maybeChangeRoom`/`runRoomChange`/`snapRoom`/`buildRoomSnapshot`/`furnitureFor` (Priorität 5b-1), Zeichnen `StatusBarZoneOverlayView.drawRoom`/`drawRoomDoor` (Schritt 0), Testlauf `PetQuickCommand.TestRoom` |
+| Fundstücke & Möbel-Upgrades (Punkt 4 → 7) | Logik `engine/HomeCollection.kt` (`HomeCollector.maybeFind`/`maybeUpgrade`, `HomeInventory` v2 mit `upgradeSteps`), Farben fürs Schatzglas aus `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`, `HomeKeeper` = Speichern), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_UPGRADE`, Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome(upgrade)` |
 | Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
 | Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
@@ -88,6 +89,14 @@ Kleine Erfolge (Punkt 6, Dez. 2026): kurzer Freudensprung, keine Punkte, nichts 
 bis 60 min danach (im Idle, auch aus dem Schlaf, oder beim nächsten Entsperren). Scroll-Sitzung ≥ 20 min (Lücken
 < 90 s), Display ≤ 2 min nach dem letzten Scrollen aus, ≥ 5 min weg → beim Entsperren `win_break_taken` (höchstens
 alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
+Räume (Punkt 7, Dez. 2026): links der Kamera steht immer genau EIN Raum (Wohnzimmer, Schlafzimmer, Bad, Küche,
+Balkon) mit 3–4 Möbeln in Pet-Größe an festen Plätzen (rechtsbündig zur Kamera, Benachrichtigungs-Icons blenden
+links Möbel aus statt sie zu schieben). Fundstücke landen im Schatzglas (Wohnzimmer), Möbel werden über Wochen
+schöner (2 Stufen, alle ≥ 5 Tage höchstens ein Schritt). Raumwahl nach Uhrzeit + gelernter Aufsteh-/Handy-weg-Zeit,
+App (Lieferdienst → Küche, Video/Spiele → Wohnzimmer) und Wetter (Balkon: Sonne, Regen mit Schirm, Sterne);
+Raumwechsel durch EINE Tür links der Kamera, Mindestverweildauer 10 min (App-Grund 90 s), Bildschirm ≥ 5 min aus →
+Raum stimmt einfach wieder. Raum-Specials: Zähneputzen morgens am Waschbecken, seltenes Schaumbad mit Seifenblasen,
+Kühlschrank auf, Kochen am Herd, Nachtlicht abends, Liegestuhl auf dem Balkon.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -177,7 +186,7 @@ alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
   schlummern), Handy ~12 min später benutzen bzw. entsperren → Freudensprung mit Sternen; ≥ 20 min am Stück scrollen,
   Display aus, ≥ 5 min warten, entsperren → Freudensprung mit Herz.
 
-### 7. Räume statt Fundstück-Kram (ersetzt die Darstellung aus Punkt 4)
+### 7. Räume statt Fundstück-Kram (ersetzt die Darstellung aus Punkt 4) – ✅ umgesetzt
 - Linke Zone zeigt immer EINEN Raum; alle Räume von Anfang an verfügbar:
   Wohnzimmer (Standard), Schlafzimmer, Badezimmer, Küche, Balkon.
 - Möbel in Pet-Größe (ca. 8–16 px hoch statt 2–4 px), max. 3–4 pro Raum,
@@ -201,6 +210,29 @@ alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
   überflüssig wird, **entfernen oder in die Räume überführen** (z. B. alte Bodengegenstände, doppelte
   Wohnzimmer-Animationen). Gegen Hektik: Mindest-Verweildauer pro Raum, Prioritäten, Abklingzeiten.
   Alles Entfernte/Geänderte unter diesem Punkt kurz auflisten.
+- **Umgesetzt (18.12.2026).** Geprüft und aufgeräumt:
+  - **Entfernt:** Bodengegenstände aus Punkt 4 (`ZoneHomeItem`, `ZoneOverlaySnapshot.homeItems`, `HomeScene.scene`,
+    `HomeCollector.layout`/`pushAside`/`maybeRearrange`, `HomeEvent.Rearranged`, Szenen-Cache im `HomeKeeper`) und das
+    Umräumen (`zone_home_rearrange` → `zone_home_upgrade` „Möbel verschönern“). `HomeItemSprites` liefert nur noch die
+    Farben fürs Schatzglas. Prefs `home_inventory` liest das alte Format (v1) weiter.
+  - **In Räume überführt (`BehaviorRooms`):** ~40 Idle-/Wohnzimmer-Verhalten liefen überall; jetzt Wohnzimmer (TV-Sessel,
+    Schreibtisch, Domino, Staffelei, Zauberwürfel, Karton, Jo-Jo, Staubsauger, Handheld), Sport (Wohnzimmer + Balkon),
+    Küche (Kochen, Pizza, Ramen, Kaffee), Bad (Zähneputzen, Seifenblasen), Schlafzimmer (Kerze, Strecken/Gähnen,
+    Meditieren), Balkon (Hängematte, Gießen, Teleskop, Angeln, Schaukel, Lagerfeuer, Schmetterling, Papierflieger,
+    Fernglas, Sonnenbrille). Wetter-Reaktionen (`weather_*`) nur noch auf dem Balkon bzw. am Aussichtspunkt, nicht
+    mehr drinnen. Am Aussichtspunkt laufen nur ungetaggte Verhalten + Wetter. Ohne Platz für Räume (kein Kameraloch)
+    bleibt alles wie vorher, nur `room_*` fällt weg. Raum-Aktivitäten laufen zu ihrem Möbel (`furnitureFor`).
+  - **Gegen Hektik:** nach Rückkehr vom Aussichtspunkt mind. 2 min zu Hause (`MIN_HOME_DWELL_MS`, auch kein Uhr-Check
+    direkt danach); Raum mind. 10 min, Raumwahl nur im Idle zu Hause, höchstens alle 20 s geprüft, nie während
+    Seitenwechsel/Live-Chip/Besuch; Zonen-Logik wartet, solange die Raumtür läuft; schlafendes Pet wechselt nicht.
+  - **Darstellung:** Zonen-Overlay liegt jetzt UNTER dem Pet (Fenster-Reihenfolge in `PetOverlayService`), damit Möbel
+    und Türen nie über dem Pet gezeichnet werden; Raum-Overlay tickt nur, wenn etwas animiert ist (Himmel, Nachtlicht,
+    Schaum).
+  - Testlauf-Dialog (Knopf „Testlauf (Seitenwechsel & Räume)“): „Raum: …“ für alle 5 Räume, „Zuhause: Fundstück ins
+    Schatzglas“, „Zuhause: Möbel verschönern“. Tests: `RoomsTest` (10), Home-Tests angepasst, voller Lauf 146 grün.
+- Auf dem Handy testen: Testlauf → „Raum: Badezimmer“ usw. (Pet läuft zur Kamera, EINE Tür links, kommt in den neuen
+  Raum zurück); „Fundstück ins Schatzglas“ mehrmals → Glas füllt sich; „Möbel verschönern“ mehrmals → Möbel ändern sich.
+  Danach ohne Eingriff: kein Raumwechsel vor 10 min, abends Schlafzimmer mit Nachtlicht, Lieferdienst-App → Küche.
 
 ## Build & Tests
 

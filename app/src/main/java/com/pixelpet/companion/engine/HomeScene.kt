@@ -2,14 +2,9 @@ package com.pixelpet.companion.engine
 
 import kotlin.random.Random
 
-/** One collected item as the zone overlay draws it: sprite of [kind], bottom-left at [x] on the floor. */
-data class ZoneHomeItem(val kind: HomeItemKind, val x: Int)
-
 /**
- * Roadmap point 4, part 3: glue between [HomeCollector] and engine/overlay, still pure Kotlin.
- * - [check] throttles find/rearrange checks (the engine may call it on every idle tick).
- * - [scene] turns the inventory into drawable items, keeping the sleeping spot free and
- *   pushing items aside around blocked ranges (e.g. estimated notification icons).
+ * Roadmap point 4, part 3 (reshaped by point 7): throttles find/upgrade checks; the engine may call
+ * [check] on every idle tick. Items go into the treasure jar, so there is no floor layout any more.
  */
 object HomeScene {
     /** Minimum time between two collector checks. */
@@ -23,29 +18,14 @@ object HomeScene {
             return CheckResult(base, null, lastCheckMs)
         }
         HomeCollector.maybeFind(base, nowMs, random)?.let { (next, ev) -> return CheckResult(next, ev, nowMs) }
-        HomeCollector.maybeRearrange(base, nowMs, random)?.let { (next, ev) -> return CheckResult(next, ev, nowMs) }
+        HomeCollector.maybeUpgrade(base, nowMs, random)?.let { (next, ev) -> return CheckResult(next, ev, nowMs) }
         return CheckResult(base, null, nowMs)
-    }
-
-    fun scene(
-        inv: HomeInventory,
-        homeStartX: Int,
-        homeEndX: Int,
-        sleepSpotWidthPx: Int,
-        scale: Int,
-        blocked: List<IntRange> = emptyList(),
-    ): List<ZoneHomeItem> {
-        if (homeEndX <= homeStartX || scale <= 0) return emptyList()
-        val placed = HomeCollector.layout(inv, homeStartX, homeEndX, sleepSpotWidthPx, scale)
-        val final = if (blocked.isEmpty()) placed
-        else HomeCollector.pushAside(placed, blocked, homeEndX - sleepSpotWidthPx, scale)
-        return final.map { (item, x) -> ZoneHomeItem(item.kind, x) }
     }
 }
 
 /**
  * Android-free owner of the home inventory inside [PetEngine]: loads/saves it through callbacks
- * (string pref in the service), runs throttled [HomeScene.check]s and caches the drawable scene.
+ * (string pref in the service) and runs throttled [HomeScene.check]s.
  * Timestamps are wall-clock (epoch) ms, so the multi-day intervals survive reboots.
  */
 class HomeKeeper(
@@ -57,10 +37,7 @@ class HomeKeeper(
         private set
     private var lastCheckMs: Long = initial.second
 
-    private var sceneKey: List<Int>? = null
-    private var sceneCache: List<ZoneHomeItem> = emptyList()
-
-    /** Throttled find/rearrange check; persists every change. Returns the event, if any. */
+    /** Throttled find/upgrade check; persists every change. Returns the event, if any. */
     fun check(nowEpochMs: Long, random: Random): HomeEvent? {
         val r = HomeScene.check(inventory, lastCheckMs, nowEpochMs, random)
         val changed = r.inventory != inventory || r.checkedAtMs != lastCheckMs
@@ -70,39 +47,15 @@ class HomeKeeper(
         return r.event
     }
 
-    /** Test run: find something right now (or rearrange if [rearrange] and there are ≥ 2 items). */
-    fun forceEvent(nowEpochMs: Long, random: Random, rearrange: Boolean): HomeEvent? {
+    /** Test run: find something right now, or upgrade the next piece of furniture ([upgrade]). */
+    fun forceEvent(nowEpochMs: Long, random: Random, upgrade: Boolean): HomeEvent? {
         val base = if (inventory.createdAtMs == 0L) inventory.copy(createdAtMs = nowEpochMs) else inventory
-        val result: Pair<HomeInventory, HomeEvent>? = if (rearrange) {
-            if (base.items.size < 2) null else {
-                val slots = base.items.map { it.slot }
-                val shuffled = slots.drop(1) + slots.first()
-                val after = base.items.mapIndexed { i, it -> it.copy(slot = shuffled[i]) }.sortedBy { it.slot }
-                base.copy(items = after, lastRearrangeAtMs = nowEpochMs) to HomeEvent.Rearranged(base.items, after)
-            }
-        } else {
-            HomeCollector.find(base, nowEpochMs, random)
-        }
+        val result: Pair<HomeInventory, HomeEvent>? =
+            if (upgrade) HomeCollector.upgrade(base, nowEpochMs) else HomeCollector.find(base, nowEpochMs, random)
         result ?: return null
         inventory = result.first
         persist()
         return result.second
-    }
-
-    fun scene(homeStartX: Int, homeEndX: Int, sleepSpotWidthPx: Int, scale: Int, blocked: IntRange?): List<ZoneHomeItem> {
-        if (inventory.items.isEmpty()) return emptyList()
-        val key = listOf(
-            inventory.items.hashCode(), homeStartX, homeEndX, sleepSpotWidthPx, scale,
-            blocked?.first ?: 0, blocked?.last ?: -1
-        )
-        if (key != sceneKey) {
-            sceneKey = key
-            sceneCache = HomeScene.scene(
-                inventory, homeStartX, homeEndX, sleepSpotWidthPx, scale,
-                blocked = listOfNotNull(blocked?.takeIf { !it.isEmpty() })
-            )
-        }
-        return sceneCache
     }
 
     private fun persist() = save("$lastCheckMs|${inventory.serialize()}")

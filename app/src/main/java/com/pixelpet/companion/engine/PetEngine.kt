@@ -6,6 +6,7 @@ import com.pixelpet.companion.behaviors.BehaviorKeyframe
 import com.pixelpet.companion.behaviors.InvitationController
 import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
+import com.pixelpet.companion.behaviors.RoomBehaviors
 import com.pixelpet.companion.behaviors.RoutineBehaviors
 import com.pixelpet.companion.behaviors.SmallWinBehaviors
 import com.pixelpet.companion.behaviors.TiltBallController
@@ -90,6 +91,21 @@ class PetEngine(
     private var lookoutPurpose = LookoutPurpose.NONE
     private var lookoutUntilMs = 0L
     private var zoneEnteredAtMs = 0L
+    /** Last return home from the lookout (not app start): basis of the home dwell time. */
+    private var cameHomeThroughCameraAtMs = Long.MIN_VALUE / 2
+
+    // Point 7 rooms: the one room shown in the home zone and the room change through the room door.
+    private var currentRoom = PetRoom.LIVING
+    private var currentRoomReason = RoomPlanner.Reason.DEFAULT
+    private var roomEnteredAtMs = Long.MIN_VALUE / 2
+    private var roomInitialized = false
+    private var lastRoomPlanAtMs = Long.MIN_VALUE / 2
+    private var roomDoorTo: PetRoom? = null
+    private var roomDoorReason = RoomPlanner.Reason.DEFAULT
+    private var roomDoor: RoomDoorAnimator? = null
+    private var screenOffAtMs = Long.MIN_VALUE / 2
+    private var learnedRoomKey = Long.MIN_VALUE
+    private var learnedRoomCache: LearnedRoutine? = null
     private var zoneCrossingTo: PetZone? = null
     /** Non-portal crossing (tunnel, door, under, jump): walking to the camera until [crossingAnimator] runs. */
     private var crossingPlan: ZoneCrossingPlan? = null
@@ -473,7 +489,12 @@ class PetEngine(
                 hydrationTracker.onScreenStateChanged(screenOn, now)
                 onRoutineScreenPower(screenOn, now)
                 if (screenOn) wins.onScreenOn(epochClockMs()) else wins.onScreenOff(epochClockMs())
-                if (screenOn) screenOnAtMs = now
+                if (screenOn) {
+                    if (now - screenOffAtMs >= ROOM_SNAP_AFTER_OFF_MS && roomsActive()) snapRoom(now)
+                    screenOnAtMs = now
+                } else {
+                    screenOffAtMs = now
+                }
                 if (!screenOn) {
                     waypoints.clear()
                     pendingArrivalBehavior = null
@@ -1061,7 +1082,8 @@ class PetEngine(
                     hasCameraCutout = screen.hasCameraCutout,
                     season = SeasonAndHolidayResolver.resolveSeason(today),
                     holiday = SeasonAndHolidayResolver.resolveHoliday(today),
-                    quietMode = isQuietMode
+                    quietMode = isQuietMode,
+                    allow = ::roomAllows
                 )
                 if (next != null) {
                     startAmbientBehavior(next, now)
@@ -1122,7 +1144,7 @@ class PetEngine(
             }
 
             is PetQuickCommand.TestHome -> {
-                val event = home.forceEvent(epochClockMs(), random, command.rearrange)
+                val event = home.forceEvent(epochClockMs(), random, command.upgrade)
                 if (event == null) {
                     triggerEmote(PetEmote.QUESTION, now, 1_500L)
                     return
@@ -1134,6 +1156,12 @@ class PetEngine(
                     return
                 }
                 activeReaction = null
+                evaluateState(now)
+            }
+
+            is PetQuickCommand.TestRoom -> {
+                cancelPortalTransition()
+                testRoomChange(command.room, now)
                 evaluateState(now)
             }
 
@@ -1696,6 +1724,7 @@ class PetEngine(
         val baseZoneOverlay = buildZoneOverlaySnapshot(nowMs)
         if (state == PetState.ZONE_CROSSING) {
             crossingAnimator?.let { return buildCrossingSnapshot(it, nowMs, currentMood, baseZoneOverlay) }
+            roomDoor?.let { return buildRoomDoorSnapshot(it, nowMs, currentMood, baseZoneOverlay) }
         }
 
         if (isDragging) {
@@ -2252,6 +2281,7 @@ class PetEngine(
                     val isZoneSmooth = def.id == "lr_paper_plane" ||
                         def.id == "airplane_paper_plane" ||
                         def.id == "lr_soap_bubbles" ||
+                        def.id == RoomBehaviors.BATH_FOAM ||
                         def.id == "lr_butterfly_chase" ||
                         def.id == "idle_ladybug_encounter" ||
                         baseZoneOverlay.dustPuffs.isNotEmpty() ||
@@ -2459,7 +2489,7 @@ class PetEngine(
             else -> null
         }
 
-        val bubbles = if (def?.id == "lr_soap_bubbles") {
+        val bubbles = if (def?.id == "lr_soap_bubbles" || def?.id == RoomBehaviors.BATH_FOAM) {
             val startX = currentX + petSizePx * 0.95f
             val endX = (maxX + petSizePx * 0.8f).coerceAtLeast(startX + 6f)
             val pxUnit = (petSizePx / 24f).coerceAtLeast(1.5f)
@@ -2551,7 +2581,7 @@ class PetEngine(
             portalFlashAtCamera = portalFlash,
             dustPuffs = currentDustOverlayList(nowMs),
             ball = zoneBall,
-            homeItems = homeSceneItems()
+            room = buildRoomSnapshot(nowMs)
         )
     }
 
@@ -2831,6 +2861,9 @@ class PetEngine(
                 }
             }
         }
+
+        // Priority 5b-1: Room change through the room door (point 7)
+        if (runRoomChange(nowMs)) return
 
         // Priority 5b: Outfit Camera Portal Choreography
         if (portalPhase != OutfitPortalPhase.NONE) {
@@ -3266,6 +3299,7 @@ class PetEngine(
                 return
             }
 
+            if (maybeChangeRoom(nowMs)) return
             if (maybeRunHomeCheck(nowMs, nightActive)) return
             if (maybeStartCasualLookout(nowMs, nightActive)) return
 
@@ -3295,7 +3329,8 @@ class PetEngine(
                 holiday = currentHoliday,
                 quietMode = isQuietMode,
                 weatherCondition = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL,
-                dayKey = today.year * 1000 + today.dayOfYear
+                dayKey = today.year * 1000 + today.dayOfYear,
+                allow = ::roomAllows
             )
             if (nextBehavior != null) {
                 startAmbientBehavior(nextBehavior, nowMs)
@@ -3394,6 +3429,7 @@ class PetEngine(
         zoneCrossingTo = null
         crossingPlan = null
         crossingAnimator = null
+        abortRoomChange()
     }
 
     private fun canStartPortalTransition(): Boolean =
@@ -3589,6 +3625,12 @@ class PetEngine(
         if (def.id == "portal_curiosity_pull") {
             val pool = PortalBehavior.RANDOM_MYSTERY_PROPS
             activeMysteryProp = pool[random.nextInt(pool.size)]
+        }
+
+        // Point 7: room activities happen at their piece of furniture.
+        furnitureFor(def.id)?.let(::furnitureStandX)?.let { spotX ->
+            startBehaviorAt(def, spotX, if (spotX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
+            return
         }
 
         val needsCameraEdge = def.requiresCameraCutout ||
@@ -3954,6 +3996,7 @@ class PetEngine(
     private fun awayFromCameraDirection(): PetDirection = geometry.awayFromCameraDirection()
 
     private fun enterZone(zone: PetZone, nowMs: Long) {
+        if (zone == PetZone.HOME && currentZone == PetZone.LOOKOUT) cameHomeThroughCameraAtMs = nowMs
         currentZone = zone
         zoneEnteredAtMs = nowMs
         if (zone == PetZone.HOME) {
@@ -3985,7 +4028,9 @@ class PetEngine(
         if (settings.homebaseTriggersEnabled &&
             !nightActive &&
             !isQuietMode &&
-            (nowMs - lastUserActivityAtMs) <= CLOCK_CHECK_RECENT_USE_MS
+            (nowMs - lastUserActivityAtMs) <= CLOCK_CHECK_RECENT_USE_MS &&
+            // Anti-hectic: just came home through the camera → skip this hour's clock check.
+            !(currentZone == PetZone.HOME && nowMs - cameHomeThroughCameraAtMs < MIN_HOME_DWELL_MS)
         ) {
             clockCheckPending = true
         }
@@ -4006,6 +4051,7 @@ class PetEngine(
         if (!canStartPortalTransition() ||
             portalPhase != OutfitPortalPhase.NONE ||
             zoneCrossingTo != null ||
+            roomDoorTo != null ||
             tiltBall.isActive ||
             zeroG.isActive ||
             miniVisitor.isActive ||
@@ -4093,6 +4139,8 @@ class PetEngine(
             lookoutPurpose == LookoutPurpose.LIVE_CHIP
         val busy = activeBehavior != null && nowMs < behaviorEndsAtMs
         if (busy && !urgent) return false
+        // Anti-hectic: casual/clock visits leave home only after a minimum stay (urgent reasons always may).
+        if (!urgent && currentZone == PetZone.HOME && nowMs - cameHomeThroughCameraAtMs < MIN_HOME_DWELL_MS) return false
 
         startZoneCrossing(desired, nowMs)
         state = crossingStartState()
@@ -4339,9 +4387,9 @@ class PetEngine(
         return startRoutineBehavior(SmallWinBehaviors.idFor(win), nowMs)
     }
 
-    // ------------------------------------------------------------------ own home (point 4)
+    // ------------------------------------------------------------------ own home (point 4 → jar & upgrades, point 7)
 
-    /** Idle at home: throttled find/rearrange check (wall clock), plays the matching behavior. */
+    /** Idle at home: throttled find/upgrade check (wall clock), plays the matching behavior. */
     private fun maybeRunHomeCheck(nowMs: Long, nightActive: Boolean): Boolean {
         if (!geometry.hasHomeZone() ||
             currentZone != PetZone.HOME ||
@@ -4355,24 +4403,18 @@ class PetEngine(
         return startHomeEvent(event, nowMs)
     }
 
+    /** Find → the pet carries it to the treasure jar (living room); upgrade → admires the improved piece. */
     private fun startHomeEvent(event: HomeEvent, nowMs: Long): Boolean {
         val id = when (event) {
             is HomeEvent.Found -> ZoneBehaviors.HOME_FIND
-            is HomeEvent.Rearranged -> ZoneBehaviors.HOME_REARRANGE
+            is HomeEvent.Upgraded -> ZoneBehaviors.HOME_UPGRADE
         }
         val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
-        val items = homeSceneItems()
-        if (items.isEmpty()) return false
-        val scale = homeItemScale()
-        val item = when (event) {
-            is HomeEvent.Found -> {
-                val index = home.inventory.items.sortedBy { it.slot }.indexOfFirst { it.slot == event.item.slot }
-                items.getOrNull(index) ?: items.last()
-            }
-            is HomeEvent.Rearranged -> items[items.size / 2]
+        val piece = when (event) {
+            is HomeEvent.Found -> RoomFurniture.JAR
+            is HomeEvent.Upgraded -> RoomFurniture.pieceForStep(event.step)
         }
-        val centerX = item.x + item.kind.widthPx * scale / 2f
-        val targetX = (centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+        val targetX = piece?.let { furnitureStandX(it) } ?: currentX
         activeBehavior = null
         startBehaviorAt(def, targetX, if (targetX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
         quietAtCameraSinceMs = nowMs
@@ -4380,17 +4422,307 @@ class PetEngine(
         return true
     }
 
-    /** px per item pixel; rounded up so the layout never packs items tighter than they are drawn. */
-    private fun homeItemScale(): Int = ceil(petSizePx / 24f).toInt().coerceAtLeast(2)
+    // ------------------------------------------------------------------ rooms (point 7)
 
-    /** Items between the home's left edge and the sleeping spot at the camera, pushed past notification icons. */
-    private fun homeSceneItems(): List<ZoneHomeItem> {
-        if (!geometry.hasHomeZone() || home.inventory.items.isEmpty()) return emptyList()
-        val start = geometry.homeZoneBaseMinX().toInt()
-        val end = (geometry.homeZoneMaxX() + petSizePx).toInt()
-        val iconsEnd = geometry.homeZoneMinX().toInt()
-        val blocked = if (iconsEnd > start) start until iconsEnd else null
-        return home.scene(start, end, petSizePx, homeItemScale(), blocked)
+    /** Rooms need the home zone and enough room for the pet plus the room door left of the camera. */
+    private fun roomsActive(): Boolean =
+        geometry.hasHomeZone() &&
+            geometry.homeZoneMaxX() - geometry.homeZoneBaseMinX() >= RoomDoorAnimator.neededWidth(petSizePx.toFloat())
+
+    /** Room shown right now: during a room change the old one until the pet is inside the door. */
+    private fun displayedRoom(nowMs: Long): PetRoom =
+        roomDoor?.let { if (it.frame(nowMs).showNewRoom) it.to else it.from } ?: currentRoom
+
+    private fun roomUnit(): Float = petSizePx / 24f
+
+    private fun roomLayout(room: PetRoom): List<PlacedFurniture> = RoomLayout.place(
+        room = room,
+        stripStart = geometry.homeZoneBaseMinX(),
+        stripEnd = geometry.homeZoneMaxX() + petSizePx,
+        blockedUntilX = geometry.homeZoneMinX(),
+        unit = roomUnit()
+    )
+
+    /** Pet x in front of [piece] when it is shown in the current room, else null. */
+    private fun furnitureStandX(piece: RoomFurniture): Float? {
+        if (!roomsActive() || currentZone != PetZone.HOME || piece.room != currentRoom) return null
+        val placed = roomLayout(currentRoom).firstOrNull { it.piece == piece } ?: return null
+        return (placed.centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+    }
+
+    private fun learnedRoutineForRooms(): LearnedRoutine? {
+        val (d, h, _) = routineClock()
+        val key = d.toEpochDay() * 24 + h
+        if (key != learnedRoomKey) {
+            learnedRoomKey = key
+            learnedRoomCache = runCatching { routine.learned(d, h) }.getOrNull()
+        }
+        return learnedRoomCache
+    }
+
+    private fun wantedRoom(): RoomPlanner.Choice {
+        val (h, m) = timeOfDayProvider()
+        val learned = learnedRoutineForRooms()
+        val today = dateProvider()
+        return RoomPlanner.choose(
+            RoomPlanner.Input(
+                hour = h,
+                minute = m,
+                wakeClockMin = learned?.wakeClockMin,
+                bedClockMin = learned?.bedClockMin,
+                app = appCategory,
+                weather = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL,
+                dayKey = today.year * 1000 + today.dayOfYear
+            )
+        )
+    }
+
+    /** Without the pet watching (first start, screen off for a while): the room just is the right one. */
+    private fun snapRoom(nowMs: Long) {
+        val choice = wantedRoom()
+        currentRoom = choice.room
+        currentRoomReason = choice.reason
+        roomEnteredAtMs = nowMs
+        roomInitialized = true
+    }
+
+    /**
+     * Idle at home: changes the room through the room door when the wanted room differs and the pet has
+     * stayed long enough (anti-hectic: [MIN_ROOM_DWELL_MS], app reasons [MIN_ROOM_DWELL_APP_MS]).
+     */
+    private fun maybeChangeRoom(nowMs: Long): Boolean {
+        if (!roomsActive()) return false
+        if (!roomInitialized) {
+            snapRoom(nowMs)
+            return false
+        }
+        if (currentZone != PetZone.HOME || nowMs - lastRoomPlanAtMs < ROOM_PLAN_INTERVAL_MS) return false
+        lastRoomPlanAtMs = nowMs
+        val choice = wantedRoom()
+        if (choice.room == currentRoom) {
+            currentRoomReason = choice.reason
+            return false
+        }
+        val dwell = if (choice.reason == RoomPlanner.Reason.APP) MIN_ROOM_DWELL_APP_MS else MIN_ROOM_DWELL_MS
+        if (nowMs - roomEnteredAtMs < dwell || !canStartPortalTransition() || !canRunHomebaseTrigger(nowMs)) return false
+        startRoomChange(choice.room, choice.reason, nowMs)
+        return true
+    }
+
+    private fun startRoomChange(to: PetRoom, reason: RoomPlanner.Reason, nowMs: Long) {
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+        roomDoorTo = to
+        roomDoorReason = reason
+        roomDoor = null
+        val edgeX = cameraEdgeX()
+        if (abs(currentX - edgeX) > 6f) {
+            scheduleSmoothPathTo(edgeX, statusBarAnchorY(), towardCameraDirection())
+            state = PetState.MOVING_TO_TARGET
+        } else {
+            startRoomDoorAnimator(nowMs)
+            state = PetState.ZONE_CROSSING
+        }
+    }
+
+    private fun startRoomDoorAnimator(nowMs: Long) {
+        val to = roomDoorTo ?: return
+        val s = screen
+        currentX = cameraEdgeX()
+        currentY = statusBarAnchorY()
+        roomDoor = RoomDoorAnimator(
+            from = currentRoom,
+            to = to,
+            g = RoomDoorAnimator.Geometry(
+                restX = currentX,
+                anchorY = statusBarAnchorY(),
+                floorY = statusBarFloorY(),
+                petSize = petSizePx.toFloat(),
+                homeMinX = geometry.homeZoneMinX(),
+                holeLeft = s.cameraCutoutLeftPx.toFloat(),
+                holeRight = s.cameraCutoutRightPx.toFloat(),
+                holeBottom = s.cameraCutoutBottomPx.toFloat()
+            ),
+            startMs = nowMs
+        )
+    }
+
+    /** Evaluate-state step for a running room change; true while it owns the pet. */
+    private fun runRoomChange(nowMs: Long): Boolean {
+        if (roomDoorTo == null) return false
+        if (roomDoor == null) {
+            if (waypoints.isNotEmpty()) {
+                state = PetState.MOVING_TO_TARGET
+                return true
+            }
+            startRoomDoorAnimator(nowMs)
+        }
+        val anim = roomDoor ?: return false
+        if (anim.takeDustCue(nowMs)) emitDustBurst(anim.dustCenterX, statusBarFloorY(), 4, 0f, nowMs)
+        if (!anim.isDone(nowMs)) {
+            state = PetState.ZONE_CROSSING
+            return true
+        }
+        finishRoomChange(nowMs)
+        return false
+    }
+
+    private fun finishRoomChange(nowMs: Long) {
+        val anim = roomDoor
+        val to = roomDoorTo ?: return
+        currentRoom = to
+        currentRoomReason = roomDoorReason
+        roomEnteredAtMs = nowMs
+        roomDoor = null
+        roomDoorTo = null
+        if (anim != null) currentX = anim.standX
+        currentY = statusBarAnchorY()
+        direction = PetDirection.RIGHT
+        idleRestUntilMs = nowMs + 1_200L
+        startRoomArrival(nowMs)
+    }
+
+    /** Room specials right after coming in: teeth in the morning bath, umbrella on a rainy balcony, a look around. */
+    private fun startRoomArrival(nowMs: Long) {
+        if (isQuietMode) return
+        val (id, piece) = when {
+            currentRoom == PetRoom.BATH && currentRoomReason == RoomPlanner.Reason.MORNING ->
+                "act_morning_brush_teeth" to RoomFurniture.SINK
+            currentRoom == PetRoom.BALCONY && currentWeather == WeatherCondition.RAIN && settings.liveWeatherEnabled ->
+                (if (random.nextBoolean()) "weather_rain_umbrella_blue" else "weather_rain_umbrella_red") to RoomFurniture.RAILING
+            else -> RoomBehaviors.ROOM_ARRIVE_LOOK to null
+        }
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = true)
+            ?: director.getBehaviorById(RoomBehaviors.ROOM_ARRIVE_LOOK, nowMs, respectCooldown = false)
+            ?: return
+        val targetX = piece?.let { furnitureStandX(it) } ?: currentX
+        startBehaviorAt(def, targetX, if (targetX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
+    }
+
+    /** A screen-off or cancel in the middle of a room change: the pet simply is in the new room. */
+    private fun abortRoomChange() {
+        val to = roomDoorTo ?: return
+        if (roomDoor != null) {
+            currentRoom = to
+            currentRoomReason = roomDoorReason
+            roomEnteredAtMs = clockMs()
+        }
+        roomDoor = null
+        roomDoorTo = null
+    }
+
+    /** Room filter for idle picks (null room = the pet is at the lookout). */
+    private fun roomAllows(id: String): Boolean =
+        BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())
+
+    /** Room-bound activities happen at their piece of furniture. */
+    private fun furnitureFor(id: String): RoomFurniture? = when (id) {
+        RoomBehaviors.BATH_FOAM, "lr_soap_bubbles" -> RoomFurniture.BATHTUB
+        "act_morning_brush_teeth" -> RoomFurniture.SINK
+        RoomBehaviors.KITCHEN_FRIDGE -> RoomFurniture.FRIDGE
+        "lr_cooking" -> RoomFurniture.STOVE
+        "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee" -> RoomFurniture.TABLE
+        RoomBehaviors.BALCONY_DECKCHAIR, "act_sunglasses_chill" -> RoomFurniture.DECKCHAIR
+        "lr_watering_plant" -> RoomFurniture.FLOWER_BOX
+        "lr_telescope", "act_look_binoculars" -> RoomFurniture.RAILING
+        "lr_armchair_tv", "act_gaming_handheld" -> RoomFurniture.SOFA
+        "act_evening_candle" -> RoomFurniture.NIGHT_LAMP
+        "act_stretch_yawn" -> RoomFurniture.BED
+        else -> null
+    }
+
+    private fun buildRoomSnapshot(nowMs: Long): ZoneRoomSnapshot? {
+        if (!roomsActive()) return null
+        val room = displayedRoom(nowMs)
+        val steps = home.inventory.upgradeSteps
+        val activeId = activeBehavior?.id
+        val furniture = roomLayout(room).map { placed ->
+            ZoneFurniture(
+                piece = placed.piece,
+                x = placed.x,
+                level = RoomFurniture.levelFor(placed.piece, steps),
+                open = placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE
+            )
+        }
+        val (h, _) = timeOfDayProvider()
+        val evening = h >= 20 || h < 6
+        val sky = if (room != PetRoom.BALCONY) {
+            RoomSky.NONE
+        } else {
+            val weather = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL
+            when {
+                weather == WeatherCondition.RAIN || weather == WeatherCondition.THUNDERSTORM -> RoomSky.RAIN
+                evening -> RoomSky.STARS
+                weather == WeatherCondition.CLEAR_SUN -> RoomSky.SUN
+                else -> RoomSky.NONE
+            }
+        }
+        val door = roomDoor?.frame(nowMs)?.door
+        val nightLight = room == PetRoom.BEDROOM && evening
+        val bathFoam = room == PetRoom.BATH && activeId == RoomBehaviors.BATH_FOAM
+        // Only animated rooms tick (sky, glow, foam); a still room keeps the overlay from redrawing.
+        val animated = sky != RoomSky.NONE || nightLight || bathFoam
+        return ZoneRoomSnapshot(
+            room = room,
+            furniture = furniture,
+            unit = roomUnit(),
+            jarItems = home.inventory.items.sortedBy { it.foundAtMs }.map { it.kind },
+            sky = sky,
+            nightLight = nightLight,
+            bathFoam = bathFoam,
+            tick = if (animated) ((nowMs / 160L) % 10_000L).toInt() else 0,
+            door = door,
+            stripLeft = geometry.homeZoneBaseMinX(),
+            stripRight = geometry.homeZoneMaxX() + petSizePx
+        )
+    }
+
+    private fun buildRoomDoorSnapshot(
+        anim: RoomDoorAnimator,
+        nowMs: Long,
+        mood: DailyMood,
+        baseZoneOverlay: ZoneOverlaySnapshot
+    ): PetRenderSnapshot {
+        val f = anim.frame(nowMs)
+        return PetRenderSnapshot(
+            xPx = f.x,
+            yPx = f.y,
+            alphaMultiplier = 1f,
+            visible = true,
+            touchable = false,
+            loopMode = LoopMode.MOVING_60_FPS,
+            frameIntervalMs = 16L,
+            direction = f.direction,
+            appearance = withActiveOutfit(PetAppearance(pose = f.pose, emotion = f.emotion)),
+            state = PetState.ZONE_CROSSING,
+            activeBehaviorId = "room_door_${anim.to.name.lowercase()}",
+            dailyMood = mood,
+            isNapMode = isNapMode,
+            weatherCondition = currentWeather,
+            zoneOverlay = baseZoneOverlay,
+            cameraClip = f.clip
+        )
+    }
+
+    /** Test run from the calibration card: change to [room] now (ignores dwell times). */
+    private fun testRoomChange(room: PetRoom, nowMs: Long) {
+        if (!roomsActive()) {
+            triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
+            return
+        }
+        if (!roomInitialized) snapRoom(nowMs)
+        if (room == currentRoom || currentZone != PetZone.HOME || !canStartPortalTransition() ||
+            zoneCrossingTo != null || roomDoorTo != null
+        ) {
+            currentRoom = room
+            currentRoomReason = RoomPlanner.Reason.DEFAULT
+            roomEnteredAtMs = nowMs
+            triggerEmote(PetEmote.STAR, nowMs, 1_800L)
+            return
+        }
+        activeReaction = null
+        startRoomChange(room, RoomPlanner.Reason.DEFAULT, nowMs)
     }
 
     private fun onNotificationIconPosted(packageName: String, nowMs: Long) {
@@ -4570,6 +4902,14 @@ class PetEngine(
     companion object {
         /** After a usual-time first screen-on, the next unlock within this window gets the morning greeting. */
         private const val ROUTINE_GREETING_WINDOW_MS = 10L * 60_000L
+        /** Minimum time at home before a non-urgent (casual/clock) visit to the lookout. */
+        const val MIN_HOME_DWELL_MS = 2L * 60_000L
+        /** Point 7: minimum stay in a room (anti-hectic); app-driven rooms (delivery → kitchen) may switch sooner. */
+        const val MIN_ROOM_DWELL_MS = 10L * 60_000L
+        const val MIN_ROOM_DWELL_APP_MS = 90_000L
+        const val ROOM_PLAN_INTERVAL_MS = 20_000L
+        /** Screen off at least this long → the room is simply the right one again when the pet is seen next. */
+        const val ROOM_SNAP_AFTER_OFF_MS = 5L * 60_000L
         /** After screen-on the idle loop leaves a due alarm win to the unlock for this long. */
         private const val WIN_UNLOCK_GRACE_MS = 20_000L
         // Two zones (home / lookout)

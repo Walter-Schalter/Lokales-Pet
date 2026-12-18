@@ -12,7 +12,14 @@ import com.pixelpet.companion.engine.PetSpriteProvider
 import com.pixelpet.companion.engine.SpriteRenderer
 import com.pixelpet.companion.engine.ZoneOverlaySnapshot
 import com.pixelpet.companion.engine.ZoneWeatherEffect
+import com.pixelpet.companion.engine.HomeItemKind
+import com.pixelpet.companion.engine.RoomDoorAnimator
+import com.pixelpet.companion.engine.RoomFurniture
+import com.pixelpet.companion.engine.RoomSky
+import com.pixelpet.companion.engine.ZoneRoomDoor
+import com.pixelpet.companion.engine.ZoneRoomSnapshot
 import com.pixelpet.companion.sprites.HomeItemSprites
+import com.pixelpet.companion.sprites.RoomSprites
 import com.pixelpet.companion.sprites.PetPalette
 import kotlin.math.roundToInt
 
@@ -110,15 +117,8 @@ class StatusBarZoneOverlayView(
         val topBase = (petFloorYPx - petSizePx).coerceAtLeast(0f)
         val zoneSpan = (maxZoneXPx + petSizePx - minZoneXPx).coerceAtLeast(petSizePx.toFloat())
 
-        // 0. Own home (point 4): collected items standing on the floor, behind everything else.
-        for (item in zoneOverlay.homeItems) {
-            for (p in HomeItemSprites.pixels(item.kind)) {
-                pixelPaint.color = PetPalette.charToColor(p.ch)
-                val left = item.x + p.dx * px
-                val bottom = petFloorYPx - p.dyFromFloor * px
-                canvas.drawRect(left, bottom - px, left + px, bottom, pixelPaint)
-            }
-        }
+        // 0. The room in the home zone (point 7): sky, furniture, treasure jar, room door – behind everything.
+        zoneOverlay.room?.let { drawRoom(canvas, it) }
 
         // 1. Portal flash at camera lens edge
         if (zoneOverlay.portalFlashAtCamera) {
@@ -398,6 +398,143 @@ class StatusBarZoneOverlayView(
                 canvas.drawRect(g.cameraLeftX - pad, y, g.cameraRightX + pad, y + w, pixelPaint)
             }
             vertical(CalibrationLine.RIGHT_ZONE_END, g.rightZoneEndX, PetPalette.WARM_RED)
+        }
+    }
+
+    // ------------------------------------------------------------------ point 7: rooms
+
+    /** Main colour of a collected item (its most common non-outline pixel), for the treasure jar. */
+    private val jarItemColors = HashMap<HomeItemKind, Int>()
+
+    private fun jarColor(kind: HomeItemKind): Int = jarItemColors.getOrPut(kind) {
+        val ch = HomeItemSprites.pixels(kind).map { it.ch }.filter { it != '#' }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 'Y'
+        PetPalette.charToColor(ch)
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
+    private fun drawRoom(canvas: Canvas, room: ZoneRoomSnapshot) {
+        val u = room.unit.coerceAtLeast(1f)
+        val floor = petFloorYPx
+        val tick = room.tick
+
+        // Balcony sky behind the furniture.
+        val span = (room.stripRight - room.stripLeft).coerceAtLeast(u)
+        when (room.sky) {
+            RoomSky.SUN -> {
+                val cx = room.stripLeft + span * 0.22f
+                val cy = floor - 19f * u
+                pixelPaint.color = PetPalette.HONEY_YELLOW
+                canvas.drawRect(cx - u, cy - u, cx + 2f * u, cy + 2f * u, pixelPaint)
+                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, if ((tick / 4) % 2 == 0) 200 else 110)
+                canvas.drawRect(cx, cy - 3f * u, cx + u, cy - 2f * u, pixelPaint)
+                canvas.drawRect(cx, cy + 3f * u, cx + u, cy + 4f * u, pixelPaint)
+                canvas.drawRect(cx - 3f * u, cy, cx - 2f * u, cy + u, pixelPaint)
+                canvas.drawRect(cx + 3f * u, cy, cx + 4f * u, cy + u, pixelPaint)
+            }
+            RoomSky.RAIN -> {
+                pixelPaint.color = PetPalette.ICE_BLUE
+                for (i in 0 until 7) {
+                    val x = room.stripLeft + ((i * 0.17f + 0.05f) % 0.96f) * span
+                    val y = floor - 22f * u + ((tick * 2 + i * 7) % 20) * u
+                    canvas.drawRect(x, y, x + u * 0.7f, y + 1.6f * u, pixelPaint)
+                }
+            }
+            RoomSky.STARS -> {
+                for (i in 0 until 6) {
+                    val x = room.stripLeft + ((i * 0.23f + 0.07f) % 0.95f) * span
+                    val y = floor - (14f + (i * 5) % 9) * u
+                    val bright = (tick / 5 + i) % 3 != 0
+                    pixelPaint.color = if (bright) PetPalette.HONEY_YELLOW else withAlpha(PetPalette.BODY_CREAM, 120)
+                    canvas.drawRect(x, y, x + u, y + u, pixelPaint)
+                }
+            }
+            RoomSky.NONE -> Unit
+        }
+
+        for (f in room.furniture) {
+            // Warm glow of the night light, behind the lamp.
+            if (room.nightLight && f.piece == RoomFurniture.NIGHT_LAMP) {
+                val cx = f.x + f.piece.widthPx * u / 2f
+                val top = floor - f.piece.heightPx * u
+                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, if ((tick / 6) % 2 == 0) 70 else 55)
+                canvas.drawRect(cx - 5f * u, top - 2f * u, cx + 5f * u, top + 5f * u, pixelPaint)
+                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, 45)
+                canvas.drawRect(cx - 7f * u, top, cx + 7f * u, top + 3f * u, pixelPaint)
+            }
+            for (p in RoomSprites.pixels(f.piece, f.level, f.open)) {
+                pixelPaint.color = PetPalette.charToColor(p.ch)
+                val left = f.x + p.dx * u
+                val bottom = floor - p.dyFromFloor * u
+                canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
+            }
+            if (f.piece == RoomFurniture.JAR && room.jarItems.isNotEmpty()) {
+                // Each find fills three cells of the jar, bottom first: it visibly gets fuller.
+                room.jarItems.forEachIndexed { i, kind ->
+                    pixelPaint.color = jarColor(kind)
+                    for (c in 0 until 3) {
+                        val (dx, dy) = RoomSprites.JAR_CELLS.getOrNull(i * 3 + c) ?: continue
+                        val left = f.x + dx * u
+                        val bottom = floor - dy * u
+                        canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
+                    }
+                }
+            }
+            if (room.bathFoam && f.piece == RoomFurniture.BATHTUB) {
+                val top = floor - f.piece.heightPx * u
+                for (i in 1 until f.piece.widthPx - 1 step 2) {
+                    val bob = if ((tick / 3 + i) % 4 == 0) u else 0f
+                    pixelPaint.color = PetPalette.BODY_CREAM
+                    canvas.drawRect(f.x + i * u, top - 1.5f * u - bob, f.x + (i + 2) * u, top + 0.5f * u, pixelPaint)
+                    pixelPaint.color = PetPalette.ICE_BLUE
+                    canvas.drawRect(f.x + (i + 1) * u, top - 1.5f * u - bob, f.x + (i + 1.6f) * u, top - 0.9f * u - bob, pixelPaint)
+                }
+            }
+        }
+
+        room.door?.let { drawRoomDoor(canvas, it, u) }
+    }
+
+    /** The single room door left of the camera: posts, lintel, dark opening and one leaf swinging out to the left. */
+    private fun drawRoomDoor(canvas: Canvas, door: ZoneRoomDoor, u: Float) {
+        val sc = door.scale.coerceIn(0f, 1f)
+        if (sc <= 0.01f) return
+        val height = RoomDoorAnimator.DOOR_HEIGHT_UNITS * u * sc
+        val bottom = door.floorYPx
+        val top = bottom - height
+        val post = RoomDoorAnimator.POST_UNITS * u
+        val left = door.leftPx
+        val right = door.rightPx
+        // Frame
+        pixelPaint.color = PetPalette.OUTLINE
+        canvas.drawRect(left, top, right, bottom, pixelPaint)
+        pixelPaint.color = PetPalette.WARM_WOOD
+        canvas.drawRect(left + u * 0.5f, top + u * 0.5f, left + post, bottom, pixelPaint)
+        canvas.drawRect(right - post, top + u * 0.5f, right - u * 0.5f, bottom, pixelPaint)
+        canvas.drawRect(left + u * 0.5f, top + u * 0.5f, right - u * 0.5f, top + 1.5f * u, pixelPaint)
+        // Opening: dark inside, the closed part of the leaf covers it from the left.
+        val openL = left + post
+        val openR = right - post
+        val openTop = top + 1.5f * u
+        val openness = door.openness.coerceIn(0f, 1f)
+        pixelPaint.color = PetPalette.OUTLINE
+        canvas.drawRect(openL, openTop, openR, bottom, pixelPaint)
+        val leafW = (openR - openL) * (1f - openness)
+        if (leafW > 0.5f) {
+            pixelPaint.color = PetPalette.WARM_ORANGE
+            canvas.drawRect(openL, openTop, openL + leafW, bottom, pixelPaint)
+            pixelPaint.color = PetPalette.HONEY_YELLOW
+            val knobY = openTop + (bottom - openTop) * 0.55f
+            canvas.drawRect(openL + leafW - 1.2f * u, knobY, openL + leafW - 0.4f * u, knobY + 0.8f * u, pixelPaint)
+        }
+        // Swung-out leaf in front of the left post.
+        val outW = 3f * u * openness
+        if (outW > 0.5f) {
+            pixelPaint.color = PetPalette.OUTLINE
+            canvas.drawRect(left - outW - u * 0.5f, openTop, left, bottom, pixelPaint)
+            pixelPaint.color = PetPalette.WARM_ORANGE
+            canvas.drawRect(left - outW, openTop + u * 0.5f, left - u * 0.5f, bottom, pixelPaint)
         }
     }
 }

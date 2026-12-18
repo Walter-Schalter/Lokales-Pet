@@ -7,13 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-/** Roadmap point 4, part 3: throttled checks and drawable home scene. */
+/** Roadmap points 4 + 7: throttled checks bring finds (jar) and furniture upgrades. */
 class HomeSceneTest {
 
     private val hour = 3_600_000L
-
-    private fun inv(vararg kinds: HomeItemKind) =
-        HomeInventory(items = kinds.mapIndexed { i, k -> HomeItem(k, i, 0L) }, createdAtMs = 1L)
 
     @Test
     fun firstCheckStampsCreationAndIsThrottled() {
@@ -42,24 +39,17 @@ class HomeSceneTest {
     }
 
     @Test
-    fun sceneKeepsSleepSpotFreeAndAvoidsBlockedRanges() {
-        val home = inv(HomeItemKind.PEBBLE, HomeItemKind.SHELL, HomeItemKind.KEY)
-        val scale = 2
-        val plain = HomeScene.scene(home, 0, 100, 30, scale)
-        assertEquals(3, plain.size)
-        plain.forEach { assertTrue(it.x + it.kind.widthPx * scale <= 70) }
-        val blocked = listOf(5..20)
-        val pushed = HomeScene.scene(home, 0, 100, 30, scale, blocked)
-        pushed.forEach { z ->
-            val r = z.x until z.x + z.kind.widthPx * scale
-            assertTrue("overlap at ${z.x}", r.last < 5 || r.first > 20)
-            assertTrue(r.last < 70)
+    fun checksOverMonthsAlsoUpgradeFurniture() {
+        val rnd = Random(3)
+        var inv = HomeInventory()
+        var last = 0L
+        var upgrades = 0
+        for (h in 0 until 24 * 120) {
+            val r = HomeScene.check(inv, last, 1L + h * hour, rnd)
+            inv = r.inventory; last = r.checkedAtMs
+            if (r.event is HomeEvent.Upgraded) upgrades++
         }
-    }
-
-    @Test
-    fun degenerateZoneDrawsNothing() {
-        assertTrue(HomeScene.scene(inv(HomeItemKind.PEBBLE), 50, 50, 0, 2).isEmpty())
-        assertTrue(HomeScene.scene(inv(HomeItemKind.PEBBLE), 0, 100, 0, 0).isEmpty())
+        assertEquals(upgrades, inv.upgradeSteps)
+        assertTrue("upgrades=$upgrades", upgrades in 4..24)
     }
 }

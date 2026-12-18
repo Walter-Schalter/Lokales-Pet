@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-/** Roadmap point 4: collecting, rearranging, layout and pushing items aside – no needs, no penalties. */
+/** Roadmap points 4 + 7: collecting finds for the treasure jar and slow furniture upgrades – no needs, no penalties. */
 class HomeCollectionTest {
 
     private val day = 24 * 3_600_000L
@@ -19,7 +19,7 @@ class HomeCollectionTest {
         for (h in 0 until days * 24) {
             val now = 1L + h * 3_600_000L
             HomeCollector.maybeFind(inv, now, rnd)?.let { inv = it.first }
-            HomeCollector.maybeRearrange(inv, now, rnd)?.let { inv = it.first }
+            HomeCollector.maybeUpgrade(inv, now, rnd)?.let { inv = it.first }
         }
         return inv
     }
@@ -49,17 +49,18 @@ class HomeCollectionTest {
     }
 
     @Test
-    fun rearrangeChangesOrderButKeepsItems() {
-        val inv = HomeInventory(
-            items = listOf(HomeItem(HomeItemKind.LEAF, 0, 1), HomeItem(HomeItemKind.SHELL, 1, 2), HomeItem(HomeItemKind.KEY, 2, 3)),
-            createdAtMs = 1L,
-        )
-        val result = (0 until 500).firstNotNullOfOrNull { HomeCollector.maybeRearrange(inv, 30 * day, Random(it)) }
-        assertNotNull(result)
-        val after = result!!.first
-        assertEquals(inv.items.map { it.kind }.toSet(), after.items.map { it.kind }.toSet())
-        assertTrue(inv.items.sortedBy { it.slot }.map { it.kind } != after.items.map { it.kind })
-        assertNull(HomeCollector.maybeRearrange(after, 31 * day, Random(0)))
+    fun upgradesComeSlowlyOneStepAtATimeAndStopAtTheTop() {
+        val inv = HomeInventory(createdAtMs = 1L)
+        assertNull("not during settle-in", HomeCollector.maybeUpgrade(inv, 1L + 3_600_000L, Random(1)))
+        val first = (0 until 500).firstNotNullOfOrNull { HomeCollector.maybeUpgrade(inv, 2 * day, Random(it)) }
+        assertNotNull(first)
+        val after = first!!.first
+        assertEquals(1, after.upgradeSteps)
+        assertEquals(1, first.second.step)
+        repeat(100) { assertNull(HomeCollector.maybeUpgrade(after, 2 * day + 4 * day, Random(it))) }
+        val maxed = HomeInventory(createdAtMs = 1L, upgradeSteps = RoomFurniture.MAX_UPGRADE_STEPS)
+        assertNull(HomeCollector.upgrade(maxed, 100 * day))
+        assertTrue(simulate(30, 5).upgradeSteps in 1..6)
     }
 
     @Test
@@ -73,18 +74,13 @@ class HomeCollectionTest {
     }
 
     @Test
-    fun layoutKeepsSleepSpotFreeAndPushAsideAvoidsIcons() {
-        val inv = HomeInventory(items = (0 until 8).map { HomeItem(HomeItemKind.SHELL, it, 0) })
-        val placed = HomeCollector.layout(inv, homeStartX = 100, homeEndX = 300, sleepSpotWidthPx = 80, scale = 3)
-        assertTrue(placed.isNotEmpty())
-        placed.forEach { (item, x) -> assertTrue(x >= 100 && x + item.kind.widthPx * 3 <= 220) }
-        val blocked = listOf(110..140)
-        val moved = HomeCollector.pushAside(placed, blocked, maxX = 220, scale = 3)
-        moved.forEach { (item, x) ->
-            val r = x until x + item.kind.widthPx * 3
-            assertTrue(r.last < 110 || r.first > 140)
-            assertTrue(r.last < 220)
-        }
-        for (i in 1 until moved.size) assertTrue(moved[i].second >= moved[i - 1].second + moved[i - 1].first.kind.widthPx * 3)
+    fun oldPoint4DataStillLoads() {
+        val p = HomeInventory.parse("v1;5;6;7;LEAF,0,1;SHELL,2,3")
+        assertEquals(5L, p.createdAtMs)
+        assertEquals(0, p.upgradeSteps)
+        assertEquals(listOf(HomeItemKind.LEAF, HomeItemKind.SHELL), p.items.map { it.kind })
+        val v2 = p.copy(upgradeSteps = 3, lastUpgradeAtMs = 9L)
+        assertEquals(v2, HomeInventory.parse(v2.serialize()))
+        assertEquals(RoomFurniture.MAX_UPGRADE_STEPS, HomeInventory.parse("v2;1;0;0;999").upgradeSteps)
     }
 }

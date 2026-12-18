@@ -13,6 +13,7 @@ import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.PetQuickCommand
+import com.pixelpet.companion.engine.PetRoom
 import com.pixelpet.companion.engine.PetScreenBounds
 import com.pixelpet.companion.engine.SmallWin
 import com.pixelpet.companion.engine.ZoneCalibration
@@ -197,9 +198,11 @@ class CalibrationSection(
     private fun chooseTestVariant() {
         val ctx = container.context
         val plans = ZoneCrossingPlan.TEST_PLANS
-        val homeLabels = listOf(
+        val rooms = PetRoom.entries
+        val roomLabels = rooms.map { ctx.getString(R.string.format_calibration_test_room, it.germanLabel) }
+        val homeLabels = roomLabels + listOf(
             ctx.getString(R.string.calibration_test_home_find),
-            ctx.getString(R.string.calibration_test_home_rearrange),
+            ctx.getString(R.string.calibration_test_home_upgrade),
             ctx.getString(R.string.calibration_test_routine_morning),
             ctx.getString(R.string.calibration_test_routine_evening),
             ctx.getString(R.string.calibration_test_win_alarm),
@@ -212,10 +215,15 @@ class CalibrationSection(
                 if (which < plans.size) {
                     runTest(plans[which].first, PetQuickCommand.TestZoneCrossing(plans[which].second))
                 } else {
-                    val label = homeLabels[which - plans.size]
-                    when (which - plans.size) {
-                        0 -> runTest(label, PetQuickCommand.TestHome(rearrange = false))
-                        1 -> runTest(label, PetQuickCommand.TestHome(rearrange = true))
+                    val index = which - plans.size
+                    val label = homeLabels[index]
+                    if (index < rooms.size) {
+                        runTest(label, PetQuickCommand.TestRoom(rooms[index]))
+                        return@setItems
+                    }
+                    when (index - rooms.size) {
+                        0 -> runTest(label, PetQuickCommand.TestHome(upgrade = false))
+                        1 -> runTest(label, PetQuickCommand.TestHome(upgrade = true))
                         2 -> runTest(label, PetQuickCommand.TestRoutine(evening = false))
                         3 -> runTest(label, PetQuickCommand.TestRoutine(evening = true))
                         4 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.ALARM_UP_RIGHT_AWAY))

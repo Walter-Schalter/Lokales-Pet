@@ -732,6 +732,41 @@ data class ZoneDoor(
     val scale: Float
 )
 
+/** Point 7: one piece of furniture as drawn: left edge [x], [level] 0..2, [open] = fridge door open. */
+data class ZoneFurniture(val piece: RoomFurniture, val x: Float, val level: Int, val open: Boolean = false)
+
+/** Balcony sky decoration. */
+enum class RoomSky { NONE, SUN, RAIN, STARS }
+
+/** Point 7: the one room door left of the camera (room changes only). */
+data class ZoneRoomDoor(
+    val leftPx: Float,
+    val rightPx: Float,
+    val floorYPx: Float,
+    /** 0 = closed, 1 = open. */
+    val openness: Float,
+    /** Pop-in/out scale 0..1. */
+    val scale: Float
+)
+
+data class ZoneRoomSnapshot(
+    val room: PetRoom,
+    val furniture: List<ZoneFurniture>,
+    /** Screen px per sprite pixel (same as the pet). */
+    val unit: Float,
+    /** Items in the treasure jar (living room), oldest first. */
+    val jarItems: List<HomeItemKind> = emptyList(),
+    val sky: RoomSky = RoomSky.NONE,
+    val nightLight: Boolean = false,
+    /** Foam on the bathtub during the foam bath. */
+    val bathFoam: Boolean = false,
+    val tick: Int = 0,
+    val door: ZoneRoomDoor? = null,
+    /** Home strip in screen px (for sky effects). */
+    val stripLeft: Float = 0f,
+    val stripRight: Float = 0f
+)
+
 /** Two glowing eyes moving through the tunnel, drawn just below the camera hole. */
 data class ZoneGlowEyes(
     val xPx: Float,
@@ -768,8 +803,8 @@ data class ZoneOverlaySnapshot(
     val ball: ZoneBall? = null,
     val door: ZoneDoor? = null,
     val glowEyes: ZoneGlowEyes? = null,
-    /** Collected items in the home zone (point 4), drawn on the floor. */
-    val homeItems: List<ZoneHomeItem> = emptyList()
+    /** The room shown in the home zone (point 7): furniture, treasure jar, room door, balcony sky. */
+    val room: ZoneRoomSnapshot? = null
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -783,7 +818,7 @@ data class ZoneOverlaySnapshot(
             ball != null ||
             door != null ||
             glowEyes != null ||
-            homeItems.isNotEmpty()
+            room != null
 }
 
 /**
@@ -868,8 +903,10 @@ sealed interface PetQuickCommand {
     data object TriggerZeroG : PetQuickCommand
     /** Calibration test run: change sides once with exactly this plan. */
     data class TestZoneCrossing(val plan: ZoneCrossingPlan) : PetQuickCommand
-    /** Calibration test run for the own home: find an item now, or rearrange ([rearrange]). */
-    data class TestHome(val rearrange: Boolean) : PetQuickCommand
+    /** Calibration test run for the own home: find an item now, or upgrade the next piece of furniture ([upgrade]). */
+    data class TestHome(val upgrade: Boolean) : PetQuickCommand
+    /** Test run for point 7: change to [room] through the room door now. */
+    data class TestRoom(val room: PetRoom) : PetQuickCommand
     /** Test run for point 5: morning "already waiting" greeting, or the evening yawn ([evening]). */
     data class TestRoutine(val evening: Boolean) : PetQuickCommand
     /** Test run for point 6: play the celebration for [win] right away. */

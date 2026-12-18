@@ -49,14 +49,13 @@ class HomeKeeperTest {
     @Test
     fun forcedEventsForTestRun() {
         val keeper = HomeKeeper()
-        assertNull("rearranging needs two items", keeper.forceEvent(t0, Random(1), rearrange = true))
-        assertTrue(keeper.forceEvent(t0, Random(1), rearrange = false) is HomeEvent.Found)
-        assertTrue(keeper.forceEvent(t0, Random(2), rearrange = false) is HomeEvent.Found)
-        val before = keeper.inventory.items
-        val ev = keeper.forceEvent(t0, Random(1), rearrange = true)
-        assertTrue(ev is HomeEvent.Rearranged)
-        assertEquals(before.map { it.kind }.toSet(), keeper.inventory.items.map { it.kind }.toSet())
-        assertTrue(before.map { it.slot to it.kind } != keeper.inventory.items.map { it.slot to it.kind })
+        assertTrue(keeper.forceEvent(t0, Random(1), upgrade = false) is HomeEvent.Found)
+        val ev = keeper.forceEvent(t0, Random(1), upgrade = true)
+        assertTrue(ev is HomeEvent.Upgraded)
+        assertEquals(1, keeper.inventory.upgradeSteps)
+        assertEquals(1, keeper.inventory.items.size)
+        repeat(RoomFurniture.MAX_UPGRADE_STEPS) { keeper.forceEvent(t0, Random(1), upgrade = true) }
+        assertNull("fully upgraded", keeper.forceEvent(t0, Random(1), upgrade = true))
     }
 
     @Test
@@ -90,26 +89,28 @@ class HomeKeeperTest {
     }
 
     @Test
-    fun testRunDrawsItemsInHomeAndPlaysFindBehavior() {
+    fun testRunPutsTheFindIntoTheJarAndPlaysFindBehavior() {
         val now = longArrayOf(10_000L)
         val e = engine(now, HomeKeeper())
-        assertTrue(e.tick(now[0]).zoneOverlay.homeItems.isEmpty())
+        val room = e.tick(now[0]).zoneOverlay.room
+        assertNotNull(room)
+        assertTrue(room!!.jarItems.isEmpty())
 
-        e.executeQuickCommand(PetQuickCommand.TestHome(rearrange = false))
+        e.executeQuickCommand(PetQuickCommand.TestHome(upgrade = false))
         var sawFind = false
-        var items: List<ZoneHomeItem> = emptyList()
+        var last: ZoneRoomSnapshot? = null
         repeat(600) {
             now[0] += 16L
             val snap = e.tick(now[0])
             if (snap.activeBehaviorId == ZoneBehaviors.HOME_FIND) sawFind = true
-            items = snap.zoneOverlay.homeItems
+            last = snap.zoneOverlay.room
             CameraSafety.assertOffHole(snap)
         }
         assertTrue("find behavior played", sawFind)
-        assertEquals(1, items.size)
-        val item = items.single()
-        val scale = 5 // ceil(108 / 24)
-        assertTrue("item inside the home, left of the sleeping spot", item.x >= 216 && item.x + item.kind.widthPx * scale <= 500 - 12)
+        assertEquals(1, last!!.jarItems.size)
+        assertEquals(PetRoom.LIVING, last!!.room)
+        assertTrue(last!!.furniture.any { it.piece == RoomFurniture.JAR })
+        last!!.furniture.forEach { assertTrue("furniture left of the camera", it.x >= 216 && it.x + it.piece.widthPx * 4.5f <= 500) }
     }
 
     @Test
@@ -117,12 +118,14 @@ class HomeKeeperTest {
         val stored = HomeKeeper().apply {
             forceEvent(t0, Random(1), false)
             forceEvent(t0, Random(2), false)
+            forceEvent(t0, Random(2), true)
         }
         val raw = "0|" + stored.inventory.serialize()
         val now = longArrayOf(10_000L)
-        val snap = engine(now, HomeKeeper(load = { raw })).tick(now[0])
-        assertEquals(2, snap.zoneOverlay.homeItems.size)
-        assertNotNull(snap.zoneOverlay.homeItems.firstOrNull())
-        assertTrue(snap.zoneOverlay.hasAnyContent)
+        val room = engine(now, HomeKeeper(load = { raw })).tick(now[0]).zoneOverlay.room
+        assertNotNull(room)
+        assertEquals(2, room!!.jarItems.size)
+        val upgraded = RoomFurniture.pieceForStep(1)!!
+        if (upgraded.room == PetRoom.LIVING) assertEquals(1, room.furniture.first { it.piece == upgraded }.level)
     }
 }

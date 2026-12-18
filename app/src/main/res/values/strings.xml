@@ -49,10 +49,11 @@
     <string name="format_calibration_px">%1$d px</string>
     <string name="format_calibration_px_auto">%1$d px (auto)</string>
     <string name="calibration_reset">Zurücksetzen</string>
-    <string name="calibration_test">Testlauf (Seitenwechsel &amp; Zuhause)</string>
+    <string name="calibration_test">Testlauf (Seitenwechsel &amp; Räume)</string>
     <string name="calibration_test_title">Was testen?</string>
-    <string name="calibration_test_home_find">Zuhause: Gegenstand finden</string>
-    <string name="calibration_test_home_rearrange">Zuhause: Umräumen</string>
+    <string name="calibration_test_home_find">Zuhause: Fundstück ins Schatzglas</string>
+    <string name="calibration_test_home_upgrade">Zuhause: Möbel verschönern</string>
+    <string name="format_calibration_test_room">Raum: %1$s</string>
     <string name="calibration_test_routine_morning">Alltag: Morgens schon warten</string>
     <string name="calibration_test_routine_evening">Alltag: Abends gähnen</string>
     <string name="calibration_test_win_alarm">Erfolg: Wecker sofort aus</string>
