@@ -30,6 +30,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Outfits/Jahreszeiten/Feiertage | `sprites/OutfitSprites.kt`, `triggers/SeasonAndHolidayResolver.kt`, UI `ui/WardrobeSection.kt` |
 | Einstellungen/Rechte-Screen | `ui/MainActivity.kt`, `res/layout/activity_main.xml`, Werte in `state/PetPreferences.kt` |
 | Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), Roh-Bounds `service/ScreenBoundsReader.kt` |
+| Live-Chip links (Musik/Anruf/Timer/Navi → Pet rechts) | `triggers/LiveChipTracker.kt`, Auswertung in `PetEngine.manageZones` (`LIVE_CHIP`), Erkennung in `PetAccessibilityService` (`TYPE_NOTIFICATION_STATE_CHANGED`) |
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
@@ -56,6 +57,11 @@ farbige Live-Linien (blau/orange/grün/rot, aktive Linie dicker, ~2,5 s Nachlauf
 (`cameraLeftDp` … , `-1` = auto), Zonenränder als Bildschirmanteil; `rightZoneLimitPercent` heißt jetzt
 `rightZoneEndPercent` (gleicher Prefs-Key). Die Engine rechnet nur noch mit kalibrierten Bounds;
 `currentSnapshot` schiebt das Pet nie über das Kameraloch (`ZoneGeometry.keepOffCameraHoleX`).
+Live-Chip (Nachtrag Punkt 2): Musik (`isMusicActive`), Anruf (Audio-Modus) oder laufender Timer/Navi
+(laufende Benachrichtigung, nur Kategorie + Paketname) → `LookoutPurpose.LIVE_CHIP`, Pet bleibt rechts.
+Entprellt in `triggers/LiveChipTracker.kt` (3 s rein, 8 s raus, danach 4 s Nachsitzen). Grenze: Accessibility
+sieht kein Entfernen von Benachrichtigungen → Timer-Chip endet mit dem Alarmton oder nach 60 min,
+Navi-Chip 30 min nach der letzten Benachrichtigung.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 

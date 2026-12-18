@@ -8,6 +8,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.pixelpet.companion.triggers.LiveChipTracker
 import com.pixelpet.companion.state.AppCategoryClassifier
 import com.pixelpet.companion.state.KeyboardBounds
 import com.pixelpet.companion.state.LedgeBounds
@@ -124,8 +125,20 @@ class PetAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
                 if (!pkg.isNullOrBlank() && pkg != packageName) {
                     // Toasts also arrive here, but without a Notification payload: they leave no icon.
-                    val postsIcon = event.parcelableData is android.app.Notification
-                    PetWorldState.recordNotificationEvent(now, iconPackage = if (postsIcon) pkg else null)
+                    val notification = event.parcelableData as? android.app.Notification
+                    // Live chip (timer/navigation): only the ongoing flag and category are read, no text.
+                    val chipKind = notification?.let {
+                        LiveChipTracker.classify(
+                            packageName = pkg,
+                            category = it.category,
+                            ongoing = (it.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0
+                        )
+                    }
+                    PetWorldState.recordNotificationEvent(
+                        now,
+                        iconPackage = if (notification != null) pkg else null,
+                        liveChipKind = chipKind
+                    )
                     if (ClipboardActionDetector.detectMediaNotificationPackage(pkg) &&
                         now - lastMediaNotifPulseMs >= MEDIA_NOTIF_THROTTLE_MS
                     ) {

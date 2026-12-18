@@ -119,7 +119,9 @@ enum class LookoutPurpose {
     CASUAL,
     CLOCK,
     BATTERY,
-    CROWDED
+    CROWDED,
+    /** A live chip (music, call, timer, navigation) occupies the left of the status bar. */
+    LIVE_CHIP
 }
 
 /**

@@ -603,6 +603,9 @@ class PetOverlayService : Service() {
 
                     is WorldSignal.NotificationPulse -> {
                         signal.iconPackage?.let { iconPkg ->
+                            signal.liveChipKind?.let { kind ->
+                                petEngine.onTrigger(TriggerEvent.LiveChipNotification(iconPkg, kind))
+                            }
                             petEngine.onTrigger(TriggerEvent.NotificationIconPosted(iconPkg))
                         }
                         val decision = notificationBurstTracker.onNotificationEvent(signal.uptimeMs)

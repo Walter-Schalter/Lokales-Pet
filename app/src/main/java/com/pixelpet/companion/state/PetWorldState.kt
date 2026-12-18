@@ -47,7 +47,9 @@ sealed interface WorldSignal {
     data class NotificationPulse(
         val uptimeMs: Long,
         val burstCount: Int,
-        val iconPackage: String? = null
+        val iconPackage: String? = null,
+        /** Set when the notification is an ongoing timer/navigation that shows a live chip. */
+        val liveChipKind: com.pixelpet.companion.triggers.LiveChipKind? = null
     ) : WorldSignal
     data object ScreenshotPulse : WorldSignal
     data object MediaTrackPulse : WorldSignal
@@ -196,11 +198,16 @@ object PetWorldState {
         _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs, deltaYPx))
     }
 
-    fun recordNotificationEvent(uptimeMs: Long, burstCount: Int = 1, iconPackage: String? = null) {
+    fun recordNotificationEvent(
+        uptimeMs: Long,
+        burstCount: Int = 1,
+        iconPackage: String? = null,
+        liveChipKind: com.pixelpet.companion.triggers.LiveChipKind? = null
+    ) {
         _accessibilityWorld.value = _accessibilityWorld.value.copy(
             lastNotificationEventUptimeMs = uptimeMs
         )
-        _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount, iconPackage))
+        _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount, iconPackage, liveChipKind))
     }
 
     fun recordScreenshotEvent() {

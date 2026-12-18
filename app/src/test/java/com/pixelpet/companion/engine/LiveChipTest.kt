@@ -1,0 +1,139 @@
+package com.pixelpet.companion.engine
+
+import com.pixelpet.companion.state.PetSettings
+import com.pixelpet.companion.triggers.LiveChipKind
+import com.pixelpet.companion.triggers.LiveChipTracker
+import com.pixelpet.companion.triggers.TriggerEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import kotlin.random.Random
+
+/** Nachtrag Punkt 2: a live chip on the left sends the pet to the lookout until it is gone. */
+class LiveChipTest {
+
+    private val screen = PetScreenBounds(
+        widthPx = 1080,
+        heightPx = 2400,
+        density = 3f,
+        safeTopPx = 110,
+        safeBottomPx = 132,
+        cameraCutoutLeftPx = 500,
+        cameraCutoutRightPx = 580,
+        cameraCutoutBottomPx = 110,
+        hasCameraCutout = true
+    )
+
+    private fun newEngine(clock: () -> Long): PetEngine {
+        val engine = PetEngine(
+            clockMs = clock,
+            timeOfDayProvider = { 15 to 30 },
+            dateProvider = { LocalDate.of(2026, 5, 12) },
+            director = BehaviorDirector(Random(7)),
+            random = Random(7)
+        )
+        engine.updateScreenBounds(screen)
+        engine.updateSettings(PetSettings(sizeDp = 36))
+        return engine
+    }
+
+    @Test
+    fun trackerIsDebouncedInBothDirections() {
+        val t = LiveChipTracker()
+        t.musicActive = true
+        assertFalse(t.isShown(0L))
+        assertFalse(t.isShown(2_999L))
+        assertTrue(t.isShown(3_000L))
+        // Short pause: still shown
+        t.musicActive = false
+        assertTrue(t.isShown(5_000L))
+        t.musicActive = true
+        assertTrue(t.isShown(9_000L))
+        // Real stop: gone after the leave delay
+        t.musicActive = false
+        assertTrue(t.isShown(10_000L))
+        assertTrue(t.isShown(17_999L))
+        assertFalse(t.isShown(18_000L))
+    }
+
+    @Test
+    fun chipNotificationsExpireAndTimerEndsWithTheAlarm() {
+        val t = LiveChipTracker()
+        t.onChipNotification("com.google.android.apps.maps", LiveChipKind.NAVIGATION, 0L)
+        assertTrue(t.isRawActive(1_000L))
+        assertFalse(t.isRawActive(LiveChipTracker.NAVIGATION_LIFETIME_MS))
+
+        t.onChipNotification("com.sec.android.app.clockpackage", LiveChipKind.TIMER, 0L)
+        assertTrue(t.isRawActive(1_000L))
+        t.onAlarmEnded()
+        assertFalse(t.isRawActive(1_000L))
+    }
+
+    @Test
+    fun classifyNeedsOngoingAndUsesCategoryOrPackage() {
+        assertNull(LiveChipTracker.classify("com.google.android.apps.maps", "navigation", ongoing = false))
+        assertEquals(LiveChipKind.NAVIGATION, LiveChipTracker.classify("x.y", "navigation", ongoing = true))
+        assertEquals(LiveChipKind.TIMER, LiveChipTracker.classify("x.y", "stopwatch", ongoing = true))
+        assertEquals(LiveChipKind.TIMER, LiveChipTracker.classify("com.sec.android.app.clockpackage", null, ongoing = true))
+        assertEquals(LiveChipKind.NAVIGATION, LiveChipTracker.classify("com.waze", "service", ongoing = true))
+        assertNull(LiveChipTracker.classify("com.whatsapp", "msg", ongoing = true))
+    }
+
+    private fun run(engine: PetEngine, nowRef: LongArray, ms: Long) {
+        val end = nowRef[0] + ms
+        while (nowRef[0] < end) {
+            nowRef[0] += 16L
+            val snap = engine.tick(nowRef[0])
+            if (snap.visible) {
+                assertFalse("never over the camera", snap.xPx + 108f > 500.5f && snap.xPx < 579.5f)
+            }
+        }
+    }
+
+    @Test
+    fun musicSendsPetRightAShortPauseDoesNotAndStopBringsItHome() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine { now[0] }
+        assertEquals(PetZone.HOME, engine.activeZone())
+
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        run(engine, now, 2_000L)
+        assertEquals("not before the enter delay", PetZone.HOME, engine.activeZone())
+        run(engine, now, 12_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        assertEquals(LookoutPurpose.LIVE_CHIP, engine.activeLookoutPurpose())
+
+        // Short pause (next track): stays right
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(false))
+        run(engine, now, 5_000L)
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        run(engine, now, 10_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+
+        // Music really stops: home again after leave delay + linger
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(false))
+        run(engine, now, 6_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        run(engine, now, 30_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
+    }
+
+    @Test
+    fun callAndNavigationChipAlsoMoveThePet() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine { now[0] }
+        engine.onTrigger(TriggerEvent.CallStateChanged(CallAudioState.IN_CALL))
+        run(engine, now, 15_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        engine.onTrigger(TriggerEvent.CallStateChanged(CallAudioState.IDLE))
+        run(engine, now, 30_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
+
+        engine.onTrigger(TriggerEvent.LiveChipNotification("com.google.android.apps.maps", LiveChipKind.NAVIGATION))
+        run(engine, now, 15_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+    }
+}

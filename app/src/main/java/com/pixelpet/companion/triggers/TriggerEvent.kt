@@ -15,6 +15,8 @@ sealed interface TriggerEvent {
 
     /** A notification icon from [packageName] appeared in the status bar (package name only). */
     data class NotificationIconPosted(val packageName: String) : TriggerEvent
+    /** An ongoing timer/navigation notification from [packageName]: a live chip sits left in the status bar. */
+    data class LiveChipNotification(val packageName: String, val kind: LiveChipKind) : TriggerEvent
     data class MusicPlaybackChanged(val isPlaying: Boolean) : TriggerEvent
     data class HighVolumeDetected(val volumeRatio: Float) : TriggerEvent
     data object PowerConnected : TriggerEvent

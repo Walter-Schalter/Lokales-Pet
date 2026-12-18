@@ -14,6 +14,7 @@ import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
+import com.pixelpet.companion.triggers.LiveChipTracker
 import com.pixelpet.companion.triggers.NotificationIconEstimator
 import com.pixelpet.companion.triggers.SeasonAndHolidayResolver
 import com.pixelpet.companion.triggers.TriggerEvent
@@ -61,6 +62,8 @@ class PetEngine(
     // Two zones beside the camera: HOME (left) and LOOKOUT (right), see ZoneGeometry
     private var currentZone = PetZone.HOME
     private val notificationIcons = NotificationIconEstimator()
+    private val liveChips = LiveChipTracker()
+    private var liveChipShown = false
     private var cachedIconCount = 0
     private val geometry = ZoneGeometry(
         screen = { screen },
@@ -506,6 +509,10 @@ class PetEngine(
                 }
             }
 
+            is TriggerEvent.LiveChipNotification -> {
+                liveChips.onChipNotification(event.packageName, event.kind, now)
+            }
+
             is TriggerEvent.NotificationIconPosted -> {
                 onNotificationIconPosted(event.packageName, now)
             }
@@ -523,6 +530,7 @@ class PetEngine(
 
             is TriggerEvent.MusicPlaybackChanged -> {
                 isMusicPlaying = event.isPlaying
+                liveChips.musicActive = event.isPlaying
                 if (!event.isPlaying && activeBehavior?.category == BehaviorCategory.MUSIC) {
                     activeBehavior = null
                 }
@@ -763,6 +771,7 @@ class PetEngine(
             is TriggerEvent.CallStateChanged -> {
                 val prevCall = callAudioState
                 callAudioState = event.state
+                liveChips.inCall = event.state == CallAudioState.IN_CALL
                 when (event.state) {
                     CallAudioState.RINGING -> {
                         if (canRunHomebaseTrigger(now) && !isNapMode) {
@@ -844,6 +853,7 @@ class PetEngine(
             }
 
             TriggerEvent.MorningAlarmDismissed -> {
+                liveChips.onAlarmEnded()
                 val (hour, minute) = timeOfDayProvider()
                 val mins = hour * 60 + minute
                 val inMorningWindow = mins in (5 * 60)..(10 * 60 + 30)
@@ -3879,6 +3889,7 @@ class PetEngine(
      */
     private fun manageZones(nowMs: Long): Boolean {
         cachedIconCount = notificationIcons.iconCount(nowMs)
+        liveChipShown = liveChips.isShown(nowMs)
         if (!geometry.hasHomeZone()) {
             lookoutPurpose = LookoutPurpose.NONE
             clockCheckPending = false
@@ -3890,7 +3901,8 @@ class PetEngine(
             zeroG.isActive ||
             miniVisitor.isActive ||
             invitation.isActive ||
-            callAudioState != CallAudioState.IDLE ||
+            // A call shows a live chip on the left: then the pet may still move over to the lookout.
+            (callAudioState != CallAudioState.IDLE && !liveChipShown) ||
             isFrontCameraActive ||
             giftPortalPrepEndsAtMs > nowMs ||
             (activeReaction != null && nowMs < reactionEndsAtMs)
@@ -3921,6 +3933,14 @@ class PetEngine(
             lookoutPurpose = LookoutPurpose.CASUAL
             lookoutUntilMs = nowMs + CROWDED_LINGER_MS
         }
+        // Live chip (music, call, timer, navigation) on the left: stay at the lookout until it is gone.
+        // liveChipShown is debounced, so a short music pause does not send the pet back and forth.
+        if (liveChipShown && lookoutPurpose != LookoutPurpose.BATTERY) {
+            lookoutPurpose = LookoutPurpose.LIVE_CHIP
+        } else if (!liveChipShown && lookoutPurpose == LookoutPurpose.LIVE_CHIP) {
+            lookoutPurpose = LookoutPurpose.CASUAL
+            lookoutUntilMs = nowMs + LIVE_CHIP_LINGER_MS
+        }
         if (clockCheckPending && lookoutPurpose != LookoutPurpose.BATTERY) {
             if (currentZone == PetZone.LOOKOUT) {
                 if (activeBehavior == null || nowMs >= behaviorEndsAtMs ||
@@ -3930,14 +3950,14 @@ class PetEngine(
                     state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.MICRO_ACTIVITY
                     return true
                 }
-            } else if (lookoutPurpose != LookoutPurpose.CROWDED) {
+            } else if (lookoutPurpose != LookoutPurpose.CROWDED && lookoutPurpose != LookoutPurpose.LIVE_CHIP) {
                 lookoutPurpose = LookoutPurpose.CLOCK
                 lookoutUntilMs = nowMs + CLOCK_LOOKOUT_STAY_MS
             }
         }
 
         val desired = when (lookoutPurpose) {
-            LookoutPurpose.BATTERY, LookoutPurpose.CROWDED -> PetZone.LOOKOUT
+            LookoutPurpose.BATTERY, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> PetZone.LOOKOUT
             LookoutPurpose.CASUAL, LookoutPurpose.CLOCK ->
                 if (nowMs < lookoutUntilMs) PetZone.LOOKOUT else PetZone.HOME
             LookoutPurpose.NONE -> PetZone.HOME
@@ -3959,7 +3979,9 @@ class PetEngine(
             return false
         }
 
-        val urgent = lookoutPurpose == LookoutPurpose.BATTERY || lookoutPurpose == LookoutPurpose.CROWDED
+        val urgent = lookoutPurpose == LookoutPurpose.BATTERY ||
+            lookoutPurpose == LookoutPurpose.CROWDED ||
+            lookoutPurpose == LookoutPurpose.LIVE_CHIP
         val busy = activeBehavior != null && nowMs < behaviorEndsAtMs
         if (busy && !urgent) return false
 
@@ -3992,7 +4014,7 @@ class PetEngine(
         if (currentZone != PetZone.LOOKOUT) return
         when (lookoutPurpose) {
             LookoutPurpose.CLOCK -> if (clockCheckPending) startClockCheck(nowMs)
-            LookoutPurpose.CASUAL, LookoutPurpose.CROWDED -> {
+            LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> {
                 director.getBehaviorById(ZoneBehaviors.LOOKOUT_SIT, nowMs, respectCooldown = false)?.let { sit ->
                     val spanX = geometry.lookoutZoneMaxX() - geometry.lookoutZoneMinX()
                     val spotX = geometry.lookoutZoneMinX() + spanX * (0.35f + random.nextFloat() * 0.5f)
@@ -4080,7 +4102,10 @@ class PetEngine(
 
     private fun returnHomeQuietlyAfterScreenOff() {
         if (currentZone != PetZone.LOOKOUT || !geometry.hasHomeZone()) return
-        if (lookoutPurpose == LookoutPurpose.BATTERY || lookoutPurpose == LookoutPurpose.CROWDED) return
+        if (lookoutPurpose == LookoutPurpose.BATTERY ||
+            lookoutPurpose == LookoutPurpose.CROWDED ||
+            lookoutPurpose == LookoutPurpose.LIVE_CHIP
+        ) return
         enterZone(PetZone.HOME, clockMs())
         currentX = cameraEdgeX()
         direction = towardCameraDirection()
@@ -4228,6 +4253,8 @@ class PetEngine(
         const val CLOCK_CHECK_THEN_STAY_MS = 14_000L
         const val CROWDED_LINGER_MS = 8_000L
         const val DRAGGED_LOOKOUT_STAY_MS = 45_000L
+        /** After a live chip is gone (already debounced), the pet sits a moment before going home. */
+        const val LIVE_CHIP_LINGER_MS = 4_000L
         const val CASUAL_LOOKOUT_FIRST_DELAY_MS = 3L * 60_000L
         const val CASUAL_LOOKOUT_MIN_GAP_MS = 4L * 60_000L
         const val CASUAL_LOOKOUT_EXTRA_GAP_MS = 5L * 60_000L

@@ -207,9 +207,17 @@ class PetEngineTest {
         val firstMusic = engine.tick(now)
         assertEquals(PetState.MUSIC_VIBING, firstMusic.state)
 
+        // Music shows a live chip on the left: the pet first moves to the lookout, then keeps vibing there
         now += 46_000L
-        val secondMusic = engine.tick(now)
+        var secondMusic = engine.tick(now)
+        repeat(1_000) {
+            if (secondMusic.state != PetState.MUSIC_VIBING) {
+                now += 16L
+                secondMusic = engine.tick(now)
+            }
+        }
         assertEquals(PetState.MUSIC_VIBING, secondMusic.state)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
         assertNotEquals(firstMusic.activeBehaviorId, secondMusic.activeBehaviorId)
     }
 
