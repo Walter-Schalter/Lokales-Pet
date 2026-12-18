@@ -28,6 +28,13 @@ class LiveChipTracker(
 ) {
     var musicActive: Boolean = false
     var inCall: Boolean = false
+    /**
+     * The open app is itself a video app (Instagram, TikTok, YouTube …): its sound plays in the foreground
+     * and shows no chip on the left, so music does not count then.
+     */
+    var musicFromForegroundApp: Boolean = false
+
+    private val musicCounts: Boolean get() = musicActive && !musicFromForegroundApp
 
     private val chips = HashMap<String, Pair<LiveChipKind, Long>>()
     private var listenerChips: Map<String, LiveChipKind>? = null
@@ -70,7 +77,7 @@ class LiveChipTracker(
     }
 
     /** Undebounced: is any chip source active right now? */
-    fun isRawActive(nowMs: Long): Boolean = musicActive || inCall || hasChipNotification(nowMs)
+    fun isRawActive(nowMs: Long): Boolean = musicCounts || inCall || hasChipNotification(nowMs)
 
     /** Debounced chip visibility; call it regularly (every tick). */
     fun isShown(nowMs: Long): Boolean {
@@ -79,7 +86,7 @@ class LiveChipTracker(
             lastRaw = raw
             rawChangedAtMs = nowMs
         }
-        if (musicActive) musicInvolved = true
+        if (musicCounts) musicInvolved = true
         if (raw != shown) {
             val needed = when {
                 raw -> enterDelayMs

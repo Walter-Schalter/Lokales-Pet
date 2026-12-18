@@ -75,6 +75,9 @@ Wohnung weg bei Live-Chip (18.12.2026): solange der Chip zählt, zeigt die linke
 (`buildRoomSnapshot` → null bei `liveChipShown`). Ende ohne Musik (Anruf vorbei, Timer-/Navi-Benachrichtigung weg)
 zählt sofort, nur Musik behält 8 s Nachlauf (`LiveChipTracker.musicInvolved`); danach ist der Raum sofort wieder da
 und das Pet geht direkt heim, auch aus dem Sitzen am Aussichtspunkt (`liveChipReturnPending` = dringend).
+Ton einer offenen Video-App (18.12.2026): Instagram-Reels, TikTok, YouTube … (`AppCategory.PORTRAIT_VIDEO` im
+Vordergrund) zählen nicht als Musik-Chip (`LiveChipTracker.musicFromForegroundApp`), weil dann links kein Chip steht;
+vorher lief das Pet beim Öffnen von Instagram grundlos nach rechts. Hintergrundmusik, Anruf, Timer, Navi unverändert.
 Seitenwechsel-Varianten (Punkt 3, Dez. 2026): Tunnel (Haupt-, an den kalibrierten Kamerakanten abgeschnitten,
 in der Mitte nur leuchtende Augen unter dem Loch), Tür (Pfosten neben dem Loch, zwei Flügel: Eingangsseite öffnet zuerst,
 schließt hinter dem Pet, während die Ausgangsseite aufgeht – `ZoneDoor.leftOpenness`/`rightOpenness`; Staub beim

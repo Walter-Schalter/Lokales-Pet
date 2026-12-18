@@ -4044,6 +4044,8 @@ class PetEngine(
      */
     private fun manageZones(nowMs: Long): Boolean {
         cachedIconCount = notificationIcons.iconCount(nowMs)
+        // Sound of an open video app (Reels, TikTok …) is no chip on the left: the pet stays home.
+        liveChips.musicFromForegroundApp = appCategory == AppCategory.PORTRAIT_VIDEO
         liveChipShown = liveChips.isShown(nowMs)
         if (!geometry.hasHomeZone()) {
             lookoutPurpose = LookoutPurpose.NONE

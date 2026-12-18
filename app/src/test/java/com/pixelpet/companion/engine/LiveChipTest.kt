@@ -1,5 +1,6 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.state.AppCategory
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.LiveChipKind
 import com.pixelpet.companion.triggers.LiveChipTracker
@@ -131,6 +132,50 @@ class LiveChipTest {
         assertEquals(PetZone.LOOKOUT, engine.activeZone())
         run(engine, now, 30_000L)
         assertEquals(PetZone.HOME, engine.activeZone())
+    }
+
+    @Test
+    fun soundOfAnOpenVideoAppIsNoChip() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine { now[0] }
+        engine.updateAccessibilityWorld(
+            packageName = "com.instagram.android",
+            category = AppCategory.PORTRAIT_VIDEO,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = true
+        )
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        run(engine, now, 20_000L)
+        assertEquals("Reels sound keeps the pet home", PetZone.HOME, engine.activeZone())
+        assertTrue(engine.activeLookoutPurpose() != LookoutPurpose.LIVE_CHIP)
+
+        // Leaving Instagram while music keeps playing (e.g. background player): chip counts again
+        engine.updateAccessibilityWorld(
+            packageName = "com.sec.android.app.launcher",
+            category = AppCategory.GENERAL,
+            keyboard = null,
+            ledge = null,
+            passwordFocused = false,
+            fullscreenApp = false,
+            portraitVideoApp = false
+        )
+        run(engine, now, 15_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+    }
+
+    @Test
+    fun trackerIgnoresMusicFromTheForegroundApp() {
+        val t = LiveChipTracker()
+        t.musicFromForegroundApp = true
+        t.musicActive = true
+        t.isShown(0L)
+        assertFalse(t.isShown(10_000L))
+        t.musicFromForegroundApp = false
+        t.isShown(10_000L)
+        assertTrue(t.isShown(14_000L))
     }
 
     @Test
