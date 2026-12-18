@@ -177,6 +177,31 @@ alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
   schlummern), Handy ~12 min später benutzen bzw. entsperren → Freudensprung mit Sternen; ≥ 20 min am Stück scrollen,
   Display aus, ≥ 5 min warten, entsperren → Freudensprung mit Herz.
 
+### 7. Räume statt Fundstück-Kram (ersetzt die Darstellung aus Punkt 4)
+- Linke Zone zeigt immer EINEN Raum; alle Räume von Anfang an verfügbar:
+  Wohnzimmer (Standard), Schlafzimmer, Badezimmer, Küche, Balkon.
+- Möbel in Pet-Größe (ca. 8–16 px hoch statt 2–4 px), max. 3–4 pro Raum,
+  feste Plätze, aufgeräumt. Möbel werden über die Wochen schöner (Upgrades
+  statt mehr Teile).
+- Fundstücke aus Punkt 4 liegen nicht mehr herum, sondern landen in einem
+  Schatzglas im Wohnzimmer, das sichtbar voller wird.
+- Raumwechsel: Pet läuft zur Kamera, links neben der Kamera ploppt EINE Tür
+  auf (nur die linke, nie auf beiden Seiten), Pet geht durch, Raum wechselt,
+  Pet kommt durch dieselbe Tür zurück in den neuen Raum, Tür verschwindet.
+- Welcher Raum: Tageszeit + Gewohnheiten aus Punkt 5 (abends Schlafzimmer,
+  morgens Bad), offene App (Video → Wohnzimmer/TV, Lieferdienst → Küche),
+  Wetter (Balkon: Sonne, Regen mit Schirm, nachts Sterne).
+- Besonderheiten: Bad = Zähneputzen morgens, selten Schaumbad mit Seifenblasen;
+  Küche = kochen/Kühlschrank; Schlafzimmer = Nachtlicht.
+- Rechts neben der Kamera bleibt der Aussichtspunkt wie bisher.
+- **Zuerst prüfen und aufräumen:** alle bestehenden Animationen und Abläufe (Seitenwechsel,
+  Live-Chip-Ausweichen, Benachrichtigungs-Icons, Zuhause-Logik aus Punkt 4, Alltag, Idle-/Wohnzimmer-
+  Verhalten in `LivingRoomBehaviors`, Besucher, Wetter-Effekte) auf Konflikte mit den Räumen, doppelte oder
+  sich überschneidende Animationen und hektisches Hin-und-Her prüfen. Was mit den Räumen kollidiert oder
+  überflüssig wird, **entfernen oder in die Räume überführen** (z. B. alte Bodengegenstände, doppelte
+  Wohnzimmer-Animationen). Gegen Hektik: Mindest-Verweildauer pro Raum, Prioritäten, Abklingzeiten.
+  Alles Entfernte/Geänderte unter diesem Punkt kurz auflisten.
+
 ## Build & Tests
 
 - `gradle testDebugUnitTest` – JVM-Unit-Tests (`app/src/test/...`: PetEngine, SpriteRenderer, BehaviorDirector, Triggers)
