@@ -120,6 +120,8 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
   setzt `createdAtMs`, dann Fund oder Umräumen) und `scene` (Layout + `pushAside` um gesperrte x-Bereiche →
   `ZoneHomeItem(kind, x)`) + `HomeSceneTest`. Wieder kein Gradle 9.3.1/SDK/Maven; nur isoliert mit dem kotlinc 2.0.21
   aus `/opt/gradle-8.14.3/lib` + JUnit-Stub geprüft (grün).
+- **Voller Gradle-Lauf nachgeholt (18.12.2026):** `gradle -q testDebugUnitTest` mit Gradle 9.3.1 + SDK: 113 Tests
+  in 15 Klassen grün (inkl. `HomeCollectionTest` 6, `HomeItemSpritesTest` 2, `HomeSceneTest` 4).
 - **Fehlt noch (Android-Seite, braucht echten Gradle-Lauf):** Inventar + letzter Check in `PetPreferences`
   (String-Key), `PetEngine` ruft im Zuhause/Idle `HomeScene.check` auf (Fund-/Umräum-Verhalten in `behaviors/`),
   Feld `homeItems: List<ZoneHomeItem>` in `ZoneOverlaySnapshot` + Zeichnen per `HomeItemSprites.pixels` in
