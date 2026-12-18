@@ -18,6 +18,9 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
   (`grep -n -A5 'error:\|FAILED'`), nicht das ganze Log erneut ausgeben.
 - Nur Tests der geänderten Bereiche laufen lassen (`--tests '*ZoneTest*'`), die volle Suite einmal am Ende.
 - Sparsam heißt nicht ungenau: vor Änderungen die betroffene Funktion vollständig lesen, nach Änderungen testen.
+- **Nach dem Push auf `main` auf den GitHub-Build warten**, mit EINEM stillen Befehl (nicht wiederholt einzeln abfragen):
+  `until s=$(gh api 'repos/Walter-Schalter/Lokales-Pet/actions/runs?per_page=1' --jq '.workflow_runs[0]|.status+" "+(.conclusion//"")'); [[ $s == completed* ]]; do sleep 30; done; echo "$s"`
+  Bei `failure`: Fehler gezielt im Log suchen und beheben. Erst bei `success` melden: „APK ist fertig, jetzt neu installieren.“
 
 ## Wo finde ich was
 
