@@ -32,6 +32,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), Roh-Bounds `service/ScreenBoundsReader.kt` |
 | Live-Chip links (Musik/Anruf/Timer/Navi → Pet rechts) | `triggers/LiveChipTracker.kt`, Auswertung in `PetEngine.manageZones` (`LIVE_CHIP`), Erkennung in `PetAccessibilityService` (`TYPE_NOTIFICATION_STATE_CHANGED`) |
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
+| Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
@@ -63,6 +64,13 @@ Entprellt in `triggers/LiveChipTracker.kt` (3 s rein, 8 s raus, danach 4 s Nachs
 den optionalen `service/PetNotificationListener` (Benachrichtigungszugriff, Rechte-Karte 5; nur Paket, „laufend“,
 Kategorie) → Chip endet sofort mit der Benachrichtigung. Ohne Zugriff: Navi wird ignoriert, Timer endet mit dem
 Alarmton oder nach 60 min (Accessibility sieht kein Entfernen).
+Seitenwechsel-Varianten (Punkt 3, Dez. 2026): Tunnel (Haupt-, an den kalibrierten Kamerakanten abgeschnitten,
+in der Mitte nur leuchtende Augen unter dem Loch), Tür (Pfosten neben dem Loch, Flügel, Staub beim
+Verschwinden), Untendurch (flach robbend), Drübersprung (Anlauf, Bogen hinter der Kamera, Landungs-Wackler).
+Gewichtet: Tunnel 45/Tür 20/Unten 15/Sprung 20, nachts Tür ×3, Regen Tunnel ×2 & Sprung ×0,5; Extras:
+Zögern 18 %, morgens 60 % verschlafener Kurzsprung, Marienkäfer-Schreck 4 %. Jeder Frame trägt ein
+`CameraClip` (mind. das Loch), `currentSnapshot` verschiebt nur Frames ohne Clip. Testlauf-Knopf bietet alle
+Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel und als Testlauf-Eintrag.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -84,7 +92,7 @@ Alarmton oder nach 60 min (Accessibility sieht kein Entfernen).
 - Testlauf-Knopf: jede Seitenwechsel-Variante einzeln abspielen.
 - Pet darf nie über das Kameraloch gezeichnet werden.
 
-### 3. Seitenwechsel-Varianten (zufällig, gewichtet)
+### 3. Seitenwechsel-Varianten (zufällig, gewichtet) – ✅ umgesetzt
 - Tunnel (Hauptvariante): krabbelt ins Loch, an Kamerakanten abgeschnitten
   (Clipping), in der Mitte nur leuchtende Augen, ploppt drüben raus.
 - Tür: Pixel-Tür ploppt vor der Kamera auf, Pet geht durch, Tür verschwindet

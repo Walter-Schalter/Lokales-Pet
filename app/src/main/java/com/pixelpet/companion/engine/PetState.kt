@@ -7,6 +7,8 @@ package com.pixelpet.companion.engine
  */
 enum class PetState {
     IDLE_CAMERA,
+    /** Changing sides with a [ZoneCrossingAnimator] variant (tunnel, door, under, jump). */
+    ZONE_CROSSING,
     MOVING_TO_TARGET,
     MICRO_ACTIVITY,
     LIVING_ROOM_ACTIVITY,
@@ -717,6 +719,24 @@ data class ZoneDustPuff(
     val sizeScale: Float = 1f
 )
 
+/** Pixel door around the camera hole: posts beside it, panel below it. Never drawn over the hole. */
+data class ZoneDoor(
+    val holeLeftPx: Float,
+    val holeRightPx: Float,
+    val floorYPx: Float,
+    /** 0 = closed, 1 = open. */
+    val openness: Float,
+    /** Pop-in/out scale 0..1. */
+    val scale: Float
+)
+
+/** Two glowing eyes moving through the tunnel, drawn just below the camera hole. */
+data class ZoneGlowEyes(
+    val xPx: Float,
+    val yPx: Float,
+    val blink: Boolean
+)
+
 data class ZoneBall(
     val xPx: Float,
     val yPx: Float,
@@ -743,7 +763,9 @@ data class ZoneOverlaySnapshot(
     val butterfly: ZoneButterfly? = null,
     val portalFlashAtCamera: Boolean = false,
     val dustPuffs: List<ZoneDustPuff> = emptyList(),
-    val ball: ZoneBall? = null
+    val ball: ZoneBall? = null,
+    val door: ZoneDoor? = null,
+    val glowEyes: ZoneGlowEyes? = null
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -754,7 +776,9 @@ data class ZoneOverlaySnapshot(
             butterfly != null ||
             portalFlashAtCamera ||
             dustPuffs.isNotEmpty() ||
-            ball != null
+            ball != null ||
+            door != null ||
+            glowEyes != null
 }
 
 /**
@@ -795,7 +819,19 @@ data class PetRenderSnapshot(
     val weatherCondition: WeatherCondition = WeatherCondition.NEUTRAL,
     val zoneOverlay: ZoneOverlaySnapshot = ZoneOverlaySnapshot(),
     val shadowScale: Float = 1f,
-    val rotationDeg: Float = 0f
+    val rotationDeg: Float = 0f,
+    /** Screen area the pet must not be drawn in (camera hole / tunnel), null = none. */
+    val cameraClip: CameraClip? = null
+)
+
+/**
+ * Hides the pet's pixels with x in [leftPx, rightPx) and y < [bottomPx] (screen coordinates).
+ * The calibrated camera hole, or a whole half of the screen while the pet is inside the tunnel.
+ */
+data class CameraClip(
+    val leftPx: Float,
+    val rightPx: Float,
+    val bottomPx: Float
 )
 
 enum class RpsChoice(val germanLabel: String) {
@@ -825,8 +861,8 @@ sealed interface PetQuickCommand {
     data object TriggerTrick : PetQuickCommand
     data object ToggleBallGame : PetQuickCommand
     data object TriggerZeroG : PetQuickCommand
-    /** Calibration test run: change sides once with the given variant. */
-    data class TestZoneCrossing(val variant: ZoneCrossingVariant) : PetQuickCommand
+    /** Calibration test run: change sides once with exactly this plan. */
+    data class TestZoneCrossing(val plan: ZoneCrossingPlan) : PetQuickCommand
 }
 
 /**

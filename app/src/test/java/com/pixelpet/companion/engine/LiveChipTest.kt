@@ -95,10 +95,7 @@ class LiveChipTest {
         val end = nowRef[0] + ms
         while (nowRef[0] < end) {
             nowRef[0] += 16L
-            val snap = engine.tick(nowRef[0])
-            if (snap.visible) {
-                assertFalse("never over the camera", snap.xPx + 108f > 500.5f && snap.xPx < 579.5f)
-            }
+            CameraSafety.assertOffHole(engine.tick(nowRef[0]))
         }
     }
 

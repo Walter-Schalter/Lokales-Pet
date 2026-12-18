@@ -878,7 +878,16 @@ class PetOverlayService : Service() {
             direction = snapshot.direction,
             emoteOnLeft = emoteOnLeft,
             shadowScale = snapshot.shadowScale,
-            rotationDeg = snapshot.rotationDeg
+            rotationDeg = snapshot.rotationDeg,
+            hiddenRect = snapshot.cameraClip?.let { clip ->
+                // Screen → window coordinates of the pet window.
+                android.graphics.RectF(
+                    clip.leftPx - targetX,
+                    -100_000f,
+                    clip.rightPx - targetX,
+                    clip.bottomPx - targetY
+                )
+            }
         )
 
         zoneOverlayView?.let { zv ->

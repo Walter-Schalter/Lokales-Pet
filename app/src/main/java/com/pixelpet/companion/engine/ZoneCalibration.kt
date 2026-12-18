@@ -12,8 +12,12 @@ enum class CalibrationLine {
     RIGHT_ZONE_END
 }
 
-/** Ways to change sides. Point 3 of the roadmap adds tunnel, door, crawl-under and jump-over. */
+/** Ways to change sides (roadmap point 3). PORTAL is the old outfit-portal look, test button only. */
 enum class ZoneCrossingVariant(val label: String) {
+    TUNNEL("Tunnel"),
+    DOOR("Tür"),
+    UNDER("Untendurch"),
+    JUMP("Drübersprung"),
     PORTAL("Kamera-Portal")
 }
 

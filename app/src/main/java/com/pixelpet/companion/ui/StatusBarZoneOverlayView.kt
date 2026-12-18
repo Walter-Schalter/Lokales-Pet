@@ -216,6 +216,43 @@ class StatusBarZoneOverlayView(
             canvas.drawRect(x, y - px, x + px * 0.6f, y - px * 0.4f, pixelPaint)
         }
 
+        // 5b. Crossing door around the camera hole: posts beside the hole, leaf swinging out.
+        //     Nothing is drawn inside the hole's x range above its lower edge.
+        zoneOverlay.door?.let { door ->
+            val sc = door.scale.coerceIn(0f, 1f)
+            if (sc > 0.01f) {
+                val postW = 2f * px
+                val top = door.floorYPx - door.floorYPx * sc
+                val bottom = door.floorYPx
+                pixelPaint.color = PetPalette.OUTLINE
+                canvas.drawRect(door.holeLeftPx - postW - px * 0.5f, top, door.holeLeftPx, bottom, pixelPaint)
+                canvas.drawRect(door.holeRightPx, top, door.holeRightPx + postW + px * 0.5f, bottom, pixelPaint)
+                pixelPaint.color = PetPalette.WARM_WOOD
+                canvas.drawRect(door.holeLeftPx - postW, top + px * 0.5f, door.holeLeftPx - px * 0.5f, bottom, pixelPaint)
+                canvas.drawRect(door.holeRightPx + px * 0.5f, top + px * 0.5f, door.holeRightPx + postW, bottom, pixelPaint)
+                val leafW = 3f * px * door.openness.coerceIn(0f, 1f)
+                if (leafW > 0.5f) {
+                    val leafR = door.holeLeftPx - postW
+                    pixelPaint.color = PetPalette.OUTLINE
+                    canvas.drawRect(leafR - leafW - px * 0.5f, top, leafR, bottom, pixelPaint)
+                    pixelPaint.color = PetPalette.WARM_ORANGE
+                    canvas.drawRect(leafR - leafW, top + px * 0.5f, leafR - px * 0.5f, bottom, pixelPaint)
+                    pixelPaint.color = PetPalette.HONEY_YELLOW
+                    val knobY = top + (bottom - top) * 0.55f
+                    canvas.drawRect(leafR - leafW, knobY, leafR - leafW + px * 0.8f, knobY + px * 0.8f, pixelPaint)
+                }
+            }
+        }
+
+        // 5c. Glowing eyes travelling through the tunnel, just below the camera hole.
+        zoneOverlay.glowEyes?.let { eyes ->
+            val eyeH = if (eyes.blink) px * 0.35f else px
+            val y = eyes.yPx + (px - eyeH) * 0.5f
+            pixelPaint.color = PetPalette.HONEY_YELLOW
+            canvas.drawRect(eyes.xPx - 2f * px, y, eyes.xPx - px, y + eyeH, pixelPaint)
+            canvas.drawRect(eyes.xPx + px, y, eyes.xPx + 2f * px, y + eyeH, pixelPaint)
+        }
+
         // 6. Fluttering butterfly
         zoneOverlay.butterfly?.let { bf ->
             val x = bf.xPx

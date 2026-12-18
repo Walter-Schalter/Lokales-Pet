@@ -45,11 +45,7 @@ class TwoZoneTest {
         return engine
     }
 
-    private fun assertNeverOverCamera(snap: PetRenderSnapshot) {
-        if (!snap.visible) return
-        val overlaps = snap.xPx + 108f > 500f + 0.5f && snap.xPx < 580f - 0.5f
-        assertFalse("Pet must never be drawn over the camera hole (x=${snap.xPx})", overlaps)
-    }
+    private fun assertNeverOverCamera(snap: PetRenderSnapshot) = CameraSafety.assertOffHole(snap)
 
     @Test
     fun geometrySplitsZonesAroundCameraAndIconsPushHomeStart() {

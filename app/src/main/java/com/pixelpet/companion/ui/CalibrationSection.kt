@@ -14,7 +14,7 @@ import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetScreenBounds
 import com.pixelpet.companion.engine.ZoneCalibration
-import com.pixelpet.companion.engine.ZoneCrossingVariant
+import com.pixelpet.companion.engine.ZoneCrossingPlan
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
 
@@ -194,28 +194,24 @@ class CalibrationSection(
 
     private fun chooseTestVariant() {
         val ctx = container.context
-        val variants = ZoneCrossingVariant.entries
-        if (variants.size == 1) {
-            runTest(variants.first())
-            return
-        }
+        val plans = ZoneCrossingPlan.TEST_PLANS
         MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.calibration_test_title)
-            .setItems(variants.map { it.label }.toTypedArray()) { _, which -> runTest(variants[which]) }
+            .setItems(plans.map { it.first }.toTypedArray()) { _, which -> runTest(plans[which].first, plans[which].second) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun runTest(variant: ZoneCrossingVariant) {
+    private fun runTest(label: String, plan: ZoneCrossingPlan) {
         val ctx = container.context
         if (!PetWorldState.overlayRunning.value || PetWorldState.paused.value) {
             android.widget.Toast.makeText(ctx, R.string.calibration_test_needs_pet, android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        PetWorldState.dispatchQuickCommand(PetQuickCommand.TestZoneCrossing(variant))
+        PetWorldState.dispatchQuickCommand(PetQuickCommand.TestZoneCrossing(plan))
         android.widget.Toast.makeText(
             ctx,
-            ctx.getString(R.string.format_calibration_test_started, variant.label),
+            ctx.getString(R.string.format_calibration_test_started, label),
             android.widget.Toast.LENGTH_SHORT
         ).show()
     }

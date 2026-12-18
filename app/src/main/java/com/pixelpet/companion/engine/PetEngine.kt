@@ -76,6 +76,9 @@ class PetEngine(
     private var lookoutUntilMs = 0L
     private var zoneEnteredAtMs = 0L
     private var zoneCrossingTo: PetZone? = null
+    /** Non-portal crossing (tunnel, door, under, jump): walking to the camera until [crossingAnimator] runs. */
+    private var crossingPlan: ZoneCrossingPlan? = null
+    private var crossingAnimator: ZoneCrossingAnimator? = null
     private var lastClockCheckHourKey = -1
     private var clockCheckPending = false
     private var lastIconPokeAtMs = Long.MIN_VALUE / 2
@@ -1103,10 +1106,8 @@ class PetEngine(
                     lookoutPurpose = LookoutPurpose.CASUAL
                     lookoutUntilMs = now + DRAGGED_LOOKOUT_STAY_MS
                 }
-                when (command.variant) {
-                    ZoneCrossingVariant.PORTAL -> startZoneCrossing(target, now)
-                }
-                state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.PORTAL_EVENT
+                startZoneCrossing(target, now, command.plan)
+                state = crossingStartState()
             }
 
             PetQuickCommand.TriggerTrick -> {
@@ -1596,6 +1597,9 @@ class PetEngine(
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
         val snap = buildSnapshot(nowMs)
+        // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
+        // pet off the hole; everything else is pushed beside the hole.
+        if (snap.cameraClip != null) return snap
         val safeX = geometry.keepOffCameraHoleX(snap.xPx, snap.yPx)
         return if (safeX == snap.xPx) snap else snap.copy(xPx = safeX)
     }
@@ -1629,6 +1633,9 @@ class PetEngine(
         val touchableNow = isTouchAllowedNow()
         val activeTransientEmote = if (nowMs < transientEmoteEndsAtMs) transientEmote else PetEmote.NONE
         val baseZoneOverlay = buildZoneOverlaySnapshot(nowMs)
+        if (state == PetState.ZONE_CROSSING) {
+            crossingAnimator?.let { return buildCrossingSnapshot(it, nowMs, currentMood, baseZoneOverlay) }
+        }
 
         if (isDragging) {
             return PetRenderSnapshot(
@@ -2741,6 +2748,28 @@ class PetEngine(
             return
         }
 
+        // Priority 5b-0: Side change with a crossing variant (tunnel, door, under, jump)
+        if (crossingPlan != null && zoneCrossingTo != null) {
+            if (crossingAnimator == null) {
+                if (waypoints.isNotEmpty()) {
+                    state = PetState.MOVING_TO_TARGET
+                    return
+                }
+                startCrossingAnimator(nowMs)
+            }
+            crossingAnimator?.let { anim ->
+                anim.takeDustCues(nowMs).forEach { cue ->
+                    emitDustBurst(cue.centerX, cue.floorY, cue.count, cue.dirSign, nowMs)
+                }
+                if (anim.isDone(nowMs)) {
+                    finishCrossing(nowMs)
+                } else {
+                    state = PetState.ZONE_CROSSING
+                    return
+                }
+            }
+        }
+
         // Priority 5b: Outfit Camera Portal Choreography
         if (portalPhase != OutfitPortalPhase.NONE) {
             if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
@@ -3291,6 +3320,8 @@ class PetEngine(
         portalPhase = OutfitPortalPhase.NONE
         giftPortalPrepEndsAtMs = 0L
         zoneCrossingTo = null
+        crossingPlan = null
+        crossingAnimator = null
     }
 
     private fun canStartPortalTransition(): Boolean =
@@ -3902,6 +3933,7 @@ class PetEngine(
         }
         if (!canStartPortalTransition() ||
             portalPhase != OutfitPortalPhase.NONE ||
+            zoneCrossingTo != null ||
             tiltBall.isActive ||
             zeroG.isActive ||
             miniVisitor.isActive ||
@@ -3991,12 +4023,42 @@ class PetEngine(
         if (busy && !urgent) return false
 
         startZoneCrossing(desired, nowMs)
-        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else PetState.PORTAL_EVENT
+        state = crossingStartState()
         return true
     }
 
-    /** Walks to the camera and slips through it to the other side (reuses the portal animation). */
-    private fun startZoneCrossing(target: PetZone, nowMs: Long) {
+    private fun pickCrossingPlan(): ZoneCrossingPlan =
+        ZoneCrossingPlanner.pick(random, timeOfDayProvider().first, currentWeather)
+
+    /** State right after [startZoneCrossing]: walking, a crossing variant, or the portal. */
+    private fun crossingStartState(): PetState = when {
+        waypoints.isNotEmpty() -> PetState.MOVING_TO_TARGET
+        crossingAnimator != null -> PetState.ZONE_CROSSING
+        else -> PetState.PORTAL_EVENT
+    }
+
+    /**
+     * Walks to the camera and changes sides with [plan] (roadmap point 3). Tunnel, door, under and
+     * jump run on a [ZoneCrossingAnimator]; PORTAL reuses the outfit-portal animation.
+     */
+    private fun startZoneCrossing(target: PetZone, nowMs: Long, plan: ZoneCrossingPlan = pickCrossingPlan()) {
+        if (plan.variant != ZoneCrossingVariant.PORTAL) {
+            activeBehavior = null
+            pendingArrivalBehavior = null
+            waypoints.clear()
+            zoneCrossingTo = target
+            crossingPlan = plan
+            crossingAnimator = null
+            val edgeX = cameraEdgeX()
+            if (abs(currentX - edgeX) > 6f) {
+                scheduleSmoothPathTo(edgeX, statusBarAnchorY(), towardCameraDirection())
+            } else {
+                startCrossingAnimator(nowMs)
+            }
+            return
+        }
+        crossingPlan = null
+        crossingAnimator = null
         activeBehavior = null
         pendingArrivalBehavior = null
         waypoints.clear()
@@ -4013,6 +4075,76 @@ class PetEngine(
             portalPhase = OutfitPortalPhase.ENTERING
             portalPhaseStartedMs = nowMs
         }
+    }
+
+    private fun startCrossingAnimator(nowMs: Long) {
+        val target = zoneCrossingTo ?: return
+        val plan = crossingPlan ?: return
+        currentX = cameraEdgeX()
+        currentY = statusBarAnchorY()
+        direction = towardCameraDirection()
+        val s = screen
+        crossingAnimator = ZoneCrossingAnimator(
+            plan = plan,
+            g = CrossingGeometry(
+                fromX = currentX,
+                toX = geometry.cameraEdgeX(target),
+                anchorY = statusBarAnchorY(),
+                floorY = statusBarFloorY(),
+                holeLeft = s.cameraCutoutLeftPx.toFloat(),
+                holeRight = s.cameraCutoutRightPx.toFloat(),
+                holeBottom = s.cameraCutoutBottomPx.toFloat(),
+                petSize = petSizePx.toFloat(),
+                density = s.density
+            ),
+            startMs = nowMs
+        )
+    }
+
+    private fun finishCrossing(nowMs: Long) {
+        val target = zoneCrossingTo
+        zoneCrossingTo = null
+        crossingPlan = null
+        crossingAnimator = null
+        if (target != null) enterZone(target, nowMs)
+        currentX = cameraEdgeX()
+        currentY = statusBarAnchorY()
+        direction = awayFromCameraDirection()
+        idleRestUntilMs = nowMs + 1_200L
+        onArrivedInZone(nowMs)
+    }
+
+    private fun buildCrossingSnapshot(
+        anim: ZoneCrossingAnimator,
+        nowMs: Long,
+        mood: DailyMood,
+        baseZoneOverlay: ZoneOverlaySnapshot
+    ): PetRenderSnapshot {
+        val f = anim.frame(nowMs)
+        return PetRenderSnapshot(
+            xPx = f.x,
+            yPx = f.y,
+            alphaMultiplier = 1f,
+            visible = true,
+            touchable = false,
+            loopMode = LoopMode.MOVING_60_FPS,
+            frameIntervalMs = 16L,
+            direction = f.direction,
+            appearance = withActiveOutfit(PetAppearance(pose = f.pose, emotion = f.emotion, emote = f.emote)),
+            state = PetState.ZONE_CROSSING,
+            activeBehaviorId = "zone_crossing_${anim.plan.variant.name.lowercase()}",
+            dailyMood = mood,
+            isNapMode = isNapMode,
+            weatherCondition = currentWeather,
+            zoneOverlay = baseZoneOverlay.copy(
+                door = f.door,
+                glowEyes = f.glowEyes,
+                ladybug = f.ladybug ?: baseZoneOverlay.ladybug
+            ),
+            shadowScale = f.shadowScale,
+            rotationDeg = f.rotationDeg,
+            cameraClip = f.clip
+        )
     }
 
     private fun onArrivedInZone(nowMs: Long) {
@@ -4088,6 +4220,7 @@ class PetEngine(
             !canRunHomebaseTrigger(nowMs) ||
             isQuietMode ||
             portalPhase != OutfitPortalPhase.NONE ||
+            zoneCrossingTo != null ||
             tiltBall.isActive ||
             zeroG.isActive ||
             miniVisitor.isActive ||

@@ -141,10 +141,7 @@ class ZoneCalibrationTest {
         repeat(400) {
             now += 50L
             engine.tick()
-            val snap = engine.currentSnapshot(now)
-            if (snap.visible) {
-                assertFalse(snap.xPx + 108f > 480.5f && snap.xPx < 599.5f && snap.yPx < 110f)
-            }
+            CameraSafety.assertOffHole(engine.currentSnapshot(now), holeLeft = 480f, holeRight = 600f)
         }
     }
 
@@ -162,7 +159,7 @@ class ZoneCalibrationTest {
         engine.updateSettings(PetSettings(sizeDp = 36))
         val startZone = engine.activeZone()
 
-        engine.executeQuickCommand(PetQuickCommand.TestZoneCrossing(ZoneCrossingVariant.PORTAL))
+        engine.executeQuickCommand(PetQuickCommand.TestZoneCrossing(ZoneCrossingPlan(ZoneCrossingVariant.PORTAL)))
         assertTrue(engine.isZoneCrossingActive())
         var steps = 0
         while (engine.isZoneCrossingActive() && steps < 2_000) {

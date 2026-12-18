@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -46,6 +47,7 @@ class PetView(
     private var currentDirection: PetDirection = PetDirection.RIGHT
     private var currentEmoteOnLeft: Boolean = false
     private var currentShadowScale: Float = 1f
+    private var currentHiddenRect: RectF? = null
     private var currentRotationDeg: Float = 0f
     private val emoteDestRect = Rect()
 
@@ -95,14 +97,16 @@ class PetView(
         direction: PetDirection,
         emoteOnLeft: Boolean = currentEmoteOnLeft,
         shadowScale: Float = 1f,
-        rotationDeg: Float = 0f
+        rotationDeg: Float = 0f,
+        hiddenRect: RectF? = null
     ) {
         val clampedShadow = shadowScale.coerceIn(0f, 1f)
         if (currentAppearance == appearance &&
             currentDirection == direction &&
             currentEmoteOnLeft == emoteOnLeft &&
             abs(currentShadowScale - clampedShadow) < 0.01f &&
-            abs(currentRotationDeg - rotationDeg) < 0.25f
+            abs(currentRotationDeg - rotationDeg) < 0.25f &&
+            currentHiddenRect == hiddenRect
         ) {
             return
         }
@@ -111,6 +115,7 @@ class PetView(
         currentEmoteOnLeft = emoteOnLeft
         currentShadowScale = clampedShadow
         currentRotationDeg = rotationDeg
+        currentHiddenRect = hiddenRect
         invalidate()
     }
 
@@ -118,6 +123,17 @@ class PetView(
         super.onDraw(canvas)
         val bitmap = spriteProvider.getBitmap(currentAppearance)
         if (bitmap.isRecycled) return
+        // Camera hole / tunnel: nothing of the pet (shadow, sprite, emote) is drawn in this area.
+        val hidden = currentHiddenRect
+        if (hidden != null) {
+            canvas.save()
+            canvas.clipOutRect(hidden)
+        }
+        drawPet(canvas, bitmap)
+        if (hidden != null) canvas.restore()
+    }
+
+    private fun drawPet(canvas: Canvas, bitmap: android.graphics.Bitmap) {
 
         val petSizePx = height.coerceAtLeast(1)
         val sideGutterPx = ((width - petSizePx) / 2).coerceAtLeast(0)
