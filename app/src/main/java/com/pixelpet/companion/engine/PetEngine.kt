@@ -7,6 +7,7 @@ import com.pixelpet.companion.behaviors.InvitationController
 import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.behaviors.RoutineBehaviors
+import com.pixelpet.companion.behaviors.SmallWinBehaviors
 import com.pixelpet.companion.behaviors.TiltBallController
 import com.pixelpet.companion.behaviors.ZoneBehaviors
 import com.pixelpet.companion.behaviors.ZeroGController
@@ -59,6 +60,11 @@ class PetEngine(
     /** Point 5 "Alltag lernen": usual wake-up / first app / "Handy weg" times, persisted by the service. */
     private val routine: DailyRoutine = DailyRoutine()
 ) {
+    /** Point 6 "Kleine Erfolge mitfeiern" (in memory only, wall-clock times). */
+    private val wins = SmallWinTracker()
+    /** Uptime of the last screen-on: right after it the unlock (not the idle loop) gets a pending win. */
+    private var screenOnAtMs = 0L
+
     /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
     private var routineMorningGreetingUntilMs = 0L
 
@@ -466,6 +472,8 @@ class PetEngine(
                 screenOn = event.isScreenOn
                 hydrationTracker.onScreenStateChanged(screenOn, now)
                 onRoutineScreenPower(screenOn, now)
+                if (screenOn) wins.onScreenOn(epochClockMs()) else wins.onScreenOff(epochClockMs())
+                if (screenOn) screenOnAtMs = now
                 if (!screenOn) {
                     waypoints.clear()
                     pendingArrivalBehavior = null
@@ -509,6 +517,8 @@ class PetEngine(
                 refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
                 if (maybePlayRoutineMorningGreeting(now)) {
                     // The learned wake-up greeting replaces the generic unlock reaction.
+                } else if (maybeCelebrate(wins.takeBreakWin(epochClockMs()) ?: wins.pollAlarmWin(epochClockMs()), now)) {
+                    // Back after a break from long scrolling (or up without snoozing): a little happy jump instead.
                 } else if (canRunHomebaseTrigger(now) && portalPhase == OutfitPortalPhase.NONE) {
                     pickAndStartReaction(BehaviorCategory.UNLOCK, now, isNotificationBurst = false)
                 }
@@ -517,6 +527,7 @@ class PetEngine(
             TriggerEvent.ReunionUnlock -> {
                 recordUserActivity(now)
                 refreshOutfitIfNeeded(forceNewDayOrSlot = false, nowMs = now)
+                wins.takeBreakWin(epochClockMs()) // a long absence is celebrated by the reunion itself
                 if (maybePlayRoutineMorningGreeting(now)) {
                     // Morning reunion at the usual time: "it was already waiting" instead of the plain joy.
                 } else if (canRunHomebaseTrigger(now)) {
@@ -736,6 +747,7 @@ class PetEngine(
 
             TriggerEvent.ScrollActivity -> {
                 recordUserActivity(now)
+                wins.onScroll(epochClockMs())
                 if (canRunHomebaseTrigger(now) && !zeroG.isActive && !tiltBall.isActive) {
                     triggerGaze(EyeLookDirection.DOWN, now, 1_050L)
                 }
@@ -870,11 +882,16 @@ class PetEngine(
                 }
             }
 
+            TriggerEvent.AlarmAlertShown -> {
+                wins.onAlarmShown(epochClockMs())
+            }
+
             TriggerEvent.MorningAlarmDismissed -> {
                 liveChips.onAlarmEnded()
                 val (hour, minute) = timeOfDayProvider()
                 val mins = hour * 60 + minute
                 val inMorningWindow = mins in (5 * 60)..(10 * 60 + 30)
+                wins.onAlarmDismissed(epochClockMs(), morning = inMorningWindow)
                 val today = dateProvider()
                 if (inMorningWindow &&
                     !paused &&
@@ -1123,6 +1140,13 @@ class PetEngine(
             is PetQuickCommand.TestRoutine -> {
                 val id = if (command.evening) RoutineBehaviors.EVENING_YAWN else RoutineBehaviors.MORNING_WAITING
                 if (!startRoutineBehavior(id, now)) triggerEmote(PetEmote.QUESTION, now, 1_500L)
+                evaluateState(now)
+            }
+
+            is PetQuickCommand.TestSmallWin -> {
+                if (!startRoutineBehavior(SmallWinBehaviors.idFor(command.win), now)) {
+                    triggerEmote(PetEmote.QUESTION, now, 1_500L)
+                }
                 evaluateState(now)
             }
 
@@ -3090,6 +3114,14 @@ class PetEngine(
             }
         }
 
+        // Priority 9a-2: small win (point 6) – up without snoozing; may wake the pet for a short happy jump.
+        if (!miniVisitor.isActive &&
+            nowMs - screenOnAtMs >= WIN_UNLOCK_GRACE_MS &&
+            maybeCelebrate(wins.pollAlarmWin(epochClockMs()), nowMs)
+        ) {
+            return
+        }
+
         // Priority 9b: Sleep & Late-Night Empathy (01:00 - 05:00 while screen stays ON)
         val quietDuration = (nowMs - quietAtCameraSinceMs).coerceAtLeast(0L)
         val afterInactivityKnock = knockedThisIdlePeriod && (nowMs - lastUserActivityAtMs) >= INACTIVITY_KNOCK_DELAY_MS
@@ -4298,6 +4330,15 @@ class PetEngine(
         return true
     }
 
+    // ------------------------------------------------------------------ small wins (point 6)
+
+    /** Short happy jump for [win]; skipped (and dropped) when the pet should not react right now. */
+    private fun maybeCelebrate(win: SmallWin?, nowMs: Long): Boolean {
+        win ?: return false
+        if (!canRunHomebaseTrigger(nowMs) || isQuietMode) return false
+        return startRoutineBehavior(SmallWinBehaviors.idFor(win), nowMs)
+    }
+
     // ------------------------------------------------------------------ own home (point 4)
 
     /** Idle at home: throttled find/rearrange check (wall clock), plays the matching behavior. */
@@ -4529,6 +4570,8 @@ class PetEngine(
     companion object {
         /** After a usual-time first screen-on, the next unlock within this window gets the morning greeting. */
         private const val ROUTINE_GREETING_WINDOW_MS = 10L * 60_000L
+        /** After screen-on the idle loop leaves a due alarm win to the unlock for this long. */
+        private const val WIN_UNLOCK_GRACE_MS = 20_000L
         // Two zones (home / lookout)
         const val ZONE_CROSSING_INSIDE_MS = 450L
         const val CLOCK_CHECK_WINDOW_MINUTES = 2

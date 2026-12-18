@@ -36,6 +36,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
 | Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4) | Logik `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`/`scene`, `HomeKeeper` = Speichern + Szenen-Cache), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`/`homeSceneItems`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_REARRANGE`, Zeichnen `StatusBarZoneOverlayView` (Schritt 0), Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome` |
 | Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
+| Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -81,6 +82,11 @@ ohne Launcher/SystemUI) und letztes Display-aus (18–04 Uhr); 21 Tage gespeiche
 14 Tage (ab 3 Tagen, Wochenende/Werktag getrennt, wenn je ≥ 3 Tage). Morgens ±45 min um die gewohnte Zeit: erstes
 Entsperren → „wartet schon“ (`routine_morning_waiting`) statt Unlock-/Wiedersehens-Reaktion; gewohnte erste App →
 Herz; abends 30 min vor bis 10 min nach der gewohnten Handy-weg-Zeit einmal `routine_evening_yawn`.
+Kleine Erfolge (Punkt 6, Dez. 2026): kurzer Freudensprung, keine Punkte, nichts gespeichert. Wecker morgens (5–10:30)
+≤ 30 s nach dem Klingeln aus und 12 min kein neuer Alarm (sonst war es Schlummern) → `win_alarm_up`, einmal pro Tag,
+bis 60 min danach (im Idle, auch aus dem Schlaf, oder beim nächsten Entsperren). Scroll-Sitzung ≥ 20 min (Lücken
+< 90 s), Display ≤ 2 min nach dem letzten Scrollen aus, ≥ 5 min weg → beim Entsperren `win_break_taken` (höchstens
+alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -159,9 +165,16 @@ Herz; abends 30 min vor bis 10 min nach der gewohnten Handy-weg-Zeit einmal `rou
 - Auf dem Handy testen: Testlauf-Einträge sofort; echtes Lernen nach 3 Tagen normaler Nutzung, dann „Was hat das
   Pet gelernt?“ prüfen und am 4. Morgen zur gewohnten Zeit entsperren bzw. abends vor der gewohnten Zeit schauen.
 
-### 6. Kleine Erfolge mitfeiern
+### 6. Kleine Erfolge mitfeiern – ✅ umgesetzt
 - Kurzer Freudensprung z. B. bei Wecker sofort aus oder Handy weglegen nach
   langem Scrollen. Keine Punkte, kein Belohnungssystem.
+- **Umgesetzt (18.12.2026):** `engine/SmallWins.kt` (rein Kotlin, Wanduhr-Zeiten, nur im Speicher). Accessibility kann
+  „Aus“ und „Schlummern“ nicht unterscheiden (kein UI-Text), daher zählt der Wecker erst nach 12 min ohne neuen Alarm.
+  Neues Signal beim Erscheinen des Weckerfensters (`recordAlarmAlertShownEvent`). Testlauf-Dialog: „Erfolg: Wecker
+  sofort aus“, „Erfolg: Pause nach langem Scrollen“. Tests: `SmallWinsTest` (7), voller Lauf 136 grün.
+- Auf dem Handy testen: Testlauf-Einträge sofort; echt: Wecker stellen, innerhalb von 30 s ausschalten (nicht
+  schlummern), Handy ~12 min später benutzen bzw. entsperren → Freudensprung mit Sternen; ≥ 20 min am Stück scrollen,
+  Display aus, ≥ 5 min warten, entsperren → Freudensprung mit Herz.
 
 ## Build & Tests
 

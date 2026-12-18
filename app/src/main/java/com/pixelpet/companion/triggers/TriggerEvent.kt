@@ -56,6 +56,8 @@ sealed interface TriggerEvent {
     data object MediaTrackChanged : TriggerEvent
     data class ClipboardVisualAction(val isPaste: Boolean) : TriggerEvent
     data object MorningAlarmDismissed : TriggerEvent
+    /** Alarm alert window appeared (only used to time how fast it is switched off). */
+    data object AlarmAlertShown : TriggerEvent
     data class DeviceTemperatureChanged(
         val state: com.pixelpet.companion.engine.DeviceThermalState,
         val temperatureCelsius: Float,

@@ -28,7 +28,8 @@ object BehaviorRegistry {
             ReunionAndGiftBehaviors.ALL +
             ActiveRoommateBehaviors.ALL +
             ZoneBehaviors.ALL +
-            RoutineBehaviors.ALL
+            RoutineBehaviors.ALL +
+            SmallWinBehaviors.ALL
 
     val BY_ID: Map<String, BehaviorDefinition> = ALL.associateBy { it.id }
 

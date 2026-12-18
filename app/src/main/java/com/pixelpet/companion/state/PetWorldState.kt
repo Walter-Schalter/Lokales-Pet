@@ -55,6 +55,8 @@ sealed interface WorldSignal {
     data object MediaTrackPulse : WorldSignal
     data class ClipboardPulse(val isPaste: Boolean) : WorldSignal
     data object AlarmDismissedPulse : WorldSignal
+    /** The clock app's alarm alert window just appeared (point 6: "Wecker sofort aus"). */
+    data object AlarmAlertPulse : WorldSignal
 }
 
 /**
@@ -234,6 +236,10 @@ object PetWorldState {
 
     fun recordAlarmDismissedEvent() {
         _signals.tryEmit(WorldSignal.AlarmDismissedPulse)
+    }
+
+    fun recordAlarmAlertShownEvent() {
+        _signals.tryEmit(WorldSignal.AlarmAlertPulse)
     }
 
     fun recordTypingRhythmEvent(kind: com.pixelpet.companion.triggers.TypingRhythmKind) {

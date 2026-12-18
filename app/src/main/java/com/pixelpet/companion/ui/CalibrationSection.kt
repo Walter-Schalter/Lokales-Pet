@@ -14,6 +14,7 @@ import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetScreenBounds
+import com.pixelpet.companion.engine.SmallWin
 import com.pixelpet.companion.engine.ZoneCalibration
 import com.pixelpet.companion.engine.ZoneCrossingPlan
 import com.pixelpet.companion.state.PetSettings
@@ -201,6 +202,8 @@ class CalibrationSection(
             ctx.getString(R.string.calibration_test_home_rearrange),
             ctx.getString(R.string.calibration_test_routine_morning),
             ctx.getString(R.string.calibration_test_routine_evening),
+            ctx.getString(R.string.calibration_test_win_alarm),
+            ctx.getString(R.string.calibration_test_win_break),
             ctx.getString(R.string.calibration_test_routine_learned)
         )
         MaterialAlertDialogBuilder(ctx)
@@ -215,6 +218,8 @@ class CalibrationSection(
                         1 -> runTest(label, PetQuickCommand.TestHome(rearrange = true))
                         2 -> runTest(label, PetQuickCommand.TestRoutine(evening = false))
                         3 -> runTest(label, PetQuickCommand.TestRoutine(evening = true))
+                        4 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.ALARM_UP_RIGHT_AWAY))
+                        5 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.BREAK_AFTER_LONG_SCROLL))
                         else -> showLearnedRoutine()
                     }
                 }

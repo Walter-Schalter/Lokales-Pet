@@ -182,6 +182,7 @@ class PetAccessibilityService : AccessibilityService() {
 
                     val alarmAlertNow = ClipboardActionDetector.detectClockAlarmAlertWindow(pkg, cls)
                     if (alarmAlertNow) {
+                        if (!isClockAlarmOverlayShowing) PetWorldState.recordAlarmAlertShownEvent()
                         isClockAlarmOverlayShowing = true
                     } else if (isClockAlarmOverlayShowing) {
                         isClockAlarmOverlayShowing = false

@@ -644,6 +644,10 @@ class PetOverlayService : Service() {
                         petEngine.onTrigger(TriggerEvent.MorningAlarmDismissed)
                         refreshRenderNow()
                     }
+
+                    is WorldSignal.AlarmAlertPulse -> {
+                        petEngine.onTrigger(TriggerEvent.AlarmAlertShown)
+                    }
                 }
             }
         }

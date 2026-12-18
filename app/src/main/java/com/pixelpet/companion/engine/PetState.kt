@@ -870,6 +870,8 @@ sealed interface PetQuickCommand {
     data class TestHome(val rearrange: Boolean) : PetQuickCommand
     /** Test run for point 5: morning "already waiting" greeting, or the evening yawn ([evening]). */
     data class TestRoutine(val evening: Boolean) : PetQuickCommand
+    /** Test run for point 6: play the celebration for [win] right away. */
+    data class TestSmallWin(val win: SmallWin) : PetQuickCommand
 }
 
 /**
