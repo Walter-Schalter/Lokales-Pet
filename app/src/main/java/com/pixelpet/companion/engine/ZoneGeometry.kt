@@ -81,9 +81,7 @@ class ZoneGeometry(
     /** Left edge of the walkable home area, pushed right by the estimated notification icons. */
     fun homeZoneMinX(): Float {
         val s = screen()
-        val icons = notificationIconCount().coerceIn(0, MAX_COUNTED_ICONS)
-        val pushed = homeZoneBaseMinX() + icons * NOTIFICATION_ICON_STEP_DP * s.density
-        return pushed.coerceAtMost(homeZoneMaxX())
+        return (homeZoneBaseMinX() + notificationsWidthPx()).coerceAtMost(homeZoneMaxX())
     }
 
     /** Right edge for the pet's left x at home: the pet never overlaps the camera hole. */
@@ -96,9 +94,20 @@ class ZoneGeometry(
     /** Notification icons leave less than a third of a pet width: time to dodge to the lookout. */
     fun isHomeCrowded(): Boolean {
         if (!hasHomeZone()) return false
-        val icons = notificationIconCount().coerceIn(0, MAX_COUNTED_ICONS)
-        val free = homeZoneMaxX() - (homeZoneBaseMinX() + icons * NOTIFICATION_ICON_STEP_DP * screen().density)
+        if (settings().notificationsAsDot) return false
+        val free = homeZoneMaxX() - (homeZoneBaseMinX() + notificationsWidthPx())
         return free < petSizePx() * 0.34f
+    }
+
+    /**
+     * Width the notifications take at the left of the home: one icon slot per app, or a single small dot
+     * when the status bar shows notifications as a dot ([PetSettings.notificationsAsDot]).
+     */
+    fun notificationsWidthPx(): Float {
+        val icons = notificationIconCount().coerceIn(0, MAX_COUNTED_ICONS)
+        if (icons == 0) return 0f
+        val dp = if (settings().notificationsAsDot) NOTIFICATION_DOT_DP else icons * NOTIFICATION_ICON_STEP_DP
+        return dp * screen().density
     }
 
     /** x of the left home boundary line for the calibration preview. */
@@ -236,6 +245,8 @@ class ZoneGeometry(
 
         /** Width of one notification icon slot in the status bar (icon + spacing). */
         const val NOTIFICATION_ICON_STEP_DP = 17f
+        /** Notifications as a dot: the dot plus a little air. */
+        const val NOTIFICATION_DOT_DP = 8f
 
         /** The status bar shows a handful of icons, then only a dot. */
         const val MAX_COUNTED_ICONS = 5

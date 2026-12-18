@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var switchTouchInteraction: MaterialSwitch
     private lateinit var switchHomebaseTriggers: MaterialSwitch
+    private lateinit var switchNotificationsAsDot: MaterialSwitch
     private lateinit var switchKeyboardMode: MaterialSwitch
     private lateinit var switchMusicHeadphones: MaterialSwitch
     private lateinit var switchShakeReaction: MaterialSwitch
@@ -165,6 +166,7 @@ class MainActivity : AppCompatActivity() {
 
         switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
         switchHomebaseTriggers = findViewById(R.id.switchHomebaseTriggers)
+        switchNotificationsAsDot = findViewById(R.id.switchNotificationsAsDot)
         switchKeyboardMode = findViewById(R.id.switchKeyboardMode)
         switchMusicHeadphones = findViewById(R.id.switchMusicHeadphones)
         switchShakeReaction = findViewById(R.id.switchShakeReaction)
@@ -304,6 +306,11 @@ class MainActivity : AppCompatActivity() {
         switchTouchInteraction.setOnCheckedChangeListener { _, isChecked ->
             if (!isUpdatingUiFromState) {
                 persistUpdatedSettings(currentSettings.copy(touchInteractionEnabled = isChecked))
+            }
+        }
+        switchNotificationsAsDot.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(notificationsAsDot = isChecked))
             }
         }
         switchHomebaseTriggers.setOnCheckedChangeListener { _, isChecked ->
@@ -498,6 +505,7 @@ class MainActivity : AppCompatActivity() {
 
             switchTouchInteraction.isChecked = settings.touchInteractionEnabled
             switchHomebaseTriggers.isChecked = settings.homebaseTriggersEnabled
+            switchNotificationsAsDot.isChecked = settings.notificationsAsDot
             switchKeyboardMode.isChecked = settings.keyboardModeEnabled
             switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled
             switchShakeReaction.isChecked = settings.shakeReactionEnabled

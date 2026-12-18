@@ -42,6 +42,8 @@ data class PetSettings(
     val portraitVideoPopcornEnabled: Boolean = true,
     val microAndRareEventsEnabled: Boolean = true,
     val homebaseTriggersEnabled: Boolean = true,
+    /** The status bar shows notifications as one small dot (Samsung: „Punkt“), not as app icons. */
+    val notificationsAsDot: Boolean = false,
     val liveWeatherEnabled: Boolean = false,
     val weatherCity: String = "",
     val weatherLat: Double? = null,
@@ -121,6 +123,7 @@ class PetPreferences(context: Context) {
             portraitVideoPopcornEnabled = prefs.getBoolean(KEY_PORTRAIT_POPCORN, true),
             microAndRareEventsEnabled = prefs.getBoolean(KEY_MICRO_AND_RARE_EVENTS, true),
             homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true),
+            notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
             liveWeatherEnabled = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false),
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
             weatherLat = lat,
@@ -177,6 +180,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_PORTRAIT_POPCORN, settings.portraitVideoPopcornEnabled)
             .putBoolean(KEY_MICRO_AND_RARE_EVENTS, settings.microAndRareEventsEnabled)
             .putBoolean(KEY_HOMEBASE_TRIGGERS, settings.homebaseTriggersEnabled)
+            .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
             .putString(KEY_WEATHER_CITY, settings.weatherCity)
             .putString(KEY_WEATHER_RESOLVED_LABEL, settings.weatherResolvedLabel)
@@ -314,6 +318,7 @@ class PetPreferences(context: Context) {
         private const val KEY_PORTRAIT_POPCORN = "portrait_video_popcorn_enabled"
         private const val KEY_MICRO_AND_RARE_EVENTS = "micro_and_rare_events_enabled"
         private const val KEY_HOMEBASE_TRIGGERS = "homebase_triggers_enabled"
+        private const val KEY_NOTIFICATIONS_AS_DOT = "notifications_as_dot"
         private const val KEY_LIVE_WEATHER_ENABLED = "live_weather_enabled"
         private const val KEY_WEATHER_CITY = "weather_city"
         private const val KEY_WEATHER_LAT = "weather_lat_bits"

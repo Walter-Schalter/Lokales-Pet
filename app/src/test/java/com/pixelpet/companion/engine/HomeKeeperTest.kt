@@ -110,7 +110,8 @@ class HomeKeeperTest {
         assertEquals(1, last!!.jarItems.size)
         assertEquals(PetRoom.LIVING, last!!.room)
         assertTrue(last!!.furniture.any { it.piece == RoomFurniture.JAR })
-        last!!.furniture.forEach { assertTrue("furniture left of the camera", it.x >= 216 && it.x + it.piece.widthPx * 4.5f <= 500) }
+        val u = last!!.unit
+        last!!.furniture.forEach { assertTrue("furniture left of the camera", it.x >= 216 && it.x + it.piece.widthPx * u <= 500) }
     }
 
     @Test

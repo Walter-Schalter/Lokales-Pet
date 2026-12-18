@@ -4435,18 +4435,20 @@ class PetEngine(
 
     private fun roomUnit(): Float = petSizePx / 24f
 
-    private fun roomLayout(room: PetRoom): List<PlacedFurniture> = RoomLayout.place(
+    /** The status bar is the upper limit for furniture: from the floor up to the screen top (minus 1 dp air). */
+    private fun roomLayout(room: PetRoom): RoomPlacement = RoomLayout.place(
         room = room,
         stripStart = geometry.homeZoneBaseMinX(),
         stripEnd = geometry.homeZoneMaxX() + petSizePx,
         blockedUntilX = geometry.homeZoneMinX(),
-        unit = roomUnit()
+        petUnit = roomUnit(),
+        maxHeightPx = statusBarFloorY() - screen.density
     )
 
     /** Pet x in front of [piece] when it is shown in the current room, else null. */
     private fun furnitureStandX(piece: RoomFurniture): Float? {
         if (!roomsActive() || currentZone != PetZone.HOME || piece.room != currentRoom) return null
-        val placed = roomLayout(currentRoom).firstOrNull { it.piece == piece } ?: return null
+        val placed = roomLayout(currentRoom).pieces.firstOrNull { it.piece == piece } ?: return null
         return (placed.centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
     }
 
@@ -4624,7 +4626,7 @@ class PetEngine(
         "lr_cooking" -> RoomFurniture.STOVE
         "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee" -> RoomFurniture.TABLE
         RoomBehaviors.BALCONY_DECKCHAIR, "act_sunglasses_chill" -> RoomFurniture.DECKCHAIR
-        "lr_watering_plant" -> RoomFurniture.FLOWER_BOX
+        "lr_watering_plant" -> RoomFurniture.PALM
         "lr_telescope", "act_look_binoculars" -> RoomFurniture.RAILING
         "lr_armchair_tv", "act_gaming_handheld" -> RoomFurniture.SOFA
         "act_evening_candle" -> RoomFurniture.NIGHT_LAMP
@@ -4637,10 +4639,12 @@ class PetEngine(
         val room = displayedRoom(nowMs)
         val steps = home.inventory.upgradeSteps
         val activeId = activeBehavior?.id
-        val furniture = roomLayout(room).map { placed ->
+        val placement = roomLayout(room)
+        val furniture = placement.pieces.map { placed ->
             ZoneFurniture(
                 piece = placed.piece,
                 x = placed.x,
+                dy = placed.dy,
                 level = RoomFurniture.levelFor(placed.piece, steps),
                 open = placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE
             )
@@ -4666,7 +4670,7 @@ class PetEngine(
         return ZoneRoomSnapshot(
             room = room,
             furniture = furniture,
-            unit = roomUnit(),
+            unit = placement.unit,
             jarItems = home.inventory.items.sortedBy { it.foundAtMs }.map { it.kind },
             sky = sky,
             nightLight = nightLight,

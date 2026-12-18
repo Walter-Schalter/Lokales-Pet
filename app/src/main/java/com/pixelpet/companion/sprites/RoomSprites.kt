@@ -3,634 +3,330 @@ package com.pixelpet.companion.sprites
 import com.pixelpet.companion.engine.RoomFurniture
 
 /**
- * Point 7 "Räume": furniture pixel art (same palette chars as the pet, '.' = transparent).
- * Each piece has a base raster and two upgrade patches (same size, '.' = unchanged) that make it nicer
- * over the weeks. Rows go top → bottom; the last row stands on the status-bar floor.
+ * Point 7 "Räume": furniture pixel art (palette chars as for the pet, '.' = transparent), built from simple
+ * shapes at exactly the sizes of the table in [RoomFurniture]. Upgrade levels 1 and 2 add details on top, so a
+ * piece gets nicer over the weeks without changing its size. Coordinates in the builders count from the floor up.
  */
 object RoomSprites {
 
     /** One opaque pixel, relative to the piece's bottom-left corner (dy counts upwards from the floor). */
     data class Pixel(val dx: Int, val dyFromFloor: Int, val ch: Char)
 
-    private class Art(val base: List<String>, val level1: List<String>, val level2: List<String>)
+    /** Drawing surface, y = 0 is the floor row. */
+    private class Grid(val w: Int, val h: Int) {
+        private val c = Array(h) { CharArray(w) { '.' } }
 
-    private val ART: Map<RoomFurniture, Art> = mapOf(
-        RoomFurniture.SOFA to Art(
-            base = listOf(
-                ".############.",
-                "#CCCCCCCCCCCC#",
-                "#CCCCCCCCCCCC#",
-                "#C##########C#",
-                "#CCOOOOOOOOCC#",
-                "#CCCCCCCCCCCC#",
-                "##############",
-                ".D..........D."
-            ),
-            level1 = listOf(
-                "..............",
-                "..............",
-                "...YY....YY...",
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                ".............."
-            ),
-            level2 = listOf(
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                "..LLLLLL......",
-                "..LLLLLL......",
-                "..............",
-                ".............."
-            )
-        ),
-        RoomFurniture.TV to Art(
-            base = listOf(
-                "##########",
-                "#GGGGGGGG#",
-                "#GBBBBBBG#",
-                "#GBBBBBBG#",
-                "#GBBBBBBG#",
-                "#GGGGGGGG#",
-                "##########",
-                "....##....",
-                ".DDDDDDDD.",
-                ".D......D."
-            ),
-            level1 = listOf(
-                "..........",
-                "..........",
-                "...YY.....",
-                "..LLLLI...",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                ".........."
-            ),
-            level2 = listOf(
-                "..........",
-                ".......R..",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "..OO..OO..",
-                ".........."
-            )
-        ),
-        RoomFurniture.PLANT to Art(
-            base = listOf(
-                "..LL..",
-                ".LLLL.",
-                "LL.LLL",
-                ".LLLL.",
-                "..LL..",
-                "...L..",
-                "..L...",
-                "######",
-                "#OOOO#",
-                ".#OO#.",
-                ".####."
-            ),
-            level1 = listOf(
-                "..RR..",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......"
-            ),
-            level2 = listOf(
-                "......",
-                "....Y.",
-                ".Y....",
-                "......",
-                "......",
-                "......",
-                "......",
-                "......",
-                "..YY..",
-                "......",
-                "......"
-            )
-        ),
-        RoomFurniture.JAR to Art(
-            base = listOf(
-                ".#####.",
-                ".#DDD#.",
-                "#.....#",
-                "#W....#",
-                "#W....#",
-                "#.....#",
-                "#.....#",
-                "#.....#",
-                ".#####."
-            ),
-            level1 = listOf(
-                ".......",
-                "..YYY..",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                "......."
-            ),
-            level2 = listOf(
-                ".......",
-                "...R...",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                ".......",
-                "......."
-            )
-        ),
-        RoomFurniture.BED to Art(
-            base = listOf(
-                "###.............",
-                "#D#.............",
-                "#D#WWW..........",
-                "#D##############",
-                "#DBBBBBBBBBBBBB#",
-                "################",
-                ".D............D."
-            ),
-            level1 = listOf(
-                "................",
-                "................",
-                "................",
-                "................",
-                "....I..I..I..I..",
-                "................",
-                "................"
-            ),
-            level2 = listOf(
-                "................",
-                "..........YY....",
-                "..........YY....",
-                "................",
-                "................",
-                "................",
-                "................"
-            )
-        ),
-        RoomFurniture.NIGHT_LAMP to Art(
-            base = listOf(
-                ".###.",
-                "#YYY#",
-                "#YYY#",
-                ".###.",
-                "..#..",
-                "..#..",
-                "#####",
-                "#DDD#",
-                "#DDD#",
-                "#####"
-            ),
-            level1 = listOf(
-                ".....",
-                ".O.O.",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                "....."
-            ),
-            level2 = listOf(
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                "..R..",
-                ".....",
-                "....."
-            )
-        ),
-        RoomFurniture.WARDROBE to Art(
-            base = listOf(
-                "#########",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDY#YDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#DDD#DDD#",
-                "#########",
-                ".D.....D."
-            ),
-            level1 = listOf(
-                ".........",
-                ".OOO.OOO.",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".OOO.OOO.",
-                ".........",
-                "........."
-            ),
-            level2 = listOf(
-                ".........",
-                ".........",
-                ".........",
-                ".II......",
-                ".II......",
-                ".II......",
-                ".........",
-                ".II......",
-                ".II......",
-                ".........",
-                ".........",
-                ".........",
-                "........."
-            )
-        ),
-        RoomFurniture.BATHTUB to Art(
-            base = listOf(
-                "#.............",
-                "#G............",
-                "#GG...........",
-                "##############",
-                "#WWWWWWWWWWWW#",
-                ".#WWWWWWWWWW#.",
-                ".G..........G."
-            ),
-            level1 = listOf(
-                "..............",
-                "..............",
-                "..........YY..",
-                "..............",
-                "..............",
-                "..............",
-                ".............."
-            ),
-            level2 = listOf(
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                "...CCCCCCCC..."
-            )
-        ),
-        RoomFurniture.SINK to Art(
-            base = listOf(
-                ".######.",
-                ".#IIII#.",
-                ".#IWII#.",
-                ".#IIII#.",
-                ".######.",
-                "........",
-                "...G....",
-                "########",
-                "#WWWWWW#",
-                ".#WWWW#.",
-                "..#WW#..",
-                "...##...",
-                "..####.."
-            ),
-            level1 = listOf(
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                ".....OL.",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........"
-            ),
-            level2 = listOf(
-                ".YYYYYY.",
-                "........",
-                "........",
-                "........",
-                ".YYYYYY.",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........"
-            )
-        ),
-        RoomFurniture.TOWELS to Art(
-            base = listOf(
-                "G...G",
-                "GGGGG",
-                ".CCC.",
-                ".CCC.",
-                ".CWC.",
-                ".CCC.",
-                ".....",
-                ".....",
-                "#####",
-                "#BBB#"
-            ),
-            level1 = listOf(
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                ".....",
-                "#IBI#"
-            ),
-            level2 = listOf(
-                ".....",
-                ".....",
-                ".LLL.",
-                ".....",
-                ".....",
-                ".LLL.",
-                ".....",
-                ".....",
-                ".....",
-                "....."
-            )
-        ),
-        RoomFurniture.FRIDGE to Art(
-            base = listOf(
-                "########",
-                "#WWWWWW#",
-                "#WWWWWG#",
-                "#WWWWWG#",
-                "#WWWWWW#",
-                "########",
-                "#WWWWWW#",
-                "#WWWWWG#",
-                "#WWWWWG#",
-                "#WWWWWG#",
-                "#WWWWWW#",
-                "#WWWWWW#",
-                "#WWWWWW#",
-                "########",
-                ".G....G."
-            ),
-            level1 = listOf(
-                "........",
-                "........",
-                "..R.Y...",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........"
-            ),
-            level2 = listOf(
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "..CC....",
-                "..CC....",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........",
-                "........"
-            )
-        ),
-        RoomFurniture.STOVE to Art(
-            base = listOf(
-                "...###...",
-                "..#GGG#..",
-                "#########",
-                "#WWWWWWW#",
-                "#W#####W#",
-                "#W#GGG#W#",
-                "#W#####W#",
-                "#WWWWWWW#",
-                "#########"
-            ),
-            level1 = listOf(
-                ".........",
-                "...RRR...",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                "........."
-            ),
-            level2 = listOf(
-                ".........",
-                ".........",
-                ".........",
-                "..Y.Y.Y..",
-                ".........",
-                ".........",
-                ".........",
-                ".........",
-                "........."
-            )
-        ),
-        RoomFurniture.TABLE to Art(
-            base = listOf(
-                "..........",
-                "##########",
-                "#DDDDDDDD#",
-                "##########",
-                ".D......D.",
-                ".D......D.",
-                ".D......D."
-            ),
-            level1 = listOf(
-                "...RR.....",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                ".........."
-            ),
-            level2 = listOf(
-                "......L...",
-                "......Y...",
-                "..C.C.C.C.",
-                "..........",
-                "..........",
-                "..........",
-                ".........."
-            )
-        ),
-        RoomFurniture.DECKCHAIR to Art(
-            base = listOf(
-                "#.........",
-                "#O#.......",
-                ".#O#......",
-                "..#O######",
-                "...#OYOYO#",
-                "...D....D.",
-                "..D......D"
-            ),
-            level1 = listOf(
-                "..........",
-                "..........",
-                "..........",
-                "..........",
-                "....YOYOY.",
-                "..........",
-                ".........."
-            ),
-            level2 = listOf(
-                "..........",
-                "..........",
-                "..........",
-                "......CC..",
-                "..........",
-                "..........",
-                ".........."
-            )
-        ),
-        RoomFurniture.FLOWER_BOX to Art(
-            base = listOf(
-                ".R.Y.R..",
-                "LLLLLLL.",
-                ".L.L.L..",
-                "########",
-                "#DDDDDD#",
-                "########"
-            ),
-            level1 = listOf(
-                ".......Y",
-                "......LL",
-                "........",
-                "........",
-                "........",
-                "........"
-            ),
-            level2 = listOf(
-                "...C....",
-                "........",
-                "........",
-                "........",
-                "..O..O..",
-                "........"
-            )
-        ),
-        RoomFurniture.RAILING to Art(
-            base = listOf(
-                "DDDDDDDDDDDDDD",
-                "D..D..D..D..D.",
-                "D..D..D..D..D.",
-                "D..D..D..D..D.",
-                "DDDDDDDDDDDDDD"
-            ),
-            level1 = listOf(
-                "..............",
-                "..............",
-                "..............",
-                "..............",
-                ".............."
-            ),
-            level2 = listOf(
-                "..L.......L...",
-                ".LL......LL...",
-                "..............",
-                "..............",
-                ".............."
-            )
-        )
-    )
+        fun px(x: Int, y: Int, ch: Char) {
+            if (x in 0 until w && y in 0 until h) c[h - 1 - y][x] = ch
+        }
 
-    /** Fridge with the door open (kitchen fridge visit). */
-    private val FRIDGE_OPEN: List<String> = listOf(
-        "########",
-        "#IIIIII#",
-        "#IRIYII#",
-        "#IIIIII#",
-        "#ILLIOI#",
-        "########",
-        "#IIIIII#",
-        "#IIIIII#",
-        "#IYYIRI#",
-        "#IIIIII#",
-        "#IIIIII#",
-        "#ILIIII#",
-        "#IIIIII#",
-        "########",
-        ".G....G."
-    )
+        fun fill(x: Int, y: Int, fw: Int, fh: Int, ch: Char) {
+            for (yy in y until y + fh) for (xx in x until x + fw) px(xx, yy, ch)
+        }
 
-    /** Raster of [piece] at upgrade [level] (0..2); [open] swaps in the open fridge. */
-    fun rows(piece: RoomFurniture, level: Int, open: Boolean = false): List<String> {
-        val art = ART.getValue(piece)
-        if (open && piece == RoomFurniture.FRIDGE) return FRIDGE_OPEN
-        var out = art.base
-        if (level >= 1) out = overlay(out, art.level1)
-        if (level >= 2) out = overlay(out, art.level2)
-        return out
+        /** Rectangle with a dark outline and [ch] inside. */
+        fun box(x: Int, y: Int, bw: Int, bh: Int, ch: Char) {
+            fill(x, y, bw, bh, '#')
+            if (bw > 2 && bh > 2) fill(x + 1, y + 1, bw - 2, bh - 2, ch)
+        }
+
+        fun hline(x: Int, y: Int, len: Int, ch: Char) = fill(x, y, len, 1, ch)
+        fun vline(x: Int, y: Int, len: Int, ch: Char) = fill(x, y, 1, len, ch)
+
+        fun rows(): List<String> = c.map { String(it) }
     }
 
-    private fun overlay(base: List<String>, patch: List<String>): List<String> =
-        base.mapIndexed { r, row ->
-            String(CharArray(row.length) { c -> patch[r][c].takeIf { it != '.' } ?: row[c] })
+    private fun draw(piece: RoomFurniture, level: Int, open: Boolean): Grid {
+        val g = Grid(piece.widthPx, piece.heightPx)
+        when (piece) {
+            RoomFurniture.SOFA -> sofa(g, level)
+            RoomFurniture.FLOOR_LAMP -> floorLamp(g, level)
+            RoomFurniture.PLANT -> plant(g, level)
+            RoomFurniture.JAR -> jar(g, level)
+            RoomFurniture.LIVING_RUG -> rug(g, level, 'R', 'Y')
+            RoomFurniture.PICTURE -> picture(g, level)
+            RoomFurniture.BED -> bed(g, level)
+            RoomFurniture.NIGHT_LAMP -> nightLamp(g, level)
+            RoomFurniture.WARDROBE -> wardrobe(g, level)
+            RoomFurniture.BED_RUG -> rug(g, level, 'B', 'I')
+            RoomFurniture.WINDOW -> window(g, level)
+            RoomFurniture.BATHTUB -> bathtub(g, level)
+            RoomFurniture.SINK -> sink(g, level)
+            RoomFurniture.TOWELS -> towels(g, level)
+            RoomFurniture.TILES -> tiles(g, level)
+            RoomFurniture.BATH_MAT -> { g.hline(0, 0, g.w, 'L'); if (level >= 1) for (x in 1 until g.w step 3) g.px(x, 0, 'W') }
+            RoomFurniture.STOVE -> stove(g, level)
+            RoomFurniture.FRIDGE -> fridge(g, level, open)
+            RoomFurniture.TABLE -> table(g, level)
+            RoomFurniture.SHELF -> shelf(g, level)
+            RoomFurniture.DECKCHAIR -> deckchair(g, level)
+            RoomFurniture.SIDE_TABLE -> sideTable(g, level)
+            RoomFurniture.PALM -> palm(g, level)
+            RoomFurniture.RAILING -> railing(g, level)
         }
+        return g
+    }
 
-    private val cache = HashMap<Triple<RoomFurniture, Int, Boolean>, List<Pixel>>()
+    // ------------------------------------------------------------------ living room
+
+    private fun sofa(g: Grid, level: Int) {
+        // legs, backrest, seat, arms (back to front)
+        g.fill(3, 0, 2, 2, 'D'); g.fill(43, 0, 2, 2, 'D')
+        g.box(4, 9, 40, 9, 'C')
+        g.box(0, 2, 48, 9, 'C')
+        g.hline(1, 3, 46, 'S')
+        g.box(0, 2, 6, 12, 'C'); g.box(42, 2, 6, 12, 'C')
+        g.vline(24, 4, 6, 'S')
+        if (level >= 1) {
+            g.box(8, 10, 8, 6, 'Y'); g.box(32, 10, 8, 6, 'B')
+            g.px(11, 12, 'O'); g.px(35, 12, 'I')
+        }
+        if (level >= 2) {
+            g.fill(43, 5, 4, 8, 'L')
+            for (y in 6..12 step 2) g.hline(43, y, 4, 'W')
+            for (x in 9..39 step 6) g.px(x, 7, 'W')
+        }
+    }
+
+    private fun floorLamp(g: Grid, level: Int) {
+        g.fill(2, 0, 5, 1, '#')
+        g.vline(4, 1, 20, 'G')
+        g.box(0, 20, 9, 8, if (level >= 1) 'O' else 'W')
+        g.hline(1, 21, 7, 'Y')
+        if (level >= 2) { g.px(2, 19, 'Y'); g.px(6, 19, 'Y'); g.hline(1, 26, 7, 'R') }
+    }
+
+    private fun plant(g: Grid, level: Int) {
+        g.box(2, 0, 6, 5, 'O')
+        g.hline(2, 4, 6, '#')
+        g.fill(4, 5, 2, 3, 'L')
+        g.fill(1, 7, 3, 3, 'L'); g.fill(6, 7, 3, 3, 'L'); g.fill(3, 9, 4, 3, 'L')
+        g.px(4, 12, 'L')
+        if (level >= 1) { g.fill(0, 8, 1, 2, 'L'); g.fill(9, 8, 1, 2, 'L'); g.px(5, 12, 'L') }
+        if (level >= 2) { g.px(4, 11, 'R'); g.px(2, 9, 'C'); g.px(7, 9, 'Y') }
+    }
+
+    /** Interior cells of the jar (x, y from the floor) – filled with finds by the overlay. */
+    private val JAR_INTERIOR: List<Pair<Int, Int>> = (1..6).flatMap { y -> (2..5).map { x -> x to y } }
+
+    private fun jar(g: Grid, level: Int) {
+        g.fill(1, 0, 6, 8, '#')
+        g.fill(0, 1, 8, 6, '#')
+        JAR_INTERIOR.forEach { (x, y) -> g.px(x, y, 'I') }
+        g.px(1, 2, 'I'); g.px(6, 2, 'I'); g.px(1, 5, 'I'); g.px(6, 5, 'I')
+        g.px(2, 5, 'W'); g.px(2, 4, 'W')
+        g.box(2, 7, 4, 3, if (level >= 1) 'R' else 'D')
+        if (level >= 2) { g.px(1, 8, 'Y'); g.px(6, 8, 'Y'); g.px(4, 9, 'Y') }
+    }
+
+    private fun rug(g: Grid, level: Int, main: Char, accent: Char) {
+        g.hline(0, 0, g.w, main); g.hline(1, 1, g.w - 2, main)
+        if (level >= 1) for (x in 2 until g.w - 2 step 4) g.px(x, 1, accent)
+        if (level >= 2) { g.px(0, 1, accent); g.px(g.w - 1, 1, accent); for (x in 4 until g.w - 4 step 4) g.px(x, 0, accent) }
+    }
+
+    private fun picture(g: Grid, level: Int) {
+        g.box(0, 0, g.w, g.h, 'I')
+        if (level >= 1) { g.fill(0, 0, g.w, 1, 'D'); g.fill(0, g.h - 1, g.w, 1, 'D'); g.fill(0, 0, 1, g.h, 'D'); g.fill(g.w - 1, 0, 1, g.h, 'D') }
+        // little hills and a sun
+        g.fill(1, 1, 10, 2, 'L'); g.fill(3, 3, 4, 1, 'L'); g.px(8, 4, 'Y')
+        if (level >= 2) { g.px(8, 5, 'Y'); g.px(9, 4, 'Y'); g.px(4, 2, 'R') }
+    }
+
+    // ------------------------------------------------------------------ bedroom
+
+    private fun bed(g: Grid, level: Int) {
+        g.fill(1, 0, 2, 2, 'D'); g.fill(45, 0, 2, 2, 'D')
+        g.box(0, 0, 4, 16, 'D')          // headboard (left, next to the nightstand)
+        g.box(44, 0, 4, 9, 'D')          // footboard
+        g.box(3, 2, 42, 5, 'D')          // frame
+        g.box(4, 6, 40, 4, 'W')          // mattress, top at 10
+        g.fill(5, 7, 38, 2, 'W')
+        g.box(5, 9, 9, 4, 'W')           // pillow
+        g.box(16, 6, 28, 4, 'B')         // blanket
+        if (level >= 1) { for (x in 18..42 step 4) g.px(x, 7, 'I'); g.px(2, 13, 'Y') }
+        if (level >= 2) { g.box(36, 9, 5, 4, 'C'); g.px(37, 11, '#'); g.px(39, 11, '#') }
+    }
+
+    private fun nightLamp(g: Grid, level: Int) {
+        g.box(0, 0, 9, 10, 'D')
+        g.hline(1, 5, 7, '#'); g.px(4, 3, 'Y'); g.px(4, 7, 'Y')
+        g.fill(3, 10, 3, 1, '#'); g.vline(4, 11, 3, 'G')
+        g.box(1, 14, 7, 5, if (level >= 2) 'C' else 'W')
+        g.hline(2, 15, 5, 'Y')
+        if (level >= 1) { g.fill(6, 10, 2, 1, 'R'); g.fill(6, 11, 2, 1, 'B') }
+    }
+
+    private fun wardrobe(g: Grid, level: Int) {
+        g.fill(1, 0, 2, 1, 'D'); g.fill(12, 0, 2, 1, 'D')
+        g.box(0, 1, 15, 26, 'D')
+        g.vline(7, 2, 24, '#')
+        g.px(5, 13, if (level >= 1) 'Y' else '#'); g.px(9, 13, if (level >= 1) 'Y' else '#')
+        g.hline(1, 6, 13, 'S')
+        if (level >= 2) { g.box(4, 22, 7, 5, 'O'); g.px(7, 24, 'W') }
+    }
+
+    private fun window(g: Grid, level: Int) {
+        g.box(0, 0, g.w, g.h, 'I')
+        g.vline(g.w / 2, 1, g.h - 2, '#'); g.hline(1, g.h / 2, g.w - 2, '#')
+        g.px(10, 7, 'W'); g.px(11, 8, 'W')   // moon
+        if (level >= 1) { g.fill(0, 1, 2, g.h - 1, 'C'); g.fill(g.w - 2, 1, 2, g.h - 1, 'C') }
+        if (level >= 2) { g.px(3, 7, 'Y'); g.px(5, 3, 'Y'); g.px(9, 2, 'Y') }
+    }
+
+    // ------------------------------------------------------------------ bath
+
+    private fun bathtub(g: Grid, level: Int) {
+        g.fill(3, 0, 3, 2, if (level >= 1) 'Y' else 'G'); g.fill(40, 0, 3, 2, if (level >= 1) 'Y' else 'G')
+        g.box(0, 2, 46, 10, 'W')         // rim at 12
+        g.hline(1, 3, 44, 'S')
+        g.hline(2, 10, 42, 'I')          // water
+        g.fill(42, 12, 2, 2, 'G'); g.px(41, 13, 'G')  // faucet
+        if (level >= 2) { g.fill(30, 11, 3, 2, 'Y'); g.px(29, 12, 'O'); g.px(32, 12, '#') }
+    }
+
+    private fun sink(g: Grid, level: Int) {
+        g.box(2, 18, 10, 6, 'I')         // mirror on the wall
+        g.px(4, 21, 'W'); g.px(5, 22, 'W')
+        if (level >= 2) { g.hline(2, 23, 10, 'Y'); g.hline(2, 18, 10, 'Y') }
+        g.box(5, 0, 4, 12, 'W')          // pedestal
+        g.box(0, 11, 14, 4, 'W')         // basin, top at 15
+        g.hline(2, 13, 10, 'I')
+        g.fill(6, 15, 2, 2, 'G')         // tap
+        if (level >= 1) { g.fill(11, 15, 2, 2, 'C'); g.px(1, 15, 'L') }
+    }
+
+    private fun towels(g: Grid, level: Int) {
+        g.fill(2, 0, 5, 1, '#')
+        g.vline(4, 1, 19, 'G')
+        g.hline(1, 20, 7, 'G')
+        g.box(1, 11, 7, 9, 'L')
+        g.hline(2, 13, 5, 'W')
+        if (level >= 1) g.box(2, 6, 5, 6, 'C')
+        if (level >= 2) { g.hline(2, 16, 5, 'Y'); g.px(4, 8, 'W') }
+    }
+
+    /** Quiet tiles: only the grout as faint dots and a top edge, so the wall does not shout. */
+    private fun tiles(g: Grid, level: Int) {
+        g.hline(0, g.h - 1, g.w, 'S')
+        for (y in 0 until g.h - 1 step 4) for (x in (if ((y / 4) % 2 == 0) 0 else 2) until g.w step 4) g.px(x, y, 'S')
+        if (level >= 1) for (x in 0 until g.w step 2) g.px(x, g.h - 2, 'I')
+        if (level >= 2) for (x in 3 until g.w step 8) g.px(x, 5, 'B')
+    }
+
+    // ------------------------------------------------------------------ kitchen
+
+    private fun stove(g: Grid, level: Int) {
+        g.box(0, 0, 24, 22, 'W')         // body, top at 22
+        g.box(2, 3, 20, 11, 'G')         // oven door
+        g.fill(4, 6, 16, 5, '#'); g.fill(5, 7, 14, 3, 'O')
+        g.hline(4, 12, 16, 'W')          // handle
+        for (x in listOf(4, 9, 14, 19)) g.px(x, 18, '#')  // knobs
+        g.hline(1, 21, 22, 'G')
+        g.fill(3, 22, 7, 1, '#'); g.fill(14, 22, 7, 1, '#') // burners
+        g.box(21, 22, 3, 3, 'G')         // back panel
+        if (level >= 1) { g.box(13, 22, 9, 3, 'R'); g.hline(12, 24, 2, '#') }  // pot
+        if (level >= 2) { for (x in listOf(4, 9, 14, 19)) g.px(x, 18, 'Y'); g.box(2, 22, 6, 3, 'B') }
+    }
+
+    private fun fridge(g: Grid, level: Int, open: Boolean) {
+        g.box(0, 0, 16, 29, 'W')
+        g.hline(1, 18, 14, '#')          // freezer line
+        g.vline(13, 20, 6, 'G'); g.vline(13, 8, 8, 'G')
+        if (level >= 1) { g.px(4, 24, 'R'); g.px(7, 23, 'Y'); g.px(5, 12, 'B') }
+        if (level >= 2) { g.box(3, 7, 7, 6, 'I'); g.px(5, 9, 'L'); g.px(7, 10, 'Y') }
+        if (open) {
+            g.fill(1, 1, 14, 17, 'I')     // lit inside
+            g.hline(1, 6, 14, 'G'); g.hline(1, 12, 14, 'G')
+            g.box(2, 7, 4, 4, 'R'); g.box(8, 7, 3, 5, 'L'); g.box(3, 13, 5, 3, 'Y'); g.box(10, 13, 3, 4, 'W')
+        }
+    }
+
+    private fun table(g: Grid, level: Int) {
+        g.fill(1, 0, 1, 11, 'D'); g.fill(14, 0, 1, 11, 'D')   // table legs
+        g.box(0, 10, 16, 3, 'D')                             // table top at 12 (+rim)
+        g.fill(18, 0, 1, 6, 'D'); g.fill(21, 0, 1, 6, 'D')   // stool
+        g.box(17, 6, 5, 2, 'D')
+        if (level >= 1) { g.fill(1, 9, 14, 2, 'R'); for (x in 2..14 step 3) g.px(x, 9, 'W') }
+        if (level >= 2) { g.fill(7, 12, 2, 1, 'B'); g.px(7, 12, 'C'); g.px(8, 12, 'Y') }
+    }
+
+    private fun shelf(g: Grid, level: Int) {
+        g.hline(0, 0, g.w, 'D'); g.px(1, 1, 'D'); g.px(g.w - 2, 1, 'D')
+        g.box(2, 1, 3, 4, 'O'); g.box(6, 1, 3, 3, 'L')
+        if (level >= 1) g.box(10, 1, 3, 4, 'R')
+        if (level >= 2) { g.px(3, 4, 'Y'); g.px(7, 3, 'W') }
+    }
+
+    // ------------------------------------------------------------------ balcony
+
+    private fun deckchair(g: Grid, level: Int) {
+        // wooden legs, a fabric seat (top at 7) and a backrest rising on the left
+        g.vline(5, 0, 4, 'D'); g.vline(36, 0, 4, 'D')
+        g.box(3, 3, 36, 4, 'B')
+        for (i in 0 until 8) {
+            g.px(1 + i, 6 + i, '#'); g.fill(2 + i, 6 + i, 3, 1, 'B'); g.px(5 + i, 6 + i, '#')
+        }
+        g.hline(9, 13, 4, '#')
+        if (level >= 1) for (x in 5..37 step 4) g.px(x, 5, 'W')
+        if (level >= 2) { g.box(3, 9, 5, 4, 'Y'); g.px(5, 11, 'O') }
+    }
+
+    private fun sideTable(g: Grid, level: Int) {
+        g.vline(4, 0, 9, 'D')
+        g.fill(2, 0, 5, 1, 'D')
+        g.box(0, 8, 9, 2, 'D')           // top at 10
+        g.box(3, 10, 3, 1, 'O')
+        if (level >= 1) g.vline(5, 10, 1, 'L')
+        if (level >= 2) { g.px(2, 10, 'Y'); g.px(7, 10, 'R') }
+    }
+
+    private fun palm(g: Grid, level: Int) {
+        g.box(3, 0, 8, 7, 'O')
+        g.hline(3, 6, 8, '#')
+        g.vline(6, 7, 15, 'D'); g.vline(7, 9, 13, 'D')
+        for (y in 9 until 22 step 3) g.px(7, y, '#')
+        // fronds
+        g.fill(1, 22, 12, 2, 'L'); g.fill(0, 21, 3, 1, 'L'); g.fill(11, 21, 3, 1, 'L')
+        g.fill(3, 24, 8, 2, 'L'); g.fill(5, 26, 4, 2, 'L'); g.px(6, 28, 'L')
+        g.px(0, 20, 'L'); g.px(13, 20, 'L')
+        if (level >= 1) { g.fill(2, 26, 2, 1, 'L'); g.fill(10, 26, 2, 1, 'L'); g.px(1, 19, 'L'); g.px(12, 19, 'L') }
+        if (level >= 2) { g.fill(5, 20, 2, 2, 'D'); g.fill(8, 20, 2, 2, 'D') }
+    }
+
+    private fun railing(g: Grid, level: Int) {
+        g.hline(0, 10, g.w, 'G'); g.hline(0, 9, g.w, 'G')
+        g.hline(0, 0, g.w, 'G')
+        for (x in 0 until g.w step 4) g.vline(x, 1, 8, 'G')
+        if (level >= 1) for (x in 46 until 70 step 10) { g.box(x, 6, 7, 3, 'D'); g.px(x + 2, 9, 'R'); g.px(x + 4, 9, 'Y') }
+        if (level >= 2) for (x in 1 until g.w step 5) g.px(x, 10, 'Y')
+    }
+
+    // ------------------------------------------------------------------ public API
+
+    private val rowCache = HashMap<Triple<RoomFurniture, Int, Boolean>, List<String>>()
+    private val pixelCache = HashMap<Triple<RoomFurniture, Int, Boolean>, List<Pixel>>()
+
+    private fun key(piece: RoomFurniture, level: Int, open: Boolean) =
+        Triple(piece, level.coerceIn(0, RoomFurniture.MAX_LEVEL), open && piece == RoomFurniture.FRIDGE)
+
+    /** Raster of [piece] at upgrade [level] (0..2), top row first; [open] = the open fridge. */
+    fun rows(piece: RoomFurniture, level: Int, open: Boolean = false): List<String> {
+        val k = key(piece, level, open)
+        return rowCache.getOrPut(k) { draw(k.first, k.second, k.third).rows() }
+    }
 
     /** Opaque pixels of [piece] (cached, no allocation per frame once built). */
-    fun pixels(piece: RoomFurniture, level: Int, open: Boolean = false): List<Pixel> =
-        cache.getOrPut(Triple(piece, level.coerceIn(0, 2), open && piece == RoomFurniture.FRIDGE)) {
-            val r = rows(piece, level.coerceIn(0, 2), open)
-            val px = ArrayList<Pixel>()
-            r.forEachIndexed { y, row -> row.forEachIndexed { x, ch -> if (ch != '.') px += Pixel(x, r.size - 1 - y, ch) } }
-            px
+    fun pixels(piece: RoomFurniture, level: Int, open: Boolean = false): List<Pixel> {
+        val k = key(piece, level, open)
+        return pixelCache.getOrPut(k) {
+            val r = rows(k.first, k.second, k.third)
+            val out = ArrayList<Pixel>()
+            r.forEachIndexed { y, row -> row.forEachIndexed { x, ch -> if (ch != '.') out += Pixel(x, r.size - 1 - y, ch) } }
+            out
         }
+    }
 
-    /** Inside of the treasure jar (bottom-left first), relative to the jar: cells for the collected items. */
-    val JAR_CELLS: List<Pair<Int, Int>> = (1..6).flatMap { dy -> (1..5).map { dx -> dx to dy } }
+    /** Inside of the treasure jar (bottom first), relative to the jar: cells for the collected items. */
+    val JAR_CELLS: List<Pair<Int, Int>> = JAR_INTERIOR
 }

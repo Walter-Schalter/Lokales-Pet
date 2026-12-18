@@ -29,12 +29,12 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Aussehen/Pixel-Art | `sprites/BaseSprites.kt` (Körper), `EmoteSprites`, `PropSprites`, `OutfitSprites`, `VisitorSprites`, `RareEventSprites`, `IdleActivitySprites`; Farben `sprites/PetPalette.kt` |
 | Outfits/Jahreszeiten/Feiertage | `sprites/OutfitSprites.kt`, `triggers/SeasonAndHolidayResolver.kt`, UI `ui/WardrobeSection.kt` |
 | Einstellungen/Rechte-Screen | `ui/MainActivity.kt`, `res/layout/activity_main.xml`, Werte in `state/PetPreferences.kt` |
-| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera), Roh-Bounds `service/ScreenBoundsReader.kt` |
+| Position/Statusleisten-Zone | `engine/ZoneGeometry.kt` (Zuhause links / Aussichtspunkt rechts der Kamera; `notificationsWidthPx` = Icons oder Punkt), Roh-Bounds `service/ScreenBoundsReader.kt`; Einstellung „Benachrichtigungen als Punkt“ = `PetSettings.notificationsAsDot` (Schalter in der Kalibrierkarte) |
 | Live-Chip links (Musik/Anruf/Timer/Navi → Pet rechts) | `triggers/LiveChipTracker.kt`, Auswertung in `PetEngine.manageZones` (`LIVE_CHIP`), Erkennung in `PetAccessibilityService` (`TYPE_NOTIFICATION_STATE_CHANGED`) |
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
-| Räume (Punkt 7: ein Raum links, Möbel, Raumtür, Raumwahl) | Daten/Logik `engine/Rooms.kt` (`PetRoom`, `RoomFurniture` = Möbel + Upgrade-Reihenfolge, `RoomLayout.place`, `RoomPlanner.choose` = Uhrzeit/Gewohnheit/App/Wetter, `BehaviorRooms` = welches Verhalten in welchen Raum), Tür `engine/RoomDoorAnimator.kt`, Pixel `sprites/RoomSprites.kt` (Stufen 0–2, offener Kühlschrank, `JAR_CELLS`), Raum-Verhalten `behaviors/RoomBehaviors.kt`, Engine `PetEngine.maybeChangeRoom`/`runRoomChange`/`snapRoom`/`buildRoomSnapshot`/`furnitureFor` (Priorität 5b-1), Zeichnen `StatusBarZoneOverlayView.drawRoom`/`drawRoomDoor` (Schritt 0), Testlauf `PetQuickCommand.TestRoom` |
+| Räume (Punkt 7: ein Raum links, Möbel, Raumtür, Raumwahl) | Daten/Logik `engine/Rooms.kt` (`PetRoom`, `RoomFurniture` = Maßtabelle in Pet-Pixeln (Pet = 24) + Upgrade-Reihenfolge, `RoomCompositions` = feste Plätze je Raum, `RoomLayout.place` = Skalierung/Statusleisten-Obergrenze, `RoomPlanner.choose` = Uhrzeit/Gewohnheit/App/Wetter, `BehaviorRooms` = welches Verhalten in welchen Raum), Tür `engine/RoomDoorAnimator.kt`, Pixel `sprites/RoomSprites.kt` (aus Formen gebaut: `Grid.box/fill`, Stufen 0–2, offener Kühlschrank, `JAR_CELLS`), Raum-Verhalten `behaviors/RoomBehaviors.kt`, Engine `PetEngine.maybeChangeRoom`/`runRoomChange`/`snapRoom`/`buildRoomSnapshot`/`furnitureFor` (Priorität 5b-1), Zeichnen `StatusBarZoneOverlayView.drawRoom`/`drawRoomDoor` (Schritt 0), Testlauf `PetQuickCommand.TestRoom` |
 | Fundstücke & Möbel-Upgrades (Punkt 4 → 7) | Logik `engine/HomeCollection.kt` (`HomeCollector.maybeFind`/`maybeUpgrade`, `HomeInventory` v2 mit `upgradeSteps`), Farben fürs Schatzglas aus `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`, `HomeKeeper` = Speichern), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_UPGRADE`, Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome(upgrade)` |
 | Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
 | Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
@@ -90,8 +90,10 @@ bis 60 min danach (im Idle, auch aus dem Schlaf, oder beim nächsten Entsperren)
 < 90 s), Display ≤ 2 min nach dem letzten Scrollen aus, ≥ 5 min weg → beim Entsperren `win_break_taken` (höchstens
 alle 3 h; nach ≥ 2 h Abwesenheit übernimmt die Wiedersehens-Reaktion).
 Räume (Punkt 7, Dez. 2026): links der Kamera steht immer genau EIN Raum (Wohnzimmer, Schlafzimmer, Bad, Küche,
-Balkon) mit 3–4 Möbeln in Pet-Größe an festen Plätzen (rechtsbündig zur Kamera, Benachrichtigungs-Icons blenden
-links Möbel aus statt sie zu schieben). Fundstücke landen im Schatzglas (Wohnzimmer), Möbel werden über Wochen
+Balkon) mit 3–4 Möbeln im Maßstab zum Pet (Pet kniehoch zum Menschen: Couch 2 Pets lang, Sitz ½ Pet, Stehlampe/
+Kühlschrank/Herd/Schrank/Palme höher als das Pet) als Komposition: Ankermöbel, Gruppe drumherum, Teppich, leichte
+Überlappung, Laufweg-Lücke, ein dezentes Wandelement, Bodenlinie. Statusleiste = Obergrenze, dann schrumpft alles
+gemeinsam; Benachrichtigungs-Icons blenden links Möbel aus statt sie zu schieben, „als Punkt“ belegt nur 8 dp. Fundstücke landen im Schatzglas (Wohnzimmer), Möbel werden über Wochen
 schöner (2 Stufen, alle ≥ 5 Tage höchstens ein Schritt). Raumwahl nach Uhrzeit + gelernter Aufsteh-/Handy-weg-Zeit,
 App (Lieferdienst → Küche, Video/Spiele → Wohnzimmer) und Wetter (Balkon: Sonne, Regen mit Schirm, Sterne);
 Raumwechsel durch EINE Tür links der Kamera, Mindestverweildauer 10 min (App-Grund 90 s), Bildschirm ≥ 5 min aus →
@@ -233,6 +235,23 @@ Kühlschrank auf, Kochen am Herd, Nachtlicht abends, Liegestuhl auf dem Balkon.
 - Auf dem Handy testen: Testlauf → „Raum: Badezimmer“ usw. (Pet läuft zur Kamera, EINE Tür links, kommt in den neuen
   Raum zurück); „Fundstück ins Schatzglas“ mehrmals → Glas füllt sich; „Möbel verschönern“ mehrmals → Möbel ändern sich.
   Danach ohne Eingriff: kein Raumwechsel vor 10 min, abends Schlafzimmer mit Nachtlicht, Lieferdienst-App → Küche.
+- **Nachbesserung Maßstab & Komposition (18.12.2026, Feedback vom Handy):**
+  - Maßtabelle in `RoomFurniture` (Breite/Höhe/Sitz- bzw. Liegefläche in Pet-Pixeln, Pet = 24), geprüft in
+    `RoomsTest.furnitureScaleMatchesThePet`: Couch 48 × 18 (Sitz 11), Topfpflanze 12 hoch, Stehlampe 28, Bett 48
+    (Matratze 10), Schrank 27, Wanne 46 (Rand 12), Kühlschrank 29, Herd 25, Tisch 12, Palme 29, Liegestuhl 7.
+    Alte Teile ersetzt: Fernseher, Blumenkasten (→ Palme), Geländer jetzt Wandelement; neu: Stehlampe, Teppiche,
+    Bild, Fenster, Fliesen, Badematte, Wandregal, Beistelltisch. Möbel-Upgrade-Stufen von vorne (neue Reihenfolge:
+    erst die Ankermöbel aller Räume).
+  - `RoomCompositions`: feste Plätze je Raum (Liste = hinten → vorne), ein Anker (breitestes Teil), Teppich unter
+    Couch/Bett, 1–3 px Überlappung, ≥ 8 px Laufweg, genau ein Wandelement über Sitz-/Liegehöhe, Breite ≤ 80;
+    alles per Test geprüft. Sprites werden aus Formen gebaut (keine Handraster mehr), Größe = Tabelle (Test).
+  - Skalierung: Möbel nutzen die Pet-Skala; reicht die Statusleiste (Boden bis Bildschirmoberkante − 1 dp) nicht,
+    schrumpfen alle Räume gemeinsam (gleiche Skala überall); ist die Zone zu schmal, erst bis 70 %, dann fallen
+    links Teile weg. Die Raumtür bleibt in Pet-Größe.
+  - Einstellung „Benachrichtigungen als Punkt“ (Kalibrierkarte, Prefs-Key `notifications_as_dot`): dann belegen
+    Benachrichtigungen links nur 8 dp, die Zone ist nie „voll“ (kein Ausweichen nach rechts), der Raum nutzt die
+    ganze linke Zone. Automatisch erkennen geht nicht ohne fremde Einstellungen/UI-Text zu lesen.
+  - Tests: `RoomsTest` 14, voller Lauf 150 grün.
 
 ## Build & Tests
 

@@ -11,38 +11,71 @@ enum class PetRoom(val germanLabel: String) {
     BALCONY("Balkon"),
 }
 
+/** Real furniture vs. quiet decoration (rug, picture, window, tiles, shelf, railing). Max. 4 pieces per room. */
+enum class FurnitureKind { PIECE, DECOR }
+
 /**
- * Furniture in pet size (sprite pixels, the pet is 24 tall), max. 4 per room, fixed places. [order] is the
- * position from left (0) to right; the room is right-aligned towards the camera. Sizes must match
- * [com.pixelpet.companion.sprites.RoomSprites] (checked by a test).
+ * Size table (point 7, scale fix): sizes in sprite pixels where the pet is [PET_UNITS] = 24 wide and tall, as if
+ * the pet were knee-high to a person. [surfacePx] = seat / mattress / table top / tub rim height (0 = none).
+ * The sprites in [com.pixelpet.companion.sprites.RoomSprites] are drawn at exactly these sizes (checked by a test),
+ * the rules (couch 2–2.5 pets long, seat ~½ pet, lamp taller than the pet, fridge/stove ≥ pet …) by `RoomsTest`.
  */
-enum class RoomFurniture(val room: PetRoom, val order: Int, val widthPx: Int, val heightPx: Int) {
-    PLANT(PetRoom.LIVING, 0, 6, 11),
-    TV(PetRoom.LIVING, 1, 10, 10),
-    JAR(PetRoom.LIVING, 2, 7, 9),
-    SOFA(PetRoom.LIVING, 3, 14, 8),
-    WARDROBE(PetRoom.BEDROOM, 0, 9, 13),
-    NIGHT_LAMP(PetRoom.BEDROOM, 1, 5, 10),
-    BED(PetRoom.BEDROOM, 2, 16, 7),
-    TOWELS(PetRoom.BATH, 0, 5, 10),
-    SINK(PetRoom.BATH, 1, 8, 13),
-    BATHTUB(PetRoom.BATH, 2, 14, 7),
-    TABLE(PetRoom.KITCHEN, 0, 10, 7),
-    FRIDGE(PetRoom.KITCHEN, 1, 8, 15),
-    STOVE(PetRoom.KITCHEN, 2, 9, 9),
-    FLOWER_BOX(PetRoom.BALCONY, 0, 8, 6),
-    RAILING(PetRoom.BALCONY, 1, 14, 5),
-    DECKCHAIR(PetRoom.BALCONY, 2, 10, 7);
+enum class RoomFurniture(
+    val room: PetRoom,
+    val widthPx: Int,
+    val heightPx: Int,
+    val surfacePx: Int = 0,
+    val kind: FurnitureKind = FurnitureKind.PIECE,
+) {
+    // Living room: sofa = anchor on a rug, floor lamp behind its arm, small potted plant in front, treasure jar.
+    SOFA(PetRoom.LIVING, 48, 18, surfacePx = 11),
+    FLOOR_LAMP(PetRoom.LIVING, 9, 28),
+    PLANT(PetRoom.LIVING, 10, 12),
+    JAR(PetRoom.LIVING, 8, 10),
+    LIVING_RUG(PetRoom.LIVING, 54, 2, kind = FurnitureKind.DECOR),
+    PICTURE(PetRoom.LIVING, 12, 7, kind = FurnitureKind.DECOR),
+
+    // Bedroom: bed = anchor on a rug, nightstand with lamp at its head, tall wardrobe, window above the bed.
+    BED(PetRoom.BEDROOM, 48, 16, surfacePx = 10),
+    NIGHT_LAMP(PetRoom.BEDROOM, 9, 19, surfacePx = 10),
+    WARDROBE(PetRoom.BEDROOM, 15, 27),
+    BED_RUG(PetRoom.BEDROOM, 44, 2, kind = FurnitureKind.DECOR),
+    WINDOW(PetRoom.BEDROOM, 14, 10, kind = FurnitureKind.DECOR),
+
+    // Bath: tub = anchor, sink with mirror, towel stand, tiles behind, bath mat.
+    BATHTUB(PetRoom.BATH, 46, 14, surfacePx = 12),
+    SINK(PetRoom.BATH, 14, 24, surfacePx = 15),
+    TOWELS(PetRoom.BATH, 9, 21),
+    TILES(PetRoom.BATH, 60, 10, kind = FurnitureKind.DECOR),
+    BATH_MAT(PetRoom.BATH, 12, 1, kind = FurnitureKind.DECOR),
+
+    // Kitchen: stove = anchor, fridge right next to it, table with stool, wall shelf above the table.
+    STOVE(PetRoom.KITCHEN, 24, 25, surfacePx = 22),
+    FRIDGE(PetRoom.KITCHEN, 16, 29),
+    TABLE(PetRoom.KITCHEN, 22, 13, surfacePx = 12),
+    SHELF(PetRoom.KITCHEN, 14, 5, kind = FurnitureKind.DECOR),
+
+    // Balcony: deckchair = anchor, side table with a drink, tall palm, railing behind everything.
+    DECKCHAIR(PetRoom.BALCONY, 40, 14, surfacePx = 7),
+    SIDE_TABLE(PetRoom.BALCONY, 9, 11, surfacePx = 11),
+    PALM(PetRoom.BALCONY, 14, 29),
+    RAILING(PetRoom.BALCONY, 76, 11, kind = FurnitureKind.DECOR);
 
     companion object {
         const val MAX_LEVEL = 2
+        const val PET_UNITS = 24
 
-        /** Upgrade order: rooms take turns, every piece reaches level 1 before any reaches level 2. */
-        private val UPGRADE_ORDER: List<RoomFurniture> = run {
-            val perLevel = entries.sortedWith(compareBy({ it.order }, { it.room.ordinal }))
+        /** Upgrade order: rooms take turns (anchors first), every piece reaches level 1 before any reaches level 2. */
+        private val UPGRADE_ORDER: List<RoomFurniture> by lazy {
+            val perRoom = PetRoom.entries.map { room -> RoomCompositions.of(room).slots.map { it.piece }.sortedWith(
+                compareBy({ it.kind }, { RoomCompositions.of(room).anchor != it })
+            ) }
+            val perLevel = ArrayList<RoomFurniture>()
+            val depth = perRoom.maxOf { it.size }
+            for (i in 0 until depth) perRoom.forEach { list -> list.getOrNull(i)?.let(perLevel::add) }
             perLevel + perLevel
         }
-        val MAX_UPGRADE_STEPS: Int = UPGRADE_ORDER.size
+        val MAX_UPGRADE_STEPS: Int get() = UPGRADE_ORDER.size
 
         /** Which piece upgrade number [step] (1-based) improved. */
         fun pieceForStep(step: Int): RoomFurniture? = UPGRADE_ORDER.getOrNull(step - 1)
@@ -50,37 +83,120 @@ enum class RoomFurniture(val room: PetRoom, val order: Int, val widthPx: Int, va
         fun levelFor(piece: RoomFurniture, upgradeSteps: Int): Int =
             UPGRADE_ORDER.take(upgradeSteps.coerceIn(0, MAX_UPGRADE_STEPS)).count { it == piece }.coerceAtMost(MAX_LEVEL)
 
-        fun of(room: PetRoom): List<RoomFurniture> = entries.filter { it.room == room }.sortedBy { it.order }
+        fun of(room: PetRoom): List<RoomFurniture> = entries.filter { it.room == room }
     }
 }
 
-/** A piece placed in the home strip: left edge [x] in screen px, [unit] = screen px per sprite pixel. */
-data class PlacedFurniture(val piece: RoomFurniture, val x: Float, val unit: Float) {
+/** A fixed place in a room: [x] from the composition's left edge, [dy] above the floor (wall decoration), in units. */
+data class RoomSlot(val piece: RoomFurniture, val x: Int, val dy: Int = 0)
+
+/**
+ * A room's composition (point 7, scale fix): one anchor, the rest grouped around it with different heights,
+ * slight overlaps for depth (list order = back to front), a gap as walking path, one quiet wall element.
+ */
+data class RoomComposition(val room: PetRoom, val anchor: RoomFurniture, val slots: List<RoomSlot>) {
+    val widthUnits: Int = slots.maxOf { it.x + it.piece.widthPx }
+    val heightUnits: Int = slots.maxOf { it.dy + it.piece.heightPx }
+}
+
+object RoomCompositions {
+    private fun s(p: RoomFurniture, x: Int, dy: Int = 0) = RoomSlot(p, x, dy)
+
+    private val ALL: Map<PetRoom, RoomComposition> = listOf(
+        RoomComposition(
+            PetRoom.LIVING, RoomFurniture.SOFA, listOf(
+                s(RoomFurniture.PICTURE, 34, dy = 20),
+                s(RoomFurniture.LIVING_RUG, 21),
+                s(RoomFurniture.JAR, 0),
+                s(RoomFurniture.FLOOR_LAMP, 16),
+                s(RoomFurniture.SOFA, 23),
+                s(RoomFurniture.PLANT, 69),
+            )
+        ),
+        RoomComposition(
+            PetRoom.BEDROOM, RoomFurniture.BED, listOf(
+                s(RoomFurniture.WINDOW, 52, dy = 17),
+                s(RoomFurniture.BED_RUG, 32),
+                s(RoomFurniture.WARDROBE, 0),
+                s(RoomFurniture.NIGHT_LAMP, 23),
+                s(RoomFurniture.BED, 30),
+            )
+        ),
+        RoomComposition(
+            PetRoom.BATH, RoomFurniture.BATHTUB, listOf(
+                s(RoomFurniture.TILES, 18, dy = 12),
+                s(RoomFurniture.BATH_MAT, 18),
+                s(RoomFurniture.TOWELS, 0),
+                s(RoomFurniture.SINK, 17),
+                s(RoomFurniture.BATHTUB, 30),
+            )
+        ),
+        RoomComposition(
+            PetRoom.KITCHEN, RoomFurniture.STOVE, listOf(
+                s(RoomFurniture.SHELF, 3, dy = 19),
+                s(RoomFurniture.TABLE, 0),
+                s(RoomFurniture.FRIDGE, 30),
+                s(RoomFurniture.STOVE, 45),
+            )
+        ),
+        RoomComposition(
+            PetRoom.BALCONY, RoomFurniture.DECKCHAIR, listOf(
+                s(RoomFurniture.RAILING, 0),
+                s(RoomFurniture.PALM, 0),
+                s(RoomFurniture.SIDE_TABLE, 22),
+                s(RoomFurniture.DECKCHAIR, 30),
+            )
+        ),
+    ).associateBy { it.room }
+
+    fun of(room: PetRoom): RoomComposition = ALL.getValue(room)
+
+    /** Tallest thing in any room: all rooms share one scale, so a fridge is as tall in every room. */
+    val MAX_HEIGHT_UNITS: Int = ALL.values.maxOf { it.heightUnits }
+}
+
+/** A piece placed in the home strip: left edge [x] in screen px, [dy] units above the floor, [unit] = px per sprite px. */
+data class PlacedFurniture(val piece: RoomFurniture, val x: Float, val unit: Float, val dy: Int = 0) {
     val right: Float get() = x + piece.widthPx * unit
     val centerX: Float get() = x + piece.widthPx * unit / 2f
 }
 
+data class RoomPlacement(val unit: Float, val pieces: List<PlacedFurniture>)
+
 object RoomLayout {
-    const val GAP_UNITS = 2f
-    /** The pet's resting spot at the camera covers the right end; furniture ends this many units before it. */
-    const val CAMERA_MARGIN_UNITS = 8f
+    /** Composition ends this many units before the camera-side end of the strip. */
+    const val RIGHT_MARGIN_UNITS = 2f
+    /** Furniture may shrink to this share of the pet's scale to fit a narrow strip; beyond that pieces drop out. */
+    const val MIN_SCALE = 0.7f
 
     /**
-     * Right-aligned towards the camera ([stripEnd]), fixed order. Pieces that would reach into the
-     * notification icons ([blockedUntilX]) or beyond [stripStart] are left out – nothing is ever pushed around.
+     * Right-aligned towards the camera ([stripEnd]). Furniture uses the pet's scale ([petUnit]) unless the status
+     * bar ([maxHeightPx] above the floor) or the strip is too small: then everything shrinks together (ratios stay).
+     * Pieces that would still reach into the notifications ([blockedUntilX]) drop out on the left – never pushed.
      */
-    fun place(room: PetRoom, stripStart: Float, stripEnd: Float, blockedUntilX: Float, unit: Float): List<PlacedFurniture> {
-        if (unit <= 0f || stripEnd <= stripStart) return emptyList()
+    fun place(
+        room: PetRoom,
+        stripStart: Float,
+        stripEnd: Float,
+        blockedUntilX: Float,
+        petUnit: Float,
+        maxHeightPx: Float = Float.MAX_VALUE,
+    ): RoomPlacement {
+        if (petUnit <= 0f || stripEnd <= stripStart) return RoomPlacement(petUnit, emptyList())
+        val comp = RoomCompositions.of(room)
         val limit = maxOf(stripStart, blockedUntilX)
-        var right = stripEnd - CAMERA_MARGIN_UNITS * unit
-        val out = ArrayList<PlacedFurniture>(4)
-        for (piece in RoomFurniture.of(room).sortedByDescending { it.order }) {
-            val x = right - piece.widthPx * unit
-            if (x < limit) break
-            out += PlacedFurniture(piece, x, unit)
-            right = x - GAP_UNITS * unit
+        val heightUnit = maxHeightPx / RoomCompositions.MAX_HEIGHT_UNITS
+        var unit = minOf(petUnit, heightUnit)
+        val available = stripEnd - limit
+        val widthUnit = available / (comp.widthUnits + RIGHT_MARGIN_UNITS)
+        if (widthUnit < unit) unit = maxOf(widthUnit, minOf(unit, petUnit * MIN_SCALE))
+        if (unit <= 0f) return RoomPlacement(petUnit, emptyList())
+        val left = stripEnd - (RIGHT_MARGIN_UNITS + comp.widthUnits) * unit
+        val out = comp.slots.mapNotNull { slot ->
+            val x = left + slot.x * unit
+            if (x < limit - 0.01f) null else PlacedFurniture(slot.piece, x, unit, slot.dy)
         }
-        return out.sortedBy { it.x }
+        return RoomPlacement(unit, out)
     }
 }
 

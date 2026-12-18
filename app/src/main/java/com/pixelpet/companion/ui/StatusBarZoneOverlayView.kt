@@ -453,11 +453,15 @@ class StatusBarZoneOverlayView(
             RoomSky.NONE -> Unit
         }
 
+        // Quiet floor line under the whole room.
+        pixelPaint.color = withAlpha(PetPalette.BODY_SHADOW, 90)
+        canvas.drawRect(room.stripLeft, floor, room.stripRight, floor + maxOf(1f, u * 0.5f), pixelPaint)
+
         for (f in room.furniture) {
             // Warm glow of the night light, behind the lamp.
             if (room.nightLight && f.piece == RoomFurniture.NIGHT_LAMP) {
                 val cx = f.x + f.piece.widthPx * u / 2f
-                val top = floor - f.piece.heightPx * u
+                val top = floor - (f.dy + f.piece.heightPx - 3) * u
                 pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, if ((tick / 6) % 2 == 0) 70 else 55)
                 canvas.drawRect(cx - 5f * u, top - 2f * u, cx + 5f * u, top + 5f * u, pixelPaint)
                 pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, 45)
@@ -466,7 +470,7 @@ class StatusBarZoneOverlayView(
             for (p in RoomSprites.pixels(f.piece, f.level, f.open)) {
                 pixelPaint.color = PetPalette.charToColor(p.ch)
                 val left = f.x + p.dx * u
-                val bottom = floor - p.dyFromFloor * u
+                val bottom = floor - (p.dyFromFloor + f.dy) * u
                 canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
             }
             if (f.piece == RoomFurniture.JAR && room.jarItems.isNotEmpty()) {
@@ -482,8 +486,8 @@ class StatusBarZoneOverlayView(
                 }
             }
             if (room.bathFoam && f.piece == RoomFurniture.BATHTUB) {
-                val top = floor - f.piece.heightPx * u
-                for (i in 1 until f.piece.widthPx - 1 step 2) {
+                val top = floor - f.piece.surfacePx * u
+                for (i in 1 until f.piece.widthPx - 4 step 2) {
                     val bob = if ((tick / 3 + i) % 4 == 0) u else 0f
                     pixelPaint.color = PetPalette.BODY_CREAM
                     canvas.drawRect(f.x + i * u, top - 1.5f * u - bob, f.x + (i + 2) * u, top + 0.5f * u, pixelPaint)
@@ -493,11 +497,13 @@ class StatusBarZoneOverlayView(
             }
         }
 
-        room.door?.let { drawRoomDoor(canvas, it, u) }
+        room.door?.let { drawRoomDoor(canvas, it) }
     }
 
     /** The single room door left of the camera: posts, lintel, dark opening and one leaf swinging out to the left. */
-    private fun drawRoomDoor(canvas: Canvas, door: ZoneRoomDoor, u: Float) {
+    private fun drawRoomDoor(canvas: Canvas, door: ZoneRoomDoor) {
+        // The door is sized to the pet (not to the furniture scale): width = DOOR_WIDTH_UNITS pet pixels.
+        val u = (door.rightPx - door.leftPx) / RoomDoorAnimator.DOOR_WIDTH_UNITS
         val sc = door.scale.coerceIn(0f, 1f)
         if (sc <= 0.01f) return
         val height = RoomDoorAnimator.DOOR_HEIGHT_UNITS * u * sc

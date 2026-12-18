@@ -76,6 +76,8 @@
     <string name="desc_touch_interaction">Standardmäßig AUS (100 % klickdurchlässig). Im Tastatur-Modus bleibt Klickdurchlässigkeit immer aktiv.</string>
 
     <string name="behaviors_title">Trigger &amp; Lebenswelt</string>
+    <string name="label_notifications_as_dot">Benachrichtigungen als Punkt</string>
+    <string name="desc_notifications_as_dot">Einschalten, wenn die Statusleiste Benachrichtigungen nur als Punkt zeigt (Samsung: Einstellungen → Benachrichtigungen → Statusleiste → „Punkt“). Dann nutzt der Raum die ganze linke Zone.</string>
     <string name="label_homebase_triggers">Kamera-, Licht-, Anruf-, BT- &amp; App-Trigger</string>
     <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Gerätetemperatur, Kuckuck-Lichtspiel, Messenger-Briefe, Scroll-Wellen, Anruf-/Lautstärke-/Skip-Reaktion, Copy-Zettel, S-Pen, Schnellladen &amp; Tagesrhythmus.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>

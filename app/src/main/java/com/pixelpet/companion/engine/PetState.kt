@@ -733,7 +733,8 @@ data class ZoneDoor(
 )
 
 /** Point 7: one piece of furniture as drawn: left edge [x], [level] 0..2, [open] = fridge door open. */
-data class ZoneFurniture(val piece: RoomFurniture, val x: Float, val level: Int, val open: Boolean = false)
+/** [dy] = units above the floor (wall decoration), in the room's [ZoneRoomSnapshot.unit]. */
+data class ZoneFurniture(val piece: RoomFurniture, val x: Float, val level: Int, val open: Boolean = false, val dy: Int = 0)
 
 /** Balcony sky decoration. */
 enum class RoomSky { NONE, SUN, RAIN, STARS }
@@ -752,7 +753,7 @@ data class ZoneRoomDoor(
 data class ZoneRoomSnapshot(
     val room: PetRoom,
     val furniture: List<ZoneFurniture>,
-    /** Screen px per sprite pixel (same as the pet). */
+    /** Screen px per furniture pixel: the pet's scale, or smaller when the status bar / strip is too small. */
     val unit: Float,
     /** Items in the treasure jar (living room), oldest first. */
     val jarItems: List<HomeItemKind> = emptyList(),

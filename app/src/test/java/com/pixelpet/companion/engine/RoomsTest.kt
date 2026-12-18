@@ -20,47 +20,169 @@ class RoomsTest {
     // ---------------------------------------------------------------- furniture & sprites
 
     @Test
-    fun spritesMatchFurnitureSizesOnEveryLevel() {
+    fun spritesMatchTheSizeTableOnEveryLevel() {
         for (piece in RoomFurniture.entries) {
             for (level in 0..RoomFurniture.MAX_LEVEL) {
                 val rows = RoomSprites.rows(piece, level)
                 assertEquals("$piece L$level height", piece.heightPx, rows.size)
                 rows.forEach { assertEquals("$piece L$level width", piece.widthPx, it.length) }
-                assertTrue("pet-size furniture", piece.heightPx in 5..16)
-                RoomSprites.pixels(piece, level).forEach { assertTrue(it.ch != '.') }
+                // the top and bottom rows are used: the drawn size really is the table size
+                assertTrue("$piece L$level bottom row", rows.last().any { it != '.' })
+                assertTrue("$piece L$level top row", rows.first().any { it != '.' })
             }
+            assertTrue("$piece gets nicer", RoomSprites.rows(piece, 0) != RoomSprites.rows(piece, 2))
         }
         val open = RoomSprites.rows(RoomFurniture.FRIDGE, 0, open = true)
         assertEquals(RoomFurniture.FRIDGE.heightPx, open.size)
-        open.forEach { assertEquals(RoomFurniture.FRIDGE.widthPx, it.length) }
+        assertTrue(open != RoomSprites.rows(RoomFurniture.FRIDGE, 0))
+        assertEquals("8 finds × 3 cells fit into the jar", 24, RoomSprites.JAR_CELLS.size)
+    }
+
+    /** The pet is knee-high to a person: sizes relative to one pet (24 sprite px). */
+    @Test
+    fun furnitureScaleMatchesThePet() {
+        val pet = RoomFurniture.PET_UNITS.toFloat()
+        fun w(p: RoomFurniture) = p.widthPx / pet
+        fun h(p: RoomFurniture) = p.heightPx / pet
+        fun seat(p: RoomFurniture) = p.surfacePx / pet
+        assertTrue("couch 2–2.5 pets long", w(RoomFurniture.SOFA) in 2f..2.5f)
+        assertTrue("couch seat ~½ pet", seat(RoomFurniture.SOFA) in 0.4f..0.6f)
+        assertTrue("small potted plant ~½ pet", h(RoomFurniture.PLANT) in 0.4f..0.6f)
+        assertTrue("tall palm ≥ pet", h(RoomFurniture.PALM) >= 1f)
+        assertTrue("floor lamp taller than the pet", h(RoomFurniture.FLOOR_LAMP) > 1f)
+        assertTrue("fridge ≥ pet", h(RoomFurniture.FRIDGE) >= 1f)
+        assertTrue("stove ≥ pet", h(RoomFurniture.STOVE) >= 1f)
+        assertTrue("wardrobe ≥ pet", h(RoomFurniture.WARDROBE) >= 1f)
+        assertTrue("bed ~2 pets long", w(RoomFurniture.BED) in 1.8f..2.5f)
+        assertTrue("mattress ~½ pet", seat(RoomFurniture.BED) in 0.35f..0.6f)
+        assertTrue("bathtub ~2 pets long", w(RoomFurniture.BATHTUB) in 1.6f..2.2f)
+        assertTrue("tub rim ~½ pet", seat(RoomFurniture.BATHTUB) in 0.4f..0.6f)
+        assertTrue("table top ~½ pet", seat(RoomFurniture.TABLE) in 0.4f..0.6f)
+        assertTrue("nightstand lamp below the pet", h(RoomFurniture.NIGHT_LAMP) < 1f)
+        assertTrue("deckchair low", seat(RoomFurniture.DECKCHAIR) < 0.4f)
+        assertTrue("jar small", h(RoomFurniture.JAR) < 0.5f)
     }
 
     @Test
-    fun everyRoomHasThreeOrFourPiecesAndUpgradesReachEveryPiece() {
-        for (room in PetRoom.entries) assertTrue("$room", RoomFurniture.of(room).size in 3..4)
+    fun compositionHasAnchorGroupsDepthWalkwayAndOneWallElement() {
+        for (room in PetRoom.entries) {
+            val comp = RoomCompositions.of(room)
+            val pieces = comp.slots.filter { it.piece.kind == FurnitureKind.PIECE }
+            val decor = comp.slots.filter { it.piece.kind == FurnitureKind.DECOR }
+            assertTrue("$room 3–4 pieces", pieces.size in 3..4)
+            assertEquals("$room all furniture placed once", RoomFurniture.of(room).toSet(), comp.slots.map { it.piece }.toSet())
+            assertEquals("$room anchor = widest piece", comp.anchor, pieces.maxBy { it.piece.widthPx }.piece)
+            assertTrue("$room different heights", pieces.map { it.piece.heightPx }.toSet().size >= 3)
+            assertEquals("$room one wall element", 1, decor.count { it.dy > 0 || it.piece == RoomFurniture.RAILING })
+            assertTrue("$room fits the left zone", comp.widthUnits <= 80)
+            // depth: at least one pair of pieces overlaps a little (never more than a quarter of the smaller one)
+            val sorted = pieces.sortedBy { it.x }
+            val overlaps = sorted.zipWithNext().map { (a, b) -> a.x + a.piece.widthPx - b.x }
+            assertTrue("$room slight overlap", overlaps.any { it in 1..4 })
+            overlaps.zip(sorted.zipWithNext()).forEach { (o, ab) ->
+                assertTrue("$room overlap too big", o <= minOf(ab.first.piece.widthPx, ab.second.piece.widthPx) / 4)
+            }
+            assertTrue("$room walkway gap", overlaps.any { -it >= 8 })
+            // a rug lies under the bed / couch
+            val anchor = comp.slots.first { it.piece == comp.anchor }
+            comp.slots.filter { it.piece == RoomFurniture.LIVING_RUG || it.piece == RoomFurniture.BED_RUG }.forEach { rug ->
+                val overlap = minOf(rug.x + rug.piece.widthPx, anchor.x + anchor.piece.widthPx) - maxOf(rug.x, anchor.x)
+                assertTrue("$room rug under the anchor", overlap >= anchor.piece.widthPx * 3 / 4)
+                assertTrue("rug is drawn first", comp.slots.indexOf(rug) < comp.slots.indexOf(anchor))
+            }
+            // wall decoration starts above the seat / mattress / rim of what stands in front of it (the mirror is the sink's own)
+            decor.filter { it.dy > 0 }.forEach { wall ->
+                pieces.filter { it.x < wall.x + wall.piece.widthPx && wall.x < it.x + it.piece.widthPx && it.piece != RoomFurniture.SINK }
+                    .forEach {
+                        val top = if (it.piece.surfacePx > 0) it.piece.surfacePx else it.piece.heightPx
+                        assertTrue("$room ${wall.piece} above ${it.piece}", wall.dy >= top)
+                    }
+            }
+        }
+        assertTrue(listOf(PetRoom.LIVING, PetRoom.BEDROOM).all { r -> RoomCompositions.of(r).slots.any { it.piece.name.endsWith("RUG") } })
+    }
+
+    @Test
+    fun upgradesReachEveryPieceOneLevelAtATime() {
         val steps = RoomFurniture.MAX_UPGRADE_STEPS
         for (piece in RoomFurniture.entries) {
             assertEquals(0, RoomFurniture.levelFor(piece, 0))
             assertEquals(RoomFurniture.MAX_LEVEL, RoomFurniture.levelFor(piece, steps))
         }
-        // Every piece reaches level 1 before any piece reaches level 2.
         val half = RoomFurniture.entries.size
         RoomFurniture.entries.forEach { assertEquals(1, RoomFurniture.levelFor(it, half)) }
+        // the first upgrades go to the anchors, one room after another
+        val firstFive = (1..5).map { RoomFurniture.pieceForStep(it)!! }
+        assertEquals(PetRoom.entries.toSet(), firstFive.map { it.room }.toSet())
+        firstFive.forEach { assertEquals(RoomCompositions.of(it.room).anchor, it) }
     }
 
     @Test
-    fun layoutIsRightAlignedFixedAndNeverPushedAround() {
+    fun layoutUsesThePetScaleRightAlignedAndNeverPushesPieces() {
         val unit = 4.5f
-        val placed = RoomLayout.place(PetRoom.LIVING, 216f, 488f, 216f, unit)
-        assertEquals(listOf(RoomFurniture.PLANT, RoomFurniture.TV, RoomFurniture.JAR, RoomFurniture.SOFA), placed.map { it.piece })
-        assertEquals(488f - RoomLayout.CAMERA_MARGIN_UNITS * unit, placed.last().right, 0.01f)
-        for (i in 1 until placed.size) assertTrue(placed[i].x >= placed[i - 1].right)
-        // Notification icons on the left: the leftmost pieces go away, the others stay where they were.
-        val crowded = RoomLayout.place(PetRoom.LIVING, 216f, 488f, 300f, unit)
-        assertTrue(crowded.size < placed.size)
-        crowded.forEach { c -> assertEquals(placed.first { it.piece == c.piece }.x, c.x, 0.01f) }
-        crowded.forEach { assertTrue(it.x >= 300f) }
-        assertTrue(RoomLayout.place(PetRoom.BATH, 0f, 0f, 0f, unit).isEmpty())
+        val wide = RoomLayout.place(PetRoom.LIVING, 0f, 488f, 0f, unit, maxHeightPx = 200f)
+        assertEquals("pet scale when there is room", unit, wide.unit, 0.001f)
+        val comp = RoomCompositions.of(PetRoom.LIVING)
+        assertEquals(488f - RoomLayout.RIGHT_MARGIN_UNITS * unit, wide.pieces.maxOf { it.right }, 0.01f)
+        assertEquals(comp.slots.map { it.piece }, wide.pieces.map { it.piece })
+        // many notification icons on the left: shrink a little, then the leftmost pieces drop out (never pushed)
+        val limit = 488f - 45f * unit
+        val crowded = RoomLayout.place(PetRoom.LIVING, 0f, 488f, limit, unit, maxHeightPx = 200f)
+        assertEquals(unit * RoomLayout.MIN_SCALE, crowded.unit, 0.001f)
+        assertTrue(crowded.pieces.size < wide.pieces.size)
+        assertTrue(crowded.pieces.any { it.piece == RoomFurniture.SOFA })
+        crowded.pieces.forEach { assertTrue(it.x >= limit - 0.01f) }
+        val left = 488f - (RoomLayout.RIGHT_MARGIN_UNITS + comp.widthUnits) * crowded.unit
+        crowded.pieces.forEach { c ->
+            assertEquals(left + comp.slots.first { it.piece == c.piece }.x * crowded.unit, c.x, 0.01f)
+        }
+        assertTrue(RoomLayout.place(PetRoom.BATH, 0f, 0f, 0f, unit).pieces.isEmpty())
+    }
+
+    @Test
+    fun statusBarIsTheUpperLimitAndEverythingShrinksTogether() {
+        val unit = 4.5f
+        val maxH = 24f * unit // status bar only as tall as the pet
+        for (room in PetRoom.entries) {
+            val p = RoomLayout.place(room, 0f, 2000f, 0f, unit, maxHeightPx = maxH)
+            assertTrue(p.unit < unit)
+            p.pieces.forEach { assertTrue("$room ${it.piece} below the top", (it.dy + it.piece.heightPx) * p.unit <= maxH + 0.01f) }
+            // one scale for all pieces: ratios stay
+            assertTrue(p.pieces.all { it.unit == p.unit })
+        }
+        // the same scale in every room (a fridge is not taller than the wardrobe because of the room)
+        val units = PetRoom.entries.map { RoomLayout.place(it, 0f, 2000f, 0f, unit, maxHeightPx = maxH).unit }.toSet()
+        assertEquals(1, units.size)
+        // a narrow strip shrinks a little, then drops pieces on the left instead of shrinking further
+        val narrow = RoomLayout.place(PetRoom.BEDROOM, 0f, 60f * unit, 0f, unit, maxHeightPx = 200f)
+        assertTrue(narrow.unit >= unit * RoomLayout.MIN_SCALE - 0.001f)
+        assertTrue(narrow.pieces.any { it.piece == RoomFurniture.BED })
+        narrow.pieces.forEach { assertTrue(it.x >= -0.01f) }
+    }
+
+    @Test
+    fun notificationsAsDotLeaveTheWholeLeftZoneToTheRoom() {
+        val screen = PetScreenBounds(
+            widthPx = 1080, heightPx = 2400, density = 3f, safeTopPx = 110, safeBottomPx = 132,
+            cameraCutoutLeftPx = 500, cameraCutoutRightPx = 580, cameraCutoutBottomPx = 110, hasCameraCutout = true
+        )
+        fun geo(dot: Boolean, icons: Int) = ZoneGeometry(
+            screen = { screen }, petSizePx = { 108 }, settings = { PetSettings(notificationsAsDot = dot) },
+            activeZone = { PetZone.HOME }, notificationIconCount = { icons }
+        )
+        val icons = geo(dot = false, icons = 2)
+        val dot = geo(dot = true, icons = 4)
+        assertEquals(216f + 2 * 17f * 3f, icons.homeZoneMinX(), 0.01f)
+        assertEquals("only the dot", 216f + ZoneGeometry.NOTIFICATION_DOT_DP * 3f, dot.homeZoneMinX(), 0.01f)
+        assertEquals("no notifications, no dot", 216f, geo(dot = true, icons = 0).homeZoneMinX(), 0.01f)
+        assertFalse("a dot never crowds the home", geo(dot = true, icons = 5).isHomeCrowded())
+        val unit = 4.5f
+        // a home zone that starts right after a short clock
+        val start = 150f
+        val withIcons = RoomLayout.place(PetRoom.LIVING, start, 488f, start + icons.notificationsWidthPx(), unit)
+        val withDot = RoomLayout.place(PetRoom.LIVING, start, 488f, start + dot.notificationsWidthPx(), unit)
+        assertTrue(withDot.pieces.size > withIcons.pieces.size)
+        assertEquals(RoomCompositions.of(PetRoom.LIVING).slots.size, withDot.pieces.size)
     }
 
     // ---------------------------------------------------------------- room choice
