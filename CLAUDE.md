@@ -34,7 +34,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Kalibrierung (5 Regler, Linien, Testlauf) | Logik `engine/ZoneCalibration.kt` (`calibrate`, `withValue`, `CalibrationLine`, `ZoneCrossingVariant`), UI `ui/CalibrationSection.kt`, Linien `StatusBarZoneOverlayView` (Punkt 8), Live-Vorschau `PetWorldState.zoneCalibration` → `PetOverlayService.handleZoneCalibrationChanged`, Testlauf `PetQuickCommand.TestZoneCrossing` |
 | Seitenwechsel-Varianten (Tunnel, Tür, Untendurch, Drübersprung) | Ablauf/Keyframes `engine/ZoneCrossingAnimator.kt` (`ZoneCrossingPlan`, `ZoneCrossingPlanner` = Gewichtung, `TEST_PLANS` = Testlauf-Liste), Engine `PetEngine.startZoneCrossing`/`startCrossingAnimator`/`finishCrossing`/`buildCrossingSnapshot` (Zustand `ZONE_CROSSING`), Clipping `PetRenderSnapshot.cameraClip` → `PetView` (`clipOutRect`), Tür/Augen `StatusBarZoneOverlayView` (5b/5c) |
 | Zwei-Zonen-Leben (Seitenwechsel, Uhr, Akku-Icon, Benachrichtigungs-Icons) | `PetEngine.manageZones` + Abschnitt „two zones“, Animationen `behaviors/ZoneBehaviors.kt`, Icon-Schätzung `triggers/NotificationIconEstimator.kt` |
-| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4, Logik) | `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt` |
+| Zuhause-Gegenstände (Sammeln, Umräumen, Layout; Punkt 4, Logik) | `engine/HomeCollection.kt` (`HomeCollector`, `HomeInventory`), Pixel `sprites/HomeItemSprites.kt`, Engine-Brücke `engine/HomeScene.kt` (`check` gedrosselt, `scene` → `ZoneHomeItem`) |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
@@ -116,9 +116,14 @@ Varianten + Extras einzeln; das alte Kamera-Portal bleibt für Outfit-Wechsel un
 - **Teil 2 (18.12.2026, Nachtlauf):** Sprites der 12 Gegenstände in `sprites/HomeItemSprites.kt` (`rows`, `pixels`
   mit dx/dy ab Boden, Breite = `HomeItemKind.widthPx`, max. 4 Zeilen) + `HomeItemSpritesTest`. Wieder kein
   Gradle/SDK/Maven erreichbar (Proxy blockt); nur isoliert mit kotlinc 2.0.21 + JUnit-Stub geprüft (grün).
-- **Fehlt noch:** Speichern in `PetPreferences` (String-Key), Aufruf aus `PetEngine` (gelegentlich im Zuhause/Idle
-  prüfen, Fund-/Umräum-Verhalten in `behaviors/`), Zeichnen in
-  `StatusBarZoneOverlayView` über `ZoneOverlaySnapshot`, `pushAside` mit `NotificationIconEstimator` verbinden.
+- **Teil 3 (18.12.2026, Nachtlauf):** `engine/HomeScene.kt` als reine Kotlin-Brücke: `check` (max. alle 30 min,
+  setzt `createdAtMs`, dann Fund oder Umräumen) und `scene` (Layout + `pushAside` um gesperrte x-Bereiche →
+  `ZoneHomeItem(kind, x)`) + `HomeSceneTest`. Wieder kein Gradle 9.3.1/SDK/Maven; nur isoliert mit dem kotlinc 2.0.21
+  aus `/opt/gradle-8.14.3/lib` + JUnit-Stub geprüft (grün).
+- **Fehlt noch (Android-Seite, braucht echten Gradle-Lauf):** Inventar + letzter Check in `PetPreferences`
+  (String-Key), `PetEngine` ruft im Zuhause/Idle `HomeScene.check` auf (Fund-/Umräum-Verhalten in `behaviors/`),
+  Feld `homeItems: List<ZoneHomeItem>` in `ZoneOverlaySnapshot` + Zeichnen per `HomeItemSprites.pixels` in
+  `StatusBarZoneOverlayView`, gesperrte Bereiche aus `NotificationIconEstimator` an `HomeScene.scene` geben.
 - Auf dem Handy testen: noch nichts sichtbar – erst nach der Engine-/Render-Anbindung.
 
 ### 5. Alltag lernen
