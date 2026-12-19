@@ -502,6 +502,9 @@ enum class PetProp {
     TOOTHBRUSH,
     CANDLE_A,
     CANDLE_B,
+    /** Dec. 2026: balcony cigarette, two smoke frames. */
+    CIGARETTE_A,
+    CIGARETTE_B,
     POPCORN_BAG,
     SODA_STRAW,
     CINEMA_3D_GLASSES,
@@ -777,8 +780,19 @@ data class ZoneRoomSnapshot(
     val stripLeft: Float = 0f,
     val stripRight: Float = 0f,
     /** Alpha (0–255) of furniture the pet does not use right now (setting „Möbel sichtbar“). */
-    val idleAlpha: Int = 255
+    val idleAlpha: Int = 255,
+    /** Dec. 2026 „Möbel-Interaktionen“: floor lamp brightness 0 (off) … 3 (bright), set by the pet. */
+    val lampLevel: Int = 2,
+    /** Colour of the night light when it is on (the pet picks orange or red). */
+    val nightLightRed: Boolean = false,
+    /** Oven is baking: a small orange light glows in the oven window. */
+    val ovenOn: Boolean = false,
+    /** The pet lies tucked in under the blue blanket (bed): drawn over its lower body. */
+    val blanket: ZoneBlanket? = null
 )
+
+/** Raised part of the bed blanket over the tucked-in pet, screen px; [topY] = upper edge. */
+data class ZoneBlanket(val left: Float, val right: Float, val topY: Float)
 
 /** Two glowing eyes moving through the tunnel, drawn just below the camera hole. */
 data class ZoneGlowEyes(

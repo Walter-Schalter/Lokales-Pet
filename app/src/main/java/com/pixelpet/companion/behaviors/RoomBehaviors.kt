@@ -21,6 +21,27 @@ object RoomBehaviors {
     const val BATH_FOAM = BehaviorRooms.ROOM_BATH_FOAM
     const val KITCHEN_FRIDGE = BehaviorRooms.ROOM_KITCHEN_FRIDGE
     const val BALCONY_DECKCHAIR = BehaviorRooms.ROOM_BALCONY_DECKCHAIR
+    const val LAMP_ADJUST = BehaviorRooms.ROOM_LAMP_ADJUST
+    const val OVEN_ON = BehaviorRooms.ROOM_OVEN_ON
+    const val OVEN_OFF = BehaviorRooms.ROOM_OVEN_OFF
+    const val FRIDGE_CLOSE = BehaviorRooms.ROOM_FRIDGE_CLOSE
+    const val TABLE_READ = BehaviorRooms.ROOM_TABLE_READ
+    const val BALCONY_SMOKE = BehaviorRooms.ROOM_BALCONY_SMOKE
+    const val NIGHT_LIGHT_ON = BehaviorRooms.ROOM_NIGHT_LIGHT
+
+    /**
+     * Dec. 2026 „Möbel-Interaktionen“: when (ms after the behaviour started) the pet's hand reaches the switch, door or
+     * knob – the engine changes the furniture state at that moment.
+     */
+    val SWITCH_AT_MS: Map<String, Long> = mapOf(
+        LAMP_ADJUST to 700L,
+        OVEN_ON to 1_300L,
+        OVEN_OFF to 700L,
+        FRIDGE_CLOSE to 700L,
+        NIGHT_LIGHT_ON to 600L,
+        KITCHEN_FRIDGE to 1_400L,
+    )
+
     /** Started by id when the pet comes into the room through the room door (never picked at random). */
     const val ROOM_ARRIVE_LOOK = "room_arrive_look"
 
@@ -130,6 +151,18 @@ object RoomBehaviors {
                 kf(PetPose.EATING, PetEmotion.HAPPY, direction = L, durationMs = 1_600L)
             )
         ),
+        // Takes a book to the kitchen table and reads for a while.
+        seatBehavior(
+            BehaviorRooms.ROOM_TABLE_READ, 14_000L, 24_000L, cooldownMin = 8, weight = 1.8, frameMs = 420L,
+            timeBoosts = mapOf(TimeOfDaySlot.MIDDAY to 1.3, TimeOfDaySlot.EVENING to 1.3),
+            moodBoosts = mapOf(DailyMood.RELAXED to 1.4),
+            keyframes = listOf(
+                kf(PetPose.READ, PetEmotion.ATTENTIVE, prop = PetProp.BOOK, direction = L, durationMs = 2_400L),
+                kf(PetPose.SIT, PetEmotion.RELAXED_CLOSED, prop = PetProp.BOOK, direction = L, durationMs = 1_600L),
+                kf(PetPose.READ, PetEmotion.HAPPY, prop = PetProp.BOOK, direction = L, durationMs = 2_000L),
+                kf(PetPose.READ, PetEmotion.ATTENTIVE, prop = PetProp.BOOK, direction = L, durationMs = 1_800L)
+            )
+        ),
         seatBehavior(
             BehaviorRooms.ROOM_DECKCHAIR_LIE, 12_000L, 20_000L, cooldownMin = 6, weight = 2.2, frameMs = 380L,
             timeBoosts = mapOf(TimeOfDaySlot.DAYTIME to 1.4, TimeOfDaySlot.MIDDAY to 1.4),
@@ -141,7 +174,100 @@ object RoomBehaviors {
         ),
     )
 
-    val ALL: List<BehaviorDefinition> get() = BASE + SEAT_BEHAVIORS
+    val ALL: List<BehaviorDefinition> get() = BASE + SEAT_BEHAVIORS + INTERACTIONS
+
+    /** A short one-off action in front of a piece of furniture (switch, knob, door). */
+    private fun oneShot(
+        id: String,
+        cooldownMin: Long,
+        weight: Double,
+        timeBoosts: Map<TimeOfDaySlot, Double> = emptyMap(),
+        keyframes: List<BehaviorKeyframe>
+    ): BehaviorDefinition {
+        val total = keyframes.sumOf { it.durationMs }
+        return BehaviorDefinition(
+            id = id,
+            category = BehaviorCategory.LIVING_ROOM_CHILL,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = total,
+            maxDurationMs = total,
+            cooldownMs = cooldownMin * 60_000L,
+            weight = weight,
+            frameIntervalMs = 200L,
+            loopKeyframes = false,
+            timeBoosts = timeBoosts,
+            keyframes = keyframes
+        )
+    }
+
+    /** Dec. 2026 „Möbel-Interaktionen“: the pet switches lamps, the oven and the night light, closes the fridge … */
+    val INTERACTIONS: List<BehaviorDefinition> = listOf(
+        // Reaches up to the floor lamp and makes it dimmer or brighter.
+        oneShot(
+            LAMP_ADJUST, cooldownMin = 15, weight = 1.2,
+            timeBoosts = mapOf(TimeOfDaySlot.EVENING to 1.6),
+            keyframes = listOf(
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, durationMs = 700L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 1_400L),
+                kf(PetPose.IDLE, PetEmotion.BLUSH, durationMs = 900L)
+            )
+        ),
+        // Turns the oven on: a small orange light glows inside until the food is done.
+        oneShot(
+            OVEN_ON, cooldownMin = 40, weight = 1.0,
+            timeBoosts = mapOf(TimeOfDaySlot.MIDDAY to 1.5, TimeOfDaySlot.EVENING to 1.5),
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, durationMs = 800L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.EXCITED, durationMs = 500L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, emote = PetEmote.HEART, durationMs = 1_500L)
+            )
+        ),
+        // Ding! Takes the food out of the oven and has a bite.
+        oneShot(
+            OVEN_OFF, cooldownMin = 0, weight = 1.0,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.EXCITED, emote = PetEmote.EXCLAMATION, durationMs = 700L),
+                kf(PetPose.HOLD_UP_GIFT, PetEmotion.HAPPY, durationMs = 1_400L),
+                kf(PetPose.EATING, PetEmotion.HAPPY, durationMs = 1_800L),
+                kf(PetPose.IDLE, PetEmotion.BLUSH, emote = PetEmote.HEART, durationMs = 900L)
+            )
+        ),
+        // Goes back to the fridge it left open and pushes the door shut.
+        oneShot(
+            FRIDGE_CLOSE, cooldownMin = 0, weight = 1.0,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.SHY_AWAY, emote = PetEmote.QUESTION, durationMs = 700L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 900L)
+            )
+        ),
+        // Evening: switches the night light on (orange, later at night red).
+        oneShot(
+            NIGHT_LIGHT_ON, cooldownMin = 20, weight = 3.0,
+            keyframes = listOf(
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, durationMs = 600L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 1_200L),
+                kf(PetPose.IDLE, PetEmotion.BLUSH, durationMs = 800L)
+            )
+        ),
+        // Balcony: leans at the railing and smokes a cigarette.
+        BehaviorDefinition(
+            id = BALCONY_SMOKE,
+            category = BehaviorCategory.LIVING_ROOM_CHILL,
+            targetState = PetState.LIVING_ROOM_ACTIVITY,
+            minDurationMs = 10_000L,
+            maxDurationMs = 16_000L,
+            cooldownMs = 30L * 60_000L,
+            weight = 0.9,
+            frameIntervalMs = 450L,
+            timeBoosts = mapOf(TimeOfDaySlot.EVENING to 1.4),
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, prop = PetProp.CIGARETTE_A, durationMs = 900L),
+                kf(PetPose.IDLE, PetEmotion.NEUTRAL, prop = PetProp.CIGARETTE_B, durationMs = 900L),
+                kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, prop = PetProp.CIGARETTE_A, durationMs = 1_100L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.CIGARETTE_B, durationMs = 900L)
+            )
+        ),
+    )
 
     private val BASE: List<BehaviorDefinition> = listOf(
         // Rare foam bath in the tub (overlay adds foam + soap bubbles).

@@ -311,7 +311,7 @@ object BehaviorRooms {
     private val LIVING = setOf(
         ROOM_SOFA_SIT, ROOM_SOFA_LIE, ROOM_SOFA_TV,
         "lr_armchair_tv", "lr_mini_desk", "lr_domino", "lr_mini_easel", "lr_rubiks_cube_solve", "lr_cardboard_box",
-        "lr_yoyo_blue", "lr_vacuum", "act_gaming_handheld", "act_bubblegum_pop",
+        "lr_yoyo_blue", "lr_vacuum", "act_gaming_handheld", "act_bubblegum_pop", ROOM_LAMP_ADJUST,
     )
     /** Balcony only, 06:00–16:00, rarely. */
     private val SPORT = setOf(
@@ -330,13 +330,14 @@ object BehaviorRooms {
 
     private val KITCHEN = setOf(
         "lr_cooking", "lr_cooking_clumsy", "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee", ROOM_KITCHEN_FRIDGE, ROOM_TABLE_SIT,
+        ROOM_OVEN_ON, ROOM_OVEN_OFF, ROOM_FRIDGE_CLOSE, ROOM_TABLE_READ,
     )
     private val BATH = setOf("act_morning_brush_teeth", "lr_soap_bubbles", ROOM_BATH_FOAM, ROOM_TUB_SOAK)
-    private val BEDROOM = setOf("act_evening_candle", "act_stretch_yawn", "act_meditate_float", ROOM_BED_CUDDLE)
+    private val BEDROOM = setOf("act_evening_candle", "act_stretch_yawn", "act_meditate_float", ROOM_BED_CUDDLE, ROOM_NIGHT_LIGHT)
     private val BALCONY = setOf(
         "lr_hammock", "lr_watering_plant", "lr_telescope", "lr_fishing", "lr_swing", "lr_campfire_marshmallow",
         "lr_butterfly_chase", "lr_paper_plane", "act_look_binoculars", "act_sunglasses_chill",
-        ROOM_BALCONY_DECKCHAIR, ROOM_DECKCHAIR_LIE,
+        ROOM_BALCONY_DECKCHAIR, ROOM_DECKCHAIR_LIE, ROOM_BALCONY_SMOKE,
     )
 
     /** [from, to) in minutes of the day (wrapping past midnight) for activities bound to a time of day. */
@@ -346,6 +347,7 @@ object BehaviorRooms {
         put("act_morning_coffee", 5 * 60 to 12 * 60)
         put("act_evening_candle", 18 * 60 to 2 * 60)
         put("lr_campfire_marshmallow", 18 * 60 to 24 * 60)
+        put(ROOM_NIGHT_LIGHT, 18 * 60 to 3 * 60)
     }
 
     /** False when [id] is bound to another time of day ([minuteOfDay] = 0…1439). */
@@ -370,6 +372,18 @@ object BehaviorRooms {
     const val ROOM_TUB_SOAK = "room_tub_soak"
     const val ROOM_TABLE_SIT = "room_table_sit"
     const val ROOM_DECKCHAIR_LIE = "room_deckchair_lie"
+
+    // Dec. 2026 „Möbel-Interaktionen“: the pet switches and opens things; the room remembers it for a while.
+    const val ROOM_LAMP_ADJUST = "room_lamp_adjust"
+    const val ROOM_OVEN_ON = "room_oven_on"
+    /** Chore, never picked at random: takes the food out when the oven is done. */
+    const val ROOM_OVEN_OFF = "room_oven_off"
+    /** Chore, never picked at random: goes back and closes the fridge it left open. */
+    const val ROOM_FRIDGE_CLOSE = "room_fridge_close"
+    const val ROOM_TABLE_READ = "room_table_read"
+    const val ROOM_BALCONY_SMOKE = "room_balcony_smoke"
+    const val ROOM_NIGHT_LIGHT = "room_night_light_on"
+    val CHORES: Set<String> = setOf(ROOM_OVEN_OFF, ROOM_FRIDGE_CLOSE)
 
     /** Rooms [id] belongs to; empty = everywhere. Weather reactions are outdoor (balcony) behaviors. */
     fun roomsOf(id: String): Set<PetRoom> = buildSet {
@@ -409,6 +423,8 @@ data class FurnitureSeat(
     val heightPx: Int,
     val frontPx: Int,
     val faceLeft: Boolean? = null,
+    /** Dec. 2026: the pet pulls the blanket up – its body below [TUCK_COVER_PET_PX] is under the blanket. */
+    val tucked: Boolean = false,
 )
 
 object FurnitureSeats {
@@ -423,8 +439,14 @@ object FurnitureSeats {
     val STOOL = FurnitureSeat(RoomFurniture.TABLE, centerPx = 19, heightPx = 8, frontPx = 0, faceLeft = true)
     val DECKCHAIR = FurnitureSeat(RoomFurniture.DECKCHAIR, centerPx = 22, heightPx = 7, frontPx = 4)
 
-    /** Sleeping (night and naps) is always in bed when the rooms are shown. */
-    val SLEEP = BED
+    /** In bed under the blue blanket (sleeping, cuddling). */
+    val BED_TUCKED = BED.copy(tucked = true)
+
+    /** Pet pixels (from its bottom) the blanket covers when tucked in: up to just below the eyes. */
+    const val TUCK_COVER_PET_PX = 5
+
+    /** Sleeping (night and naps) is always in bed when the rooms are shown, tucked in. */
+    val SLEEP = BED_TUCKED
 
     /** Behaviours that switch the TV on. */
     val TV_BEHAVIORS: Set<String> = setOf(BehaviorRooms.ROOM_SOFA_TV, "lr_armchair_tv")
@@ -432,9 +454,11 @@ object FurnitureSeats {
     private val BY_BEHAVIOR: Map<String, FurnitureSeat> = buildMap {
         listOf(BehaviorRooms.ROOM_SOFA_SIT, BehaviorRooms.ROOM_SOFA_LIE, "act_gaming_handheld").forEach { put(it, SOFA) }
         TV_BEHAVIORS.forEach { put(it, SOFA_TV) }
-        listOf(BehaviorRooms.ROOM_BED_CUDDLE, "act_stretch_yawn").forEach { put(it, BED) }
+        put("act_stretch_yawn", BED)
+        put(BehaviorRooms.ROOM_BED_CUDDLE, BED_TUCKED)
         listOf(BehaviorRooms.ROOM_TUB_SOAK, BehaviorRooms.ROOM_BATH_FOAM).forEach { put(it, TUB) }
-        listOf(BehaviorRooms.ROOM_TABLE_SIT, "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee").forEach { put(it, STOOL) }
+        listOf(BehaviorRooms.ROOM_TABLE_SIT, "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee",
+            BehaviorRooms.ROOM_TABLE_READ).forEach { put(it, STOOL) }
         listOf(BehaviorRooms.ROOM_DECKCHAIR_LIE, BehaviorRooms.ROOM_BALCONY_DECKCHAIR, "act_sunglasses_chill")
             .forEach { put(it, DECKCHAIR) }
     }

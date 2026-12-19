@@ -19,13 +19,19 @@ import com.pixelpet.companion.engine.RoomSky
 import com.pixelpet.companion.engine.ZoneRoomDoor
 import com.pixelpet.companion.engine.ZoneRoomSnapshot
 import com.pixelpet.companion.sprites.HomeItemSprites
-import com.pixelpet.companion.sprites.RoomPalette
+import com.pixelpet.companion.sprites.RoomLineArt
 import com.pixelpet.companion.sprites.RoomSprites
 import com.pixelpet.companion.sprites.PetPalette
 import kotlin.math.roundToInt
 
 /** Room backdrops (bath tiles, balcony railing) are drawn this opaque, so they stay behind the furniture. */
 private const val FADED_BACKDROP_ALPHA = 95
+/** Dec. 2026 light pools: ring radii in furniture units (outer → inner) and their alpha at strength 1. */
+private val GLOW_RADII = floatArrayOf(13f, 9f, 5f)
+private val GLOW_RADII_SMALL = floatArrayOf(8f, 5.5f, 3f)
+private val GLOW_ALPHAS = intArrayOf(24, 30, 38)
+/** Floor lamp glow per brightness level 0 … 3. */
+private val LAMP_GLOW = floatArrayOf(0f, 0.55f, 1f, 1.5f)
 
 /**
  * Strictly non-touchable status-bar zone layer rendering:
@@ -457,29 +463,43 @@ class StatusBarZoneOverlayView(
             RoomSky.NONE -> Unit
         }
 
+        // Dec. 2026 „Stil E“: soft light pools behind the furniture (lamp, night light, kitchen, TV, oven).
         for (f in room.furniture) {
-            // Warm glow of the night light, behind the lamp.
-            if (room.nightLight && f.piece == RoomFurniture.NIGHT_LAMP) {
-                val cx = f.x + f.piece.widthPx * u / 2f
-                val top = floor - (f.dy + f.piece.heightPx - 3) * u
-                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, if ((tick / 6) % 2 == 0) 70 else 55)
-                canvas.drawRect(cx - 5f * u, top - 2f * u, cx + 5f * u, top + 5f * u, pixelPaint)
-                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, 45)
-                canvas.drawRect(cx - 7f * u, top, cx + 7f * u, top + 3f * u, pixelPaint)
+            val bx = f.x
+            val by = floor - f.dy * u
+            when (f.piece) {
+                RoomFurniture.FLOOR_LAMP -> if (room.lampLevel > 0) {
+                    drawGlow(canvas, bx + 4.5f * u, by - 24f * u, u, PetPalette.HONEY_YELLOW, LAMP_GLOW[room.lampLevel.coerceIn(0, 3)])
+                }
+                RoomFurniture.NIGHT_LAMP -> if (room.nightLight) {
+                    val flicker = if ((tick / 6) % 2 == 0) 1f else 0.85f
+                    drawGlow(canvas, bx + 4.5f * u, by - 16.5f * u, u, nightLightColor(room), 1.1f * flicker)
+                }
+                RoomFurniture.STOVE -> {
+                    drawGlow(canvas, bx + 12f * u, by - 27f * u, u, PetPalette.HONEY_YELLOW, 0.7f)
+                    if (room.ovenOn) drawGlow(canvas, bx + 12f * u, by - 8.5f * u, u, PetPalette.WARM_ORANGE, 0.45f, small = true)
+                }
+                RoomFurniture.TV_LOWBOARD -> if (f.open) {
+                    val phase = (tick / 5) % 4
+                    drawGlow(canvas, bx + 6.5f * u, by - 13.5f * u, u, PetPalette.ICE_BLUE, if (phase % 2 == 0) 0.6f else 0.85f)
+                }
+                else -> Unit
             }
+        }
+
+        for (f in room.furniture) {
             // Backdrops (tiles, railing) are drawn pale so they stay behind the furniture; a spanning railing repeats.
             // Furniture the pet does not use right now is drawn at the user's „Möbel sichtbar“ opacity.
             val useAlpha = if (f.inUse) 255 else room.idleAlpha.coerceIn(0, 255)
             if (useAlpha == 0) continue
             val alpha = (if (f.piece.faded) FADED_BACKDROP_ALPHA else 255) * useAlpha / 255
-            val pixels = RoomSprites.pixels(f.piece, f.level, f.open)
+            val pixels = RoomLineArt.pixels(f.piece, f.level, f.open)
             var offset = 0
             while (offset < f.widthUnits) {
                 for (p in pixels) {
                     val dx = p.dx + offset
                     if (dx >= f.widthUnits) continue
-                    val color = RoomPalette.charToColor(p.ch)
-                    pixelPaint.color = if (alpha < 255) withAlpha(color, alpha) else color
+                    pixelPaint.color = if (alpha < 255) withAlpha(p.color, alpha) else p.color
                     val left = f.x + dx * u
                     val bottom = floor - (p.dyFromFloor + f.dy) * u
                     canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
@@ -489,9 +509,10 @@ class StatusBarZoneOverlayView(
             if (f.piece == RoomFurniture.JAR && room.jarItems.isNotEmpty()) {
                 // Each find fills three cells of the jar, bottom first: it visibly gets fuller.
                 room.jarItems.forEachIndexed { i, kind ->
-                    pixelPaint.color = if (useAlpha < 255) withAlpha(jarColor(kind), useAlpha) else jarColor(kind)
-                    for (c in 0 until 3) {
-                        val (dx, dy) = RoomSprites.JAR_CELLS.getOrNull(i * 3 + c) ?: continue
+                    val c = RoomLineArt.mix(jarColor(kind), 0xFF121214.toInt(), 0.3f)
+                    pixelPaint.color = if (useAlpha < 255) withAlpha(c, useAlpha) else c
+                    for (cell in 0 until 3) {
+                        val (dx, dy) = RoomSprites.JAR_CELLS.getOrNull(i * 3 + cell) ?: continue
                         val left = f.x + dx * u
                         val bottom = floor - dy * u
                         canvas.drawRect(left, bottom - u, left + u, bottom, pixelPaint)
@@ -501,13 +522,28 @@ class StatusBarZoneOverlayView(
             if (f.open && f.piece == RoomFurniture.TV_LOWBOARD) {
                 // TV is on: the picture changes now and then (soft flicker of the lit screen).
                 val phase = (room.tick / 5) % 4
-                val left = f.x + 1 * u
-                val bottom = floor - (9 + f.dy) * u
+                val left = f.x + 2 * u
+                val bottom = floor - (10 + f.dy) * u
                 pixelPaint.color = withAlpha(
                     if (phase == 1) PetPalette.SAGE_GREEN else if (phase == 3) PetPalette.WARM_ORANGE else PetPalette.ICE_BLUE,
                     if (phase % 2 == 0) 40 else 85
                 )
-                canvas.drawRect(left, bottom - 9 * u, left + 11 * u, bottom, pixelPaint)
+                canvas.drawRect(left, bottom - 7 * u, left + 9 * u, bottom, pixelPaint)
+            }
+            if (room.ovenOn && f.piece == RoomFurniture.STOVE) {
+                // Something is baking: a small orange light in the oven window, gently pulsing.
+                val strong = (tick / 4) % 3 != 0
+                pixelPaint.color = RoomLineArt.mix(PetPalette.WARM_ORANGE, 0xFF121214.toInt(), if (strong) 0.2f else 0.4f)
+                val bottom = floor - (7 + f.dy) * u
+                canvas.drawRect(f.x + 5f * u, bottom - 3f * u, f.x + 19f * u, bottom, pixelPaint)
+                pixelPaint.color = withAlpha(PetPalette.HONEY_YELLOW, if (strong) 110 else 60)
+                canvas.drawRect(f.x + 8f * u, bottom - 1f * u, f.x + 16f * u, bottom, pixelPaint)
+            }
+            if (room.nightLight && f.piece == RoomFurniture.NIGHT_LAMP) {
+                // The shade lights up in the chosen colour (orange or red).
+                pixelPaint.color = RoomLineArt.mix(nightLightColor(room), 0xFF121214.toInt(), 0.15f)
+                val bottom = floor - (15 + f.dy) * u
+                canvas.drawRect(f.x + 2f * u, bottom - 3f * u, f.x + 7f * u, bottom, pixelPaint)
             }
             if (room.bathFoam && f.piece == RoomFurniture.BATHTUB) {
                 val top = floor - f.piece.surfacePx * u
@@ -519,9 +555,39 @@ class StatusBarZoneOverlayView(
                     canvas.drawRect(f.x + (i + 1) * u, top - 1.5f * u - bob, f.x + (i + 1.6f) * u, top - 0.9f * u - bob, pixelPaint)
                 }
             }
+            if (f.piece == RoomFurniture.BED) room.blanket?.let { b -> drawBlanket(canvas, b, floor - (6 + f.dy) * u, u) }
         }
 
         room.door?.let { drawRoomDoor(canvas, it) }
+    }
+
+    private fun nightLightColor(room: ZoneRoomSnapshot): Int =
+        if (room.nightLightRed) PetPalette.WARM_RED else PetPalette.WARM_ORANGE
+
+    /** Three soft pixel-free rings of light around ([cx], [cy]); [strength] 1 = the „D1“ glow. */
+    private fun drawGlow(canvas: Canvas, cx: Float, cy: Float, u: Float, color: Int, strength: Float, small: Boolean = false) {
+        if (strength <= 0f) return
+        val radii = if (small) GLOW_RADII_SMALL else GLOW_RADII
+        for (i in radii.indices) {
+            pixelPaint.color = withAlpha(color, (GLOW_ALPHAS[i] * strength).roundToInt().coerceIn(0, 255))
+            canvas.drawCircle(cx, cy, radii[i] * u, pixelPaint)
+        }
+    }
+
+    /** The blue blanket pulled up over the tucked-in pet: from the bed's blanket up to [ZoneBlanket.topY]. */
+    private fun drawBlanket(canvas: Canvas, b: com.pixelpet.companion.engine.ZoneBlanket, bottomY: Float, u: Float) {
+        if (b.topY >= bottomY - u) return
+        val fill = RoomLineArt.accentColor('B') ?: return
+        pixelPaint.color = fill
+        canvas.drawRect(b.left, b.topY + u, b.right, bottomY, pixelPaint)
+        canvas.drawRect(b.left + u, b.topY, b.right - u, b.topY + u, pixelPaint)
+        // calm cream outline: top edge and the two rounded ends
+        pixelPaint.color = RoomLineArt.LINE
+        canvas.drawRect(b.left + u, b.topY - u, b.right - u, b.topY, pixelPaint)
+        canvas.drawRect(b.left, b.topY, b.left + u, b.topY + u, pixelPaint)
+        canvas.drawRect(b.right - u, b.topY, b.right, b.topY + u, pixelPaint)
+        canvas.drawRect(b.left - u, b.topY + u, b.left, bottomY, pixelPaint)
+        canvas.drawRect(b.right, b.topY + u, b.right + u, bottomY, pixelPaint)
     }
 
     /** The single room door left of the camera: posts, lintel, dark opening and one leaf swinging out to the left. */

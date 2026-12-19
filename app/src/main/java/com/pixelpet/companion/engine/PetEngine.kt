@@ -192,6 +192,24 @@ class PetEngine(
     private var pendingArrivalDurationMs: Long = 0L
     private var behaviorStartedMs = 0L
     private var behaviorEndsAtMs = 0L
+
+    // Dec. 2026 „Möbel-Interaktionen“: what the pet switched / opened stays that way for a while.
+    /** Floor lamp in the living room: 0 = off … 3 = bright. */
+    private var lampLevel = 2
+    /** > 0: the oven bakes until then (kitchen); afterwards the pet takes the food out. */
+    private var ovenOnUntilMs = 0L
+    /** > 0: the fridge stands open; when the time is up the pet goes back and closes it. */
+    private var fridgeOpenUntilMs = 0L
+    /** > 0: night light on since then (bedroom), [nightLightRed] = red instead of orange. */
+    private var nightLightOnAtMs = 0L
+    private var nightLightRed = false
+    /** [behaviorStartedMs] of the activation whose switch moment was already applied. */
+    private var interactionAppliedFor = -1L
+    /** Tucked in: raised blanket over the pet (from [seated]), with the frame time it was computed. */
+    private var tuckBlanket: ZoneBlanket? = null
+    private var tuckBlanketAtMs = 0L
+    /** Test run only: oven / fridge timers of 20 s instead of minutes. */
+    private var shortInteractionTimers = false
     private var idleRestUntilMs = 0L
     private var quietAtCameraSinceMs = 0L
     private var idleStrollCounter = 0
@@ -1711,7 +1729,7 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
-        val snap = seated(buildSnapshot(nowMs))
+        val snap = seated(buildSnapshot(nowMs), nowMs)
         // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
         // pet off the hole; everything else is pushed beside the hole.
         if (snap.cameraClip != null) return snap
@@ -1736,7 +1754,7 @@ class PetEngine(
      * Dec. 2026 "Möbel benutzen": on a couch / bed / tub / stool / deckchair the pet is lifted as far as the status bar
      * allows and its lower part is hidden behind the furniture's front ([SeatClip]), so it sits *in* the furniture.
      */
-    private fun seated(snap: PetRenderSnapshot): PetRenderSnapshot {
+    private fun seated(snap: PetRenderSnapshot, nowMs: Long): PetRenderSnapshot {
         val seat = activeSeat(snap) ?: return snap
         val placed = seatPlacement(seat) ?: return snap
         val floor = statusBarFloorY()
@@ -1745,6 +1763,15 @@ class PetEngine(
             // The couch and the TV are the room's now: no armchair/TV prop, no pillow prop in the real bed.
             val strip = a.prop == PetProp.ARMCHAIR_TV_A || a.prop == PetProp.ARMCHAIR_TV_B || a.prop == PetProp.PIXEL_PILLOW
             if (strip) a.copy(prop = PetProp.NONE) else a
+        }
+        var hideBelow = p.hideBelowY
+        if (seat.tucked) {
+            // Pulled the blue blanket up to just below the eyes: hide the body under it, the overlay draws the blanket.
+            val petUnit = petSizePx / 24f
+            val tuckY = floor - p.liftPx - FurnitureSeats.TUCK_COVER_PET_PX * petUnit
+            hideBelow = minOf(hideBelow ?: floor, tuckY)
+            tuckBlanket = ZoneBlanket(placed.x + 14f * placed.unit, placed.x + 45f * placed.unit, tuckY)
+            tuckBlanketAtMs = nowMs
         }
         return snap.copy(
             yPx = snap.yPx - p.liftPx,
@@ -1755,7 +1782,7 @@ class PetEngine(
                 null -> snap.direction
             },
             shadowScale = 0f,
-            seatClip = p.hideBelowY?.let { SeatClip(placed.x, placed.right, it) }
+            seatClip = hideBelow?.let { SeatClip(placed.x, placed.right, it) }
         )
     }
 
@@ -3380,6 +3407,7 @@ class PetEngine(
                 return
             }
 
+            if (maybeRoomChore(nowMs)) return
             if (maybeChangeRoom(nowMs)) return
             if (maybeRunHomeCheck(nowMs, nightActive)) return
             if (maybeStartCasualLookout(nowMs, nightActive)) return
@@ -4782,8 +4810,80 @@ class PetEngine(
     /** Room + time filter for own activities (null room = the pet is at the lookout). */
     private fun roomAllows(id: String): Boolean {
         if (!BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())) return false
+        if (!interactionAllows(id)) return false
         val (hour, minute) = timeOfDayProvider()
         return BehaviorRooms.fitsTime(id, hour * 60 + minute)
+    }
+
+    /** Dec. 2026: switch / open behaviours only make sense when the thing is not already on / open; chores never at random. */
+    private fun interactionAllows(id: String): Boolean = when (id) {
+        in BehaviorRooms.CHORES -> false
+        RoomBehaviors.NIGHT_LIGHT_ON -> nightLightOnAtMs == 0L
+        RoomBehaviors.OVEN_ON -> ovenOnUntilMs == 0L
+        RoomBehaviors.KITCHEN_FRIDGE -> fridgeOpenUntilMs == 0L
+        else -> true
+    }
+
+    /**
+     * Dec. 2026 „Möbel-Interaktionen“: applies the switch moment of the running behaviour once (lamp dimmer / brighter,
+     * oven on / off, fridge left open / closed, night light on) and lets things run out on their own.
+     */
+    private fun updateRoomInteractions(nowMs: Long) {
+        val def = activeBehavior
+        if (def != null && pendingArrivalBehavior == null && waypoints.isEmpty() && behaviorStartedMs != interactionAppliedFor) {
+            val at = RoomBehaviors.SWITCH_AT_MS[def.id]
+            if (at != null && nowMs - behaviorStartedMs >= at) {
+                interactionAppliedFor = behaviorStartedMs
+                when (def.id) {
+                    RoomBehaviors.LAMP_ADJUST -> lampLevel = nextLampLevel()
+                    RoomBehaviors.OVEN_ON -> ovenOnUntilMs = nowMs +
+                        if (shortInteractionTimers) TEST_TIMER_MS else OVEN_MIN_MS + random.nextLong(OVEN_EXTRA_MS)
+                    RoomBehaviors.OVEN_OFF -> ovenOnUntilMs = 0L
+                    RoomBehaviors.KITCHEN_FRIDGE -> fridgeOpenUntilMs = nowMs +
+                        if (shortInteractionTimers) TEST_TIMER_MS else FRIDGE_OPEN_MIN_MS + random.nextLong(FRIDGE_OPEN_EXTRA_MS)
+                    RoomBehaviors.FRIDGE_CLOSE -> fridgeOpenUntilMs = 0L
+                    RoomBehaviors.NIGHT_LIGHT_ON -> switchNightLightOn(nowMs)
+                }
+                shortInteractionTimers = false
+            }
+        }
+        val (hour, _) = timeOfDayProvider()
+        // Going to bed at night switches the night light on (red) if the pet has not done it yet.
+        if (state == PetState.SLEEPING && currentRoom == PetRoom.BEDROOM && nightLightOnAtMs == 0L && (hour >= 20 || hour < 6)) {
+            nightLightOnAtMs = nowMs
+            nightLightRed = true
+        }
+        if (nightLightOnAtMs > 0L && hour in 7..17 && nowMs - nightLightOnAtMs > NIGHT_LIGHT_MIN_ON_MS) nightLightOnAtMs = 0L
+        // Away from the kitchen nobody waits for the oven: it switches itself off a while after the food is done.
+        if (ovenOnUntilMs > 0L && nowMs - ovenOnUntilMs > OVEN_SELF_OFF_MS) ovenOnUntilMs = 0L
+        if (fridgeOpenUntilMs > 0L && currentRoom != PetRoom.KITCHEN) fridgeOpenUntilMs = 0L
+    }
+
+    private fun switchNightLightOn(nowMs: Long) {
+        val (hour, _) = timeOfDayProvider()
+        nightLightOnAtMs = nowMs
+        nightLightRed = hour >= 23 || hour < 5 || random.nextDouble() < 0.3
+    }
+
+    private fun nextLampLevel(): Int {
+        val (hour, _) = timeOfDayProvider()
+        val evening = hour >= 18 || hour < 6
+        val options = (if (evening) listOf(1, 2, 3) else listOf(0, 1, 2)).filter { it != lampLevel }
+        return options[random.nextInt(options.size)]
+    }
+
+    /** Kitchen chores in the idle: close the fridge that was left open, take the food out of the done oven. */
+    private fun maybeRoomChore(nowMs: Long): Boolean {
+        if (currentZone != PetZone.HOME || !roomsActive() || currentRoom != PetRoom.KITCHEN || roomDoorTo != null) return false
+        val id = when {
+            fridgeOpenUntilMs in 1L..nowMs -> RoomBehaviors.FRIDGE_CLOSE
+            ovenOnUntilMs in 1L..nowMs -> RoomBehaviors.OVEN_OFF
+            else -> return false
+        }
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
+        startAmbientBehavior(def, nowMs)
+        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else def.targetState
+        return true
     }
 
     /** Room-bound activities happen at their piece of furniture. */
@@ -4796,6 +4896,11 @@ class PetEngine(
         "lr_watering_plant" -> RoomFurniture.PALM
         "lr_telescope", "act_look_binoculars" -> RoomFurniture.RAILING
         "act_evening_candle" -> RoomFurniture.NIGHT_LAMP
+        RoomBehaviors.LAMP_ADJUST -> RoomFurniture.FLOOR_LAMP
+        RoomBehaviors.OVEN_ON, RoomBehaviors.OVEN_OFF -> RoomFurniture.STOVE
+        RoomBehaviors.FRIDGE_CLOSE -> RoomFurniture.FRIDGE
+        RoomBehaviors.NIGHT_LIGHT_ON -> RoomFurniture.NIGHT_LAMP
+        RoomBehaviors.BALCONY_SMOKE -> RoomFurniture.RAILING
         else -> null
     }
 
@@ -4820,6 +4925,7 @@ class PetEngine(
     private fun buildRoomSnapshot(nowMs: Long): ZoneRoomSnapshot? {
         // A live chip (music, call, timer, navigation) covers the left zone: the flat disappears until it is gone.
         if (!roomsActive() || liveChipShown) return null
+        updateRoomInteractions(nowMs)
         val room = displayedRoom(nowMs)
         val steps = home.inventory.upgradeSteps
         val activeId = activeBehavior?.id
@@ -4833,7 +4939,8 @@ class PetEngine(
                 dy = placed.dy,
                 widthUnits = placed.widthUnits,
                 level = RoomFurniture.levelFor(placed.piece, steps),
-                open = (placed.piece == RoomFurniture.FRIDGE && activeId == RoomBehaviors.KITCHEN_FRIDGE) ||
+                open = (placed.piece == RoomFurniture.FRIDGE &&
+                    (activeId == RoomBehaviors.KITCHEN_FRIDGE || (fridgeOpenUntilMs > 0L && room == PetRoom.KITCHEN))) ||
                     (placed.piece == RoomFurniture.TV_LOWBOARD && tvOn),
                 inUse = placed.piece in inUse
             )
@@ -4852,10 +4959,12 @@ class PetEngine(
             }
         }
         val door = roomDoor?.frame(nowMs)?.door
-        val nightLight = room == PetRoom.BEDROOM && evening
+        val nightLight = room == PetRoom.BEDROOM && nightLightOnAtMs > 0L
         val bathFoam = room == PetRoom.BATH && activeId == RoomBehaviors.BATH_FOAM
-        // Only animated rooms tick (sky, glow, foam); a still room keeps the overlay from redrawing.
-        val animated = sky != RoomSky.NONE || nightLight || bathFoam || tvOn
+        val ovenOn = room == PetRoom.KITCHEN && ovenOnUntilMs > 0L
+        val blanket = tuckBlanket?.takeIf { room == PetRoom.BEDROOM && nowMs - tuckBlanketAtMs < 1_000L }
+        // Only animated rooms tick (sky, glow, foam, oven); a still room keeps the overlay from redrawing.
+        val animated = sky != RoomSky.NONE || nightLight || bathFoam || tvOn || ovenOn
         return ZoneRoomSnapshot(
             room = room,
             furniture = furniture,
@@ -4868,7 +4977,11 @@ class PetEngine(
             door = door,
             stripLeft = geometry.homeZoneBaseMinX(),
             stripRight = geometry.homeZoneMaxX() + petSizePx,
-            idleAlpha = (settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100)
+            idleAlpha = (settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100),
+            lampLevel = lampLevel,
+            nightLightRed = nightLightRed,
+            ovenOn = ovenOn,
+            blanket = blanket
         )
     }
 
@@ -4903,22 +5016,27 @@ class PetEngine(
     /** Test run: switch straight to the seat's room (no door) and start [id] at its furniture. */
     private fun testSeat(id: String, nowMs: Long) {
         val seat = FurnitureSeats.forBehavior(id)
-        if (!roomsActive() || seat == null || currentZone != PetZone.HOME) {
+        // Dec. 2026: also the furniture interactions (lamp, oven, fridge, night light, cigarette on the balcony).
+        val piece = seat?.piece ?: furnitureFor(id)
+        if (!roomsActive() || piece == null || currentZone != PetZone.HOME) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
             return
         }
         if (!roomInitialized) snapRoom(nowMs)
-        if (currentRoom != seat.piece.room) {
-            currentRoom = seat.piece.room
+        if (currentRoom != piece.room) {
+            currentRoom = piece.room
             currentRoomReason = RoomPlanner.Reason.DEFAULT
             roomEnteredAtMs = nowMs
         }
         activeReaction = null
         val def = director.getBehaviorById(id, nowMs, respectCooldown = false)
-        if (def == null || seatStandX(seat) == null) {
+        if (def == null || (seat != null && seatStandX(seat) == null)) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
             return
         }
+        // Test run: oven and open fridge run out after 20 s, so the follow-up (food out / door shut) shows quickly.
+        shortInteractionTimers = id == RoomBehaviors.OVEN_ON || id == RoomBehaviors.KITCHEN_FRIDGE
+        if (id == RoomBehaviors.NIGHT_LIGHT_ON) nightLightOnAtMs = 0L
         startAmbientBehavior(def, nowMs)
     }
 
@@ -5116,6 +5234,14 @@ class PetEngine(
     private fun dpToPx(dp: Int, density: Float): Int = (dp * density + 0.5f).toInt()
 
     companion object {
+        // Dec. 2026 „Möbel-Interaktionen“
+        private const val OVEN_MIN_MS = 4L * 60_000L
+        private const val OVEN_EXTRA_MS = 4L * 60_000L
+        private const val OVEN_SELF_OFF_MS = 10L * 60_000L
+        private const val FRIDGE_OPEN_MIN_MS = 2L * 60_000L
+        private const val FRIDGE_OPEN_EXTRA_MS = 2L * 60_000L
+        private const val NIGHT_LIGHT_MIN_ON_MS = 30L * 60_000L
+        private const val TEST_TIMER_MS = 20_000L
         /** Recent touch/typing/scroll/voice: it prefers watching you over starting an own activity. */
         const val WATCH_USER_MS = 5_000L
         const val WATCH_INSTEAD_CHANCE = 0.7

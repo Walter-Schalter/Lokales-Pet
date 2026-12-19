@@ -41,12 +41,13 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Fundstücke & Möbel-Upgrades (Punkt 4 → 7) | Logik `engine/HomeCollection.kt` (`HomeCollector.maybeFind`/`maybeUpgrade`, `HomeInventory` v2 mit `upgradeSteps`), Farben fürs Schatzglas aus `sprites/HomeItemSprites.kt`, Brücke `engine/HomeScene.kt` (`HomeScene.check`, `HomeKeeper` = Speichern), Engine `PetEngine.maybeRunHomeCheck`/`startHomeEvent`, Verhalten `ZoneBehaviors.HOME_FIND`/`HOME_UPGRADE`, Prefs-Key `home_inventory`, Testlauf `PetQuickCommand.TestHome(upgrade)` |
 | Alltag lernen (Punkt 5: Aufwachzeit, erste App, Handy-weg-Zeit) | Logik `engine/DailyRoutine.kt` (`DailyRoutine`, `RoutineLog`, `LearnedRoutine`; Tag beginnt 04:00), Engine `PetEngine.onRoutineScreenPower`/`onRoutineAppOpened`/`maybePlayRoutineMorningGreeting`/`maybeRoutineEveningYawn`, Verhalten `behaviors/RoutineBehaviors.kt`, Prefs-Key `routine_log`, Testlauf `PetQuickCommand.TestRoutine` + „Was hat das Pet gelernt?“ in `ui/CalibrationSection.kt` |
 | Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
+| Möbel-Stil E (Strich + Akzente + Lichtschein) & Möbel-Interaktionen (Lampe, Ofen, Kühlschrank, Nachtlicht, Zudecken, Buch, Zigarette) | Pixel `sprites/RoomLineArt.kt` (`ACCENTS` je Möbel, `OPEN_ACCENTS`, Farben `LINE`/`INNER`/`FILL`), Zeichnen `StatusBarZoneOverlayView.drawRoom` (Lichtschein `drawGlow`, Ofenfenster, Nachtlicht-Farbe, `drawBlanket`), Zustand `PetEngine.updateRoomInteractions` (Schaltmoment `RoomBehaviors.SWITCH_AT_MS`), Aufgaben `PetEngine.maybeRoomChore` (Kühlschrank zu, Essen raus; `BehaviorRooms.CHORES`), Vorbedingungen `interactionAllows`, Verhalten `RoomBehaviors.INTERACTIONS` + `TABLE_READ`, Zudecken `FurnitureSeat.tucked`/`TUCK_COVER_PET_PX` → `ZoneRoomSnapshot.blanket`, Prop `CIGARETTE_A/B` (`IdleActivitySprites`), Testlauf „Möbel: …“, Tests `RoomInteractionsTest` |
 | Möbel benutzen (sitzen/liegen/TV/Bett-Schlaf) & Möbelfarben | Sitzplätze `engine/Rooms.kt` (`FurnitureSeat`, `FurnitureSeats` = Verhalten → Sitz, `place` = Anheben/Verdecken, `SLEEP` = Bett, `TV_BEHAVIORS`), Verhalten `RoomBehaviors.SEAT_BEHAVIORS`, Engine `PetEngine.seated`/`activeSeat`/`seatStandX`/`prepareBedSleep` (Schlaf 9b + Nickerchen Priorität 2), Verdecken `PetRenderSnapshot.seatClip` → `PetView` (`hiddenBelowRect`), Farben `sprites/RoomPalette.kt` (gedämpft, Kleinbuchstabe = dunklere Kante, kein Schwarz), TV-Flimmern `StatusBarZoneOverlayView`, Testlauf `PetQuickCommand.TestSeat` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
 
-## Stand (v0.8.0, Dez. 2026)
+## Stand (v0.9.0, Dez. 2026)
 
 Umgesetzt: App-Erkennung mit Kategorien (Browser, Hochkant-Video, Maps, Messenger, Kamera, Banking/Shopping,
 Spiele, Arbeit, Fotos, Fitness, Kalender/Uhr, Einstellungen), Tastatur-Ledge, Verstecken bei Passwortfeld/Vollbild,
@@ -143,6 +144,23 @@ nicht im Anruf/in der Kamera-App/Nickerchen; Ende → Herz, eigene Aktivität l�
 (`PetSettings.furnitureOpacityPercent`, Prefs `furniture_opacity_percent`, Standard 70 %, Regler unter „Deckkraft“);
 benutzte Möbel (`ZoneFurniture.inUse` aus `PetEngine.furnitureInUse`: Sitz/Bett/TV+Couch/Aktivitäts-Möbel/Schatzglas)
 voll sichtbar, Rest mit `ZoneRoomSnapshot.idleAlpha`. Tests: `YouFirstTest` (4).
+
+Stil E & Möbel-Interaktionen (19.12.2026, Feedback „nicht ganz zufrieden mit den Räumen“, Mockups A–E im Chat):
+Möbel als ruhige 1-px-Strichzeichnung (Creme-Umriss `RoomLineArt.LINE`, Innenlinien `INNER`, fast schwarzer Körper
+`FILL`, damit das Pet beim Sitzen verdeckt bleibt), nur wenige gedämpfte Akzente (Lampenschirm, Bild, Schatzglas,
+grüne Decke auf der Couch, blaue Bettdecke, Fenster, Wasserlinie/Ente, Topf, Regal-Dosen, Magnete, Palme,
+Liegestuhl-Kissen, Pflanze am Beistelltisch); Fliesen/Geländer nur Innenlinienfarbe + blass. Weicher Lichtschein
+(3 Kreise, `drawGlow`) hinter Stehlampe (Stufe 0–3), Nachtlicht (orange/rot), Küche, TV (blau, flimmert), Ofen.
+Interaktionen: Stehlampe dimmen/heller (`room_lamp_adjust`, tagsüber 0–2, abends 1–3), Backofen an
+(`room_oven_on`, 4–8 min oranges Licht im Ofenfenster, danach holt das Pet das Essen raus `room_oven_off`; außerhalb
+der Küche geht er 10 min später allein aus), Kühlschrank bleibt nach dem Snack 2–4 min offen, dann macht das Pet
+ihn zu (`room_fridge_close`; Raumwechsel schließt ihn), Buch lesen am Küchentisch (`room_table_read`, Hocker),
+Nachtlicht anschalten (`room_night_light_on`, 18–03 Uhr, nur wenn aus; ab 23 Uhr oder zu 30 % rot; nachts beim
+Schlafengehen automatisch rot; morgens ab 7 Uhr aus), Balkon-Zigarette am Geländer (`room_balcony_smoke`), Sonnen
+wie bisher (`room_balcony_deckchair`). Im Bett (Schlaf + Kuscheln) deckt sich das Pet zu: Seat `BED_TUCKED`
+verdeckt alles unter 5 Pet-Pixeln über seiner Unterkante, das Overlay zeichnet dort die hochgezogene blaue Decke.
+Testlauf-Dialog: 7 neue „Möbel: …“-Einträge (Ofen/Kühlschrank im Test mit 20-s-Timern). Tests: `RoomInteractionsTest` (7);
+lokal ohne SDK nur Engine-Tests isoliert mit kotlinc 2.0.21 + JUnit 4.13.2 (144 grün, ohne `YouFirstTest`).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
