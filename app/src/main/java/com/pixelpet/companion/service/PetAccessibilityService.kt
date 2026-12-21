@@ -40,6 +40,7 @@ class PetAccessibilityService : AccessibilityService() {
         activeInstanceRef = WeakReference(this)
         PetWorldState.setAccessibilityConnected(true)
         inspectActiveWindows(force = true)
+        PetAutoStart.startIfWanted(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
