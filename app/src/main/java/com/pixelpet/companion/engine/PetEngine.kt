@@ -4142,6 +4142,13 @@ class PetEngine(
         liveChips.setListenerChips(chips)
     }
 
+    /** Packages whose notifications really show an icon (names only); null = no notification access, keep guessing. */
+    fun updateNotificationPackages(packages: Set<String>?) {
+        val now = clockMs()
+        notificationIcons.setExactPackages(packages, now)
+        cachedIconCount = notificationIcons.iconCount(now)
+    }
+
     fun hasHomeZone(): Boolean = geometry.hasHomeZone()
 
     fun homeZoneBoundsX(): Pair<Float, Float> = geometry.homeZoneMinX() to geometry.homeZoneMaxX()

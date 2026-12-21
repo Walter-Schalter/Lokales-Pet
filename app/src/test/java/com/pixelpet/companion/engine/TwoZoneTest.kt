@@ -7,6 +7,7 @@ import com.pixelpet.companion.triggers.NotificationIconEstimator
 import com.pixelpet.companion.triggers.TriggerEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -148,6 +149,46 @@ class TwoZoneTest {
         listOf("a.one", "b.two", "c.three", "d.four").forEach { pkg ->
             engine.updateAccessibilityWorld(pkg, AppCategory.GENERAL, null, null, false, false, false)
         }
+        assertEquals(0, engine.notificationIconCount())
+        repeat(3_000) {
+            now += 16L
+            assertNeverOverCamera(engine.tick(now))
+        }
+        assertEquals(PetZone.HOME, engine.activeZone())
+    }
+
+    @Test
+    fun exactListReplacesTheEstimate() {
+        val est = NotificationIconEstimator(lifetimeMs = 1_000L)
+        est.onNotificationPosted("old.cleared", 0L)
+        est.setExactPackages(setOf("a", "b"), 100L)
+        assertEquals("cleared icons are gone at once", 2, est.iconCount(200L))
+        assertEquals("real icons do not expire", 2, est.iconCount(50_000L))
+        assertNull(est.nextExpiryInMs(50_000L))
+        assertFalse("already there, only updated", est.onNotificationPosted("a", 50_000L))
+        // Listener first, accessibility event second: still a new icon.
+        est.setExactPackages(setOf("a", "b", "c"), 50_100L)
+        assertTrue(est.onNotificationPosted("c", 50_110L))
+        est.onAppOpened("a")
+        assertEquals("opening an app does not remove its icon", 3, est.iconCount(50_200L))
+        // Access revoked: back to guessing.
+        est.setExactPackages(null, 60_000L)
+        assertEquals(3, est.iconCount(60_500L))
+        assertEquals(0, est.iconCount(61_000L))
+    }
+
+    @Test
+    fun clearedNotificationsBringThePetHomeRightAway() {
+        var now = 60_000L
+        val engine = newEngine({ now })
+        val four = setOf("a.one", "b.two", "c.three", "d.four")
+        engine.updateNotificationPackages(four)
+        repeat(900) {
+            now += 16L
+            assertNeverOverCamera(engine.tick(now))
+        }
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+        engine.updateNotificationPackages(emptySet())
         assertEquals(0, engine.notificationIconCount())
         repeat(3_000) {
             now += 16L

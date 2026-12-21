@@ -24,9 +24,9 @@
     <string name="step_battery_desc">Auf „Nicht eingeschränkt“ stellen, damit Samsung One UI den Dienst nicht im Standby beendet.</string>
     <string name="btn_battery_grant">Akku-Status öffnen</string>
 
-    <string name="notification_listener_label">Pixel-Pet Live-Chips</string>
+    <string name="notification_listener_label">Pixel-Pet Icons &amp; Live-Chips</string>
     <string name="step_listener_title">5. Benachrichtigungszugriff (optional)</string>
-    <string name="step_listener_desc">Damit sieht das Pet genau, wann ein Timer- oder Navi-Chip links verschwindet, und kommt sofort zurück. Gelesen werden nur App-Name, „laufend“ und Kategorie, nie der Inhalt. Ohne Zugriff zählen nur Musik, Anrufe und Timer (bis zum Klingeln).</string>
+    <string name="step_listener_desc">Damit weiß das Pet genau, welche Apps gerade ein Icon links zeigen und wann ein Timer- oder Navi-Chip verschwindet, und kommt sofort zurück. Gelesen werden nur App-Name, „laufend“, Kategorie und Wichtigkeit, nie der Inhalt; gespeichert wird nichts. Ohne Zugriff werden Icons geschätzt, und es zählen nur Musik, Anrufe und Timer (bis zum Klingeln).</string>
     <string name="btn_listener_open">Zugriff erlauben</string>
     <string name="step_accessibility_title">4. Eingabehilfe / Accessibility</string>
     <string name="step_accessibility_desc">Erkennt Tastatur-Aktivität, Passwortfelder (Diskretion), Scroll-Rate, Vollbild, Reader-Apps, Benachrichtigungs-Impulse und App-Kontexte.</string>

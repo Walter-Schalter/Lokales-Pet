@@ -111,6 +111,14 @@ object PetWorldState {
         _liveChipNotifications.value = chips
     }
 
+    /** Packages with a visible notification icon (names only, memory only); null = no notification access. */
+    private val _notificationPackages = MutableStateFlow<Set<String>?>(null)
+    val notificationPackages: StateFlow<Set<String>?> = _notificationPackages.asStateFlow()
+
+    fun updateNotificationPackages(packages: Set<String>?) {
+        _notificationPackages.value = packages
+    }
+
     fun updateZoneCalibration(
         isDragging: Boolean,
         activeLine: com.pixelpet.companion.engine.CalibrationLine?,

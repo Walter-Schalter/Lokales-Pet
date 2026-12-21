@@ -693,6 +693,13 @@ class PetOverlayService : Service() {
         }
 
         serviceScope.launch {
+            PetWorldState.notificationPackages.collect { packages ->
+                petEngine.updateNotificationPackages(packages)
+                refreshRenderNow()
+            }
+        }
+
+        serviceScope.launch {
             PetWorldState.quickCommands.collect { command ->
                 executeQuickCommandSynced(command)
             }
