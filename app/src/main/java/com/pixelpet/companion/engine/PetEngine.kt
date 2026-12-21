@@ -2966,7 +2966,7 @@ class PetEngine(
         // Priority 5b-0: Side change with a crossing variant (tunnel, door, under, jump)
         if (crossingPlan != null && zoneCrossingTo != null) {
             if (crossingAnimator == null) {
-                if (waypoints.isNotEmpty()) {
+                if (resumeWalkToCamera()) {
                     state = PetState.MOVING_TO_TARGET
                     return
                 }
@@ -2991,7 +2991,7 @@ class PetEngine(
         // Priority 5b: Outfit Camera Portal Choreography
         if (portalPhase != OutfitPortalPhase.NONE) {
             if (portalPhase == OutfitPortalPhase.WALKING_TO_LENS) {
-                if (waypoints.isNotEmpty()) {
+                if (resumeWalkToCamera()) {
                     state = PetState.MOVING_TO_TARGET
                     return
                 }
@@ -3572,12 +3572,53 @@ class PetEngine(
     }
 
     private fun cancelPortalTransition(keepRoomChange: Boolean = false) {
+        settleCrossing()
         portalPhase = OutfitPortalPhase.NONE
         giftPortalPrepEndsAtMs = 0L
         zoneCrossingTo = null
         crossingPlan = null
         crossingAnimator = null
         if (!keepRoomChange) abortRoomChange()
+    }
+
+    /**
+     * A side change is interrupted (keyboard, reaction, display off …): the pet stays where it is on screen right
+     * now, on the side its body is on, instead of jumping back to where the animation began.
+     */
+    private fun settleCrossing() {
+        val anim = crossingAnimator ?: return
+        val f = anim.frame(clockMs())
+        val bodyX = f.glowEyes?.xPx ?: (f.x + petSizePx * 0.5f)
+        val holeCenter = (screen.cameraCutoutLeftPx + screen.cameraCutoutRightPx) * 0.5f
+        val side = if (bodyX < holeCenter) PetZone.HOME else PetZone.LOOKOUT
+        if (side != currentZone) enterZone(side, clockMs())
+        currentX = clampZoneX(f.x)
+        currentY = statusBarAnchorY()
+        direction = f.direction
+        crossingAnimator = null
+        crossingPlan = null
+        zoneCrossingTo = null
+    }
+
+    /** A reaction takes over: a side or room change that is already animating ends where the pet is. */
+    private fun settleForReaction() {
+        settleCrossing()
+        if (roomDoor != null) abortRoomChange()
+        if (zoneCrossingTo != null && portalPhase != OutfitPortalPhase.NONE &&
+            portalPhase != OutfitPortalPhase.WALKING_TO_LENS
+        ) {
+            // Old camera portal: the side was already taken over inside the camera.
+            zoneCrossingTo = null
+            portalPhase = OutfitPortalPhase.NONE
+        }
+    }
+
+    /** The walk to the camera was interrupted: true while it still has to be finished before the animation starts. */
+    private fun resumeWalkToCamera(): Boolean {
+        if (waypoints.isEmpty() && abs(currentX - cameraEdgeX()) > 6f) {
+            scheduleSmoothPathTo(cameraEdgeX(), statusBarAnchorY(), towardCameraDirection())
+        }
+        return waypoints.isNotEmpty()
     }
 
     private fun canStartPortalTransition(): Boolean =
@@ -3897,6 +3938,7 @@ class PetEngine(
         nowMs: Long,
         resetQuietTimer: Boolean = true
     ) {
+        settleForReaction()
         waypoints.clear()
         pendingArrivalBehavior = null
         transientEmote = PetEmote.NONE
@@ -4784,7 +4826,7 @@ class PetEngine(
     private fun runRoomChange(nowMs: Long): Boolean {
         if (roomDoorTo == null) return false
         if (roomDoor == null) {
-            if (waypoints.isNotEmpty()) {
+            if (resumeWalkToCamera()) {
                 state = PetState.MOVING_TO_TARGET
                 return true
             }
@@ -4832,13 +4874,22 @@ class PetEngine(
         startBehaviorAt(def, targetX, if (targetX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
     }
 
-    /** A screen-off or cancel in the middle of a room change: the pet simply is in the new room. */
+    /**
+     * A cancel in the middle of a room change: the pet stays where it is on screen, in the room that is shown right
+     * now. With the display off nobody sees a change, so then it simply is in the new room.
+     */
     private fun abortRoomChange() {
         val to = roomDoorTo ?: return
-        if (roomDoor != null) {
-            currentRoom = to
-            currentRoomReason = roomDoorReason
-            roomEnteredAtMs = clockMs()
+        roomDoor?.let { anim ->
+            val f = anim.frame(clockMs())
+            if (f.showNewRoom || !screenOn) {
+                currentRoom = to
+                currentRoomReason = roomDoorReason
+                roomEnteredAtMs = clockMs()
+            }
+            currentX = clampZoneX(f.x)
+            currentY = statusBarAnchorY()
+            direction = f.direction
         }
         roomDoor = null
         roomDoorTo = null
