@@ -28,6 +28,7 @@ import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.BehaviorDirector
 import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.HomeKeeper
+import com.pixelpet.companion.engine.FrameLimiter
 import com.pixelpet.companion.engine.LoopMode
 import com.pixelpet.companion.engine.PetEngine
 import com.pixelpet.companion.engine.PetLiveStatus
@@ -95,6 +96,7 @@ class PetOverlayService : Service() {
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
     private var currentSideGutterPx: Int = 0
+    private var cachedScreenBounds: PetScreenBounds? = null
     private var lastSyncedStatus: PetLiveStatus? = null
 
     private var calibrationVisible = false
@@ -144,10 +146,17 @@ class PetOverlayService : Service() {
             applyLoadedSettings(preferences.loadSettings())
         }
 
+    private val frameLimiter = FrameLimiter()
+
     private val choreographerCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             choreographerActive = false
             if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value) {
+                return
+            }
+            if (!frameLimiter.shouldRender(frameTimeNanos)) {
+                choreographerActive = true
+                choreographer.postFrameCallback(this)
                 return
             }
             val snapshot = petEngine.tick(SystemClock.uptimeMillis())
@@ -594,7 +603,7 @@ class PetOverlayService : Service() {
                 when (signal) {
                     is WorldSignal.TypingImpulse -> {
                         petEngine.onTrigger(TriggerEvent.TypingImpulse)
-                        refreshRenderNow()
+                        refreshRenderUnlessAnimating()
                     }
 
                     is WorldSignal.ScrollImpulse -> {
@@ -609,7 +618,7 @@ class PetOverlayService : Service() {
                         if (cadence.fastFlingTriggered) {
                             petEngine.onTrigger(TriggerEvent.FastFlingScroll)
                         }
-                        refreshRenderNow()
+                        refreshRenderUnlessAnimating()
                     }
 
                     is WorldSignal.TypingRhythmPulse -> {
@@ -856,6 +865,11 @@ class PetOverlayService : Service() {
         }
     }
 
+    /** For frequent input pulses: while the 60 fps loop runs, its next frame shows the change anyway. */
+    private fun refreshRenderUnlessAnimating() {
+        if (!choreographerActive) refreshRenderNow()
+    }
+
     private fun refreshRenderNow() {
         if (!isOverlayAttached) return
         val now = SystemClock.uptimeMillis()
@@ -923,7 +937,7 @@ class PetOverlayService : Service() {
             zv.updateZoneOverlay(snapshot.zoneOverlay)
             val zoneTargetHeight = maxOf(
                 zv.height,
-                computeZoneOverlayHeightPx(readScreenBounds())
+                computeZoneOverlayHeightPx(cachedScreenBounds ?: readScreenBounds())
             )
             zoneLayoutParams?.let { zp ->
                 if (zp.height != zoneTargetHeight) {
@@ -1053,7 +1067,9 @@ class PetOverlayService : Service() {
         return flags
     }
 
-    private fun readScreenBounds(): PetScreenBounds = ScreenBoundsReader.read(this, windowManager)
+    /** Reads the bounds from Android (slow) and keeps them for the per-frame code; re-read on every config change. */
+    private fun readScreenBounds(): PetScreenBounds =
+        ScreenBoundsReader.read(this, windowManager).also { cachedScreenBounds = it }
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return

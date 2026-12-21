@@ -19,9 +19,6 @@ data class AccessibilityWorldSnapshot(
     val isPasswordFieldFocused: Boolean = false,
     val isFullscreenApp: Boolean = false,
     val isPortraitVideoApp: Boolean = false,
-    val lastTypingEventUptimeMs: Long = 0L,
-    val lastScrollEventUptimeMs: Long = 0L,
-    val lastNotificationEventUptimeMs: Long = 0L,
     val isAccessibilityConnected: Boolean = false
 )
 
@@ -197,16 +194,10 @@ object PetWorldState {
     }
 
     fun recordTypingEvent(uptimeMs: Long) {
-        _accessibilityWorld.value = _accessibilityWorld.value.copy(
-            lastTypingEventUptimeMs = uptimeMs
-        )
         _signals.tryEmit(WorldSignal.TypingImpulse(uptimeMs))
     }
 
     fun recordScrollEvent(uptimeMs: Long, deltaYPx: Int = 0) {
-        _accessibilityWorld.value = _accessibilityWorld.value.copy(
-            lastScrollEventUptimeMs = uptimeMs
-        )
         _signals.tryEmit(WorldSignal.ScrollImpulse(uptimeMs, deltaYPx))
     }
 
@@ -216,9 +207,6 @@ object PetWorldState {
         iconPackage: String? = null,
         liveChipKind: com.pixelpet.companion.triggers.LiveChipKind? = null
     ) {
-        _accessibilityWorld.value = _accessibilityWorld.value.copy(
-            lastNotificationEventUptimeMs = uptimeMs
-        )
         _signals.tryEmit(WorldSignal.NotificationPulse(uptimeMs, burstCount, iconPackage, liveChipKind))
     }
 

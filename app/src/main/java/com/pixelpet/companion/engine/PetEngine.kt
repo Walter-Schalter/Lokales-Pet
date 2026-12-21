@@ -247,7 +247,6 @@ class PetEngine(
 
     private val dust = DustPuffSystem(random)
     private var lastBrakeDustBehaviorStartMs = Long.MIN_VALUE / 2
-    private var wasGroundedForDust = true
 
     // 2-frame natural eye blink (every 3-5s) + subtle 0-FPS living gaze
     private val eyes = EyeController(random)
@@ -1581,7 +1580,6 @@ class PetEngine(
             updateKeyboardStamina(nowMs)
             maybeCheckHydrationReminder(nowMs)
             evaluateState(nowMs)
-            updateAirborneDustTransitions(nowMs)
         }
         return currentSnapshot(nowMs)
     }
@@ -2371,7 +2369,7 @@ class PetEngine(
                     val shadowScale = when {
                         resolvedAppearance.pose == PetPose.PORTAL_EMPTY ||
                             resolvedAppearance.pose == PetPose.HANG_CAMERA -> 0f
-                        resolvedAppearance.offsetYpx < 0 || resolvedAppearance.pose in JUMP_DUST_POSES -> 0.55f
+                        resolvedAppearance.offsetYpx < 0 || resolvedAppearance.pose in AIRBORNE_POSES -> 0.55f
                         else -> 1f
                     }
 
@@ -2671,7 +2669,8 @@ class PetEngine(
 
         return ZoneOverlaySnapshot(
             weatherEffect = weatherEffect,
-            weatherTick = ((nowMs / 160L) % 10_000L).toInt(),
+            // Only counts while it rains/snows …: a running counter redraws the whole overlay every 160 ms.
+            weatherTick = if (weatherEffect != ZoneWeatherEffect.NONE) ((nowMs / 160L) % 10_000L).toInt() else 0,
             visitor = miniVisitor.buildOverlaySnapshot(nowMs, floorY),
             paperPlane = paperPlane,
             bubbles = bubbles,
@@ -4059,28 +4058,6 @@ class PetEngine(
 
     private fun currentDustOverlayList(nowMs: Long): List<ZoneDustPuff> = dust.overlayList(nowMs)
 
-    private fun updateAirborneDustTransitions(nowMs: Long) {
-        if (zeroG.isActive || state == PetState.ZERO_G) {
-            wasGroundedForDust = false
-            return
-        }
-        val activeDef = activeReaction ?: activeBehavior
-        val isAirborneNow = if (waypoints.isNotEmpty() || state == PetState.MOVING_TO_TARGET || activeDef == null) {
-            false
-        } else {
-            val frameApp = selectKeyframe(activeDef, (nowMs - behaviorStartedMs).coerceAtLeast(0L)).appearance
-            frameApp.offsetYpx < 0 || frameApp.pose in JUMP_DUST_POSES
-        }
-        val floorY = statusBarFloorY()
-        val centerX = currentX + petSizePx * 0.5f
-        if (wasGroundedForDust && isAirborneNow) {
-            emitDustBurst(centerX, floorY, count = 3, nowMs = nowMs)
-        } else if (!wasGroundedForDust && !isAirborneNow) {
-            emitDustBurst(centerX, floorY, count = 3, nowMs = nowMs)
-        }
-        wasGroundedForDust = !isAirborneNow
-    }
-
     private fun maybeFulfillInvitation(matchingKinds: Set<InvitationKind>, nowMs: Long): Boolean {
         val fulfilled = invitation.tryFulfill(matchingKinds, nowMs) ?: return false
         cancelPortalTransition()
@@ -5361,7 +5338,7 @@ class PetEngine(
             PetState.THERMAL_REACTION
         )
 
-        private val JUMP_DUST_POSES = setOf(
+        private val AIRBORNE_POSES = setOf(
             PetPose.HOP_STRETCH,
             PetPose.JUMPING_JACK_B,
             PetPose.HANDSTAND,

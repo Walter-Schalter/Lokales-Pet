@@ -93,6 +93,18 @@ class ExtractedEngineComponentsTest {
     }
 
     @Test
+    fun frameLimiterNeverExceedsSixtyFps() {
+        for (hz in listOf(60, 90, 120, 144)) {
+            val limiter = FrameLimiter()
+            val rendered = (0 until hz * 10).count { limiter.shouldRender(5_000L + it * 1_000_000_000L / hz) }
+            assertTrue("$hz Hz -> $rendered frames in 10 s", rendered in 440..600)
+        }
+        // Vsync jitter on a 60 Hz display must not drop frames.
+        val jittery = FrameLimiter()
+        assertEquals(100, (0 until 100).count { jittery.shouldRender(it * 16_666_667L + (it % 2) * 400_000L) })
+    }
+
+    @Test
     fun dustPuffsAreCappedAndExpire() {
         val dust = DustPuffSystem(Random(1))
         repeat(10) { dust.emitBurst(100f, 200f, density = 3f, count = 5, dirSign = 0f, nowMs = 1_000L) }

@@ -191,6 +191,13 @@ class PetEngineTest {
         now += 46_000L
         val secondSocial = engine.tick(now)
         assertEquals(PetState.SOCIAL_VIDEO_MODE, secondSocial.state)
+        // Audit point 4: while watching along nothing keeps the 60 fps loop awake (no hop dust, no weather counter).
+        repeat(400) {
+            now += 100L
+            val snap = engine.tick(now)
+            assertTrue(snap.zoneOverlay.dustPuffs.isEmpty())
+            assertEquals(0, snap.zoneOverlay.weatherTick)
+        }
         assertNotEquals(firstSocial.activeBehaviorId, secondSocial.activeBehaviorId)
 
         // Music stays cleanly in status-bar zone and rotates variants cleanly
