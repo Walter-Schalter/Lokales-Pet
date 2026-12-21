@@ -4861,7 +4861,8 @@ class PetEngine(
     private fun startRoomArrival(nowMs: Long) {
         if (isQuietMode) return
         val (id, piece) = when {
-            currentRoom == PetRoom.BATH && currentRoomReason == RoomPlanner.Reason.MORNING ->
+            currentRoom == PetRoom.BATH && currentRoomReason == RoomPlanner.Reason.MORNING &&
+                furnitureVisibleFor("act_morning_brush_teeth") ->
                 "act_morning_brush_teeth" to RoomFurniture.SINK
             currentRoom == PetRoom.BALCONY && currentWeather == WeatherCondition.RAIN && settings.liveWeatherEnabled ->
                 (if (random.nextBoolean()) "weather_rain_umbrella_blue" else "weather_rain_umbrella_red") to RoomFurniture.RAILING
@@ -4899,8 +4900,25 @@ class PetEngine(
     private fun roomAllows(id: String): Boolean {
         if (!BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())) return false
         if (!interactionAllows(id)) return false
+        if (!furnitureVisibleFor(id)) return false
         val (hour, minute) = timeOfDayProvider()
         return BehaviorRooms.fitsTime(id, hour * 60 + minute)
+    }
+
+    /**
+     * Notification icons hide furniture from the left: no watching TV without the TV, no eating without the table.
+     * Furniture of another room (or no rooms at all) is not needed, there the behaviour brings its own props.
+     */
+    private fun furnitureVisibleFor(id: String): Boolean {
+        if (!roomsActive() || currentZone != PetZone.HOME) return true
+        val needed = listOfNotNull(
+            FurnitureSeats.forBehavior(id)?.piece,
+            furnitureFor(id),
+            RoomFurniture.TV_LOWBOARD.takeIf { id in FurnitureSeats.TV_BEHAVIORS }
+        ).filter { it.room == currentRoom }
+        if (needed.isEmpty()) return true
+        val visible = roomLayout(currentRoom).pieces
+        return needed.all { piece -> visible.any { it.piece == piece } }
     }
 
     /** Dec. 2026: switch / open behaviours only make sense when the thing is not already on / open; chores never at random. */
@@ -4967,6 +4985,11 @@ class PetEngine(
             fridgeOpenUntilMs in 1L..nowMs -> RoomBehaviors.FRIDGE_CLOSE
             ovenOnUntilMs in 1L..nowMs -> RoomBehaviors.OVEN_OFF
             else -> return false
+        }
+        if (!furnitureVisibleFor(id)) {
+            // Hidden behind notification icons: nothing to walk to, it simply is closed / off again.
+            if (id == RoomBehaviors.FRIDGE_CLOSE) fridgeOpenUntilMs = 0L else ovenOnUntilMs = 0L
+            return false
         }
         val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
         startAmbientBehavior(def, nowMs)

@@ -141,4 +141,49 @@ class SeatTest {
         assertEquals(bed.x, snap.seatClip!!.leftPx, 0.01f)
         assertTrue("no pixel pillow prop in a real bed", snap.appearance.prop != PetProp.PIXEL_PILLOW)
     }
+
+    /** Runs [minutes] of idle life; returns own furniture activities as id → pieces visible at that moment. */
+    private fun ownFurnitureActivities(icons: Int, minutes: Int, hour: Int): List<Pair<String, Set<RoomFurniture>>> {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine({ now[0] }, hour)
+        engine.updateNotificationPackages((1..icons).map { "app.n$it" }.toSet())
+        runUntil(engine, now, 20_000L) { false }
+        val seen = mutableListOf<Pair<String, Set<RoomFurniture>>>()
+        var last: String? = null
+        val end = now[0] + minutes * 60_000L
+        while (now[0] < end) {
+            now[0] += 100L
+            // Somebody uses the phone now and then, so the pet does not fall asleep.
+            if (now[0] % 120_000L == 0L) engine.onTrigger(com.pixelpet.companion.triggers.TriggerEvent.ScrollActivity)
+            val snap = engine.tick(now[0])
+            val id = snap.activeBehaviorId
+            val room = snap.zoneOverlay.room
+            if (id != last && id != null && room != null) seen += id to room.furniture.map { it.piece }.toSet()
+            last = id
+        }
+        return seen
+    }
+
+    @Test
+    fun activitiesNeedTheirFurnitureToBeVisible() {
+        // Without icons the TV is there and gets used ...
+        val free = ownFurnitureActivities(icons = 0, minutes = 90, hour = 15)
+        assertTrue("watches TV when it is there", free.any { it.first in FurnitureSeats.TV_BEHAVIORS })
+        // ... with icons the TV is hidden: no watching TV, but a visible couch is still used.
+        for (icons in 1..2) {
+            val seen = ownFurnitureActivities(icons, minutes = 90, hour = 15)
+            assertTrue("something is hidden", seen.any { RoomFurniture.TV_LOWBOARD !in it.second })
+            seen.forEach { (id, visible) ->
+                if (id in FurnitureSeats.TV_BEHAVIORS) assertTrue("$id without TV", RoomFurniture.TV_LOWBOARD in visible)
+                val seat = FurnitureSeats.forBehavior(id)?.piece ?: return@forEach
+                assertTrue("$id without $seat", seat in visible)
+            }
+            // One icon hides only the TV, two also hide the couch (this screen's zone is narrow).
+            if (seen.all { RoomFurniture.SOFA in it.second }) {
+                assertTrue("visible couch still used", seen.any { FurnitureSeats.forBehavior(it.first)?.piece == RoomFurniture.SOFA })
+            } else {
+                assertEquals("couch hidden", 2, icons)
+            }
+        }
+    }
 }
