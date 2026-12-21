@@ -18,6 +18,7 @@ import com.pixelpet.companion.state.LedgeBounds
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.HydrationMovementTracker
+import com.pixelpet.companion.triggers.LowBatteryNotice
 import com.pixelpet.companion.triggers.LiveChipTracker
 import com.pixelpet.companion.triggers.NotificationIconEstimator
 import com.pixelpet.companion.triggers.SeasonAndHolidayResolver
@@ -60,7 +61,8 @@ class PetEngine(
     /** Point 4 "Eigenes Zuhause": collected items, persisted by the service. */
     private val home: HomeKeeper = HomeKeeper(),
     /** Point 5 "Alltag lernen": usual wake-up / first app / "Handy weg" times, persisted by the service. */
-    private val routine: DailyRoutine = DailyRoutine()
+    private val routine: DailyRoutine = DailyRoutine(),
+    private val lowBattery: LowBatteryNotice = LowBatteryNotice()
 ) {
     /** Point 6 "Kleine Erfolge mitfeiern" (in memory only, wall-clock times). */
     private val wins = SmallWinTracker()
@@ -264,7 +266,6 @@ class PetEngine(
     private var dayNapStartedAtMs = 0L
     private var lastDayNapEndedAtMs = 0L
     private var lastLateNightEmpathyMs = 0L
-    private var lastBatteryWarnAtMs = Long.MIN_VALUE / 2
 
     // App-Context reaction throttling
     private var lastAppContextCategoryTriggered: AppCategory? = null
@@ -624,6 +625,7 @@ class PetEngine(
 
             TriggerEvent.PowerConnected -> {
                 isBatteryCharging = true
+                lowBattery.onBatteryLevel(batteryPercent, isCharging = true)
                 if (!paused && screenOn && !isFullscreenHiddenNow() && !isPasswordFocused && !isNapMode) {
                     if (isBedtimeChargeWindow()) {
                         director.getBehaviorById("ritual_bedtime_charge", now, respectCooldown = false)?.let {
@@ -639,6 +641,7 @@ class PetEngine(
                 batteryPercent = event.percent
                 isBatteryCharging = event.isCharging
                 isFastCharging = event.isCharging && event.isFastCharging
+                lowBattery.onBatteryLevel(event.percent, event.isCharging)
             }
 
             TriggerEvent.BatteryFullReached -> {
@@ -778,10 +781,10 @@ class PetEngine(
                 }
             }
 
-            TriggerEvent.DoomscrollDetected -> {
+            TriggerEvent.LongScrollDetected -> {
                 recordUserActivity(now)
                 if (canRunHomebaseTrigger(now)) {
-                    director.getBehaviorById("sys_doomscroll_shock", now, respectCooldown = true)?.let {
+                    director.getBehaviorById("sys_scroll_along", now, respectCooldown = true)?.let {
                         startReaction(it, now)
                     }
                 }
@@ -1715,7 +1718,7 @@ class PetEngine(
 
     private fun maybeCheckHydrationReminder(nowMs: Long) {
         val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
-        if (!settings.homebaseTriggersEnabled) return
+        if (!settings.homebaseTriggersEnabled || !settings.hydrationReminderEnabled) return
         val due = hydrationTracker.checkReminderDue(
             nowMs = nowMs,
             isScreenOn = screenOn,
@@ -2767,6 +2770,7 @@ class PetEngine(
         }
 
         if (settings.homebaseTriggersEnabled &&
+            settings.hydrationReminderEnabled &&
             (state == PetState.IDLE_CAMERA || state == PetState.SLEEPING)
         ) {
             val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
@@ -3178,15 +3182,15 @@ class PetEngine(
             }
         }
 
-        if (batteryPercent < 15 && !isBatteryCharging) {
-            if (nowMs - lastBatteryWarnAtMs >= BATTERY_WARN_INTERVAL_MS && canRunHomebaseTrigger(nowMs)) {
-                lastBatteryWarnAtMs = nowMs
-                director.getBehaviorById("ritual_battery_low_warn", nowMs, respectCooldown = false)?.let { warn ->
-                    startReaction(warn, nowMs)
-                    state = warn.targetState
-                    return
-                }
+        if (lowBattery.isDue() && canRunHomebaseTrigger(nowMs)) {
+            lowBattery.markShown(nowMs)
+            director.getBehaviorById("ritual_battery_low_warn", nowMs, respectCooldown = false)?.let { warn ->
+                startReaction(warn, nowMs)
+                state = warn.targetState
+                return
             }
+        }
+        if (lowBattery.isLeaning(nowMs)) {
             if (currentZone == PetZone.LOOKOUT && geometry.hasHomeZone()) {
                 val leanX = geometry.farEdgeX()
                 if (abs(currentX - leanX) > 6f) {
@@ -4239,11 +4243,9 @@ class PetEngine(
         }
         updateClockCheck(nowMs)
 
-        val batteryLow = batteryPercent < 15 && !isBatteryCharging && settings.homebaseTriggersEnabled
+        val batteryLow = lowBattery.isLeaning(nowMs) && settings.homebaseTriggersEnabled
         // Show the low-battery warning where the pet is first; afterwards it walks over to the battery icon.
-        if (batteryLow && currentZone == PetZone.HOME &&
-            (nowMs - lastBatteryWarnAtMs) >= BATTERY_WARN_INTERVAL_MS && canRunHomebaseTrigger(nowMs)
-        ) {
+        if (lowBattery.isDue() && currentZone == PetZone.HOME && canRunHomebaseTrigger(nowMs)) {
             return false
         }
         val crowded = geometry.isHomeCrowded()
@@ -5310,7 +5312,6 @@ class PetEngine(
         const val INACTIVITY_KNOCK_DELAY_MS = 150_000L       // 2.5 minutes quiet screen
         const val LATE_NIGHT_EMPATHY_INTERVAL_MS = 55_000L   // gentle blink/yawn between 01:00-05:00
         const val APP_CONTEXT_RETRIGGER_COOLDOWN_MS = 35_000L
-        const val BATTERY_WARN_INTERVAL_MS = 180_000L
         const val SPEN_AMBIENT_INTERVAL_MS = 22_000L
         const val DEFAULT_EMOTE_MS = 2_200L
         const val HORIZONTAL_SPEED_DP_SEC = 140f

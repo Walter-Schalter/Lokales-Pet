@@ -22,19 +22,50 @@ import kotlin.random.Random
 class TriggersTest {
 
     @Test
-    fun scrollTrackerTriggersAt8ScrollsWithinWindowAndRespectsCooldown() {
+    fun scrollTrackerNoticesOnlyLongScrollingAndRarely() {
         val tracker = ScrollTracker()
-        var t = 1_000L
-        repeat(7) {
-            assertFalse(tracker.recordScroll(t))
-            t += 200L
+        val start = 1_000L
+        // Scrolling every 2 s for two hours: first after 5 min, then at most every 45 min.
+        val hits = (0L..3_600L).map { start + it * 2_000L }.filter { tracker.recordScroll(it) }.map { (it - start) / 60_000L }
+        assertEquals(listOf(5L, 50L, 95L), hits)
+
+        // Short bursts with real pauses never count.
+        val calm = ScrollTracker()
+        var t = start
+        repeat(100) {
+            repeat(30) {
+                assertFalse(calm.recordScroll(t))
+                t += 100L
+            }
+            t += 30_000L
         }
-        assertTrue(tracker.recordScroll(t))
-        t += 500L
-        repeat(10) {
-            assertFalse(tracker.recordScroll(t))
-            t += 150L
-        }
+    }
+
+    @Test
+    fun lowBatteryIsMentionedOncePerDischargeEvenAcrossRestarts() {
+        var stored = false
+        fun create() = LowBatteryNotice(load = { stored }, save = { stored = it })
+        var notice = create()
+        notice.onBatteryLevel(15, isCharging = false)
+        assertFalse(notice.isDue())
+        notice.onBatteryLevel(14, isCharging = false)
+        assertTrue(notice.isDue())
+        notice.markShown(1_000L)
+        assertFalse(notice.isDue())
+        assertTrue(notice.isLeaning(2_000L))
+        assertFalse(notice.isLeaning(1_000L + LowBatteryNotice.LEAN_MS))
+        notice.onBatteryLevel(9, isCharging = false)
+        assertFalse(notice.isDue())
+
+        notice = create()
+        notice.onBatteryLevel(8, isCharging = false)
+        assertFalse("restart", notice.isDue())
+        notice.onBatteryLevel(12, isCharging = true)
+        notice.onBatteryLevel(11, isCharging = false)
+        assertFalse("short stop at the charger", notice.isDue())
+        notice.onBatteryLevel(60, isCharging = true)
+        notice.onBatteryLevel(14, isCharging = false)
+        assertTrue("next discharge", notice.isDue())
     }
 
     @Test

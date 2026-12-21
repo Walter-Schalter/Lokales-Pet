@@ -82,6 +82,8 @@
     <string name="desc_notifications_as_dot">Einschalten, wenn die Statusleiste Benachrichtigungen nur als Punkt zeigt (Samsung: Einstellungen → Benachrichtigungen → Statusleiste → „Punkt“). Dann nutzt der Raum die ganze linke Zone.</string>
     <string name="label_homebase_triggers">Kamera-, Licht-, Anruf-, BT- &amp; App-Trigger</string>
     <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Gerätetemperatur, Kuckuck-Lichtspiel, Messenger-Briefe, Scroll-Wellen, Anruf-/Lautstärke-/Skip-Reaktion, Copy-Zettel, S-Pen, Schnellladen &amp; Tagesrhythmus.</string>
+    <string name="label_hydration_reminder">Trink-Erinnerung</string>
+    <string name="desc_hydration_reminder">Nach gut einer Stunde am Handy ohne Bewegung trinkt oder streckt sich das Pet kurz (höchstens alle 90 Minuten). Braucht den Schalter darüber.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>
     <string name="desc_keyboard_mode">6 Tipp-Varianten plus Tipp-Rhythmus- &amp; Lösch-Empathie, Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
     <string name="label_music_headphones">Musik-Modus</string>

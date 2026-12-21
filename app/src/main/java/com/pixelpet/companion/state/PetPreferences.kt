@@ -42,6 +42,8 @@ data class PetSettings(
     val portraitVideoPopcornEnabled: Boolean = true,
     val microAndRareEventsEnabled: Boolean = true,
     val homebaseTriggersEnabled: Boolean = true,
+    /** Drink/stretch reminder after a long time of screen use (needs [homebaseTriggersEnabled]). */
+    val hydrationReminderEnabled: Boolean = true,
     /** The status bar shows notifications as one small dot (Samsung: „Punkt“), not as app icons. */
     val notificationsAsDot: Boolean = false,
     /** Dec. 2026: how visible furniture is while the pet does not use it (100 % while in use). */
@@ -127,6 +129,7 @@ class PetPreferences(context: Context) {
             portraitVideoPopcornEnabled = prefs.getBoolean(KEY_PORTRAIT_POPCORN, true),
             microAndRareEventsEnabled = prefs.getBoolean(KEY_MICRO_AND_RARE_EVENTS, true),
             homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true),
+            hydrationReminderEnabled = prefs.getBoolean(KEY_HYDRATION_REMINDER, true),
             notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
             furnitureOpacityPercent = prefs.getInt(KEY_FURNITURE_OPACITY, PetSettings.DEFAULT_FURNITURE_OPACITY_PERCENT)
                 .coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100),
@@ -186,6 +189,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_PORTRAIT_POPCORN, settings.portraitVideoPopcornEnabled)
             .putBoolean(KEY_MICRO_AND_RARE_EVENTS, settings.microAndRareEventsEnabled)
             .putBoolean(KEY_HOMEBASE_TRIGGERS, settings.homebaseTriggersEnabled)
+            .putBoolean(KEY_HYDRATION_REMINDER, settings.hydrationReminderEnabled)
             .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
             .putInt(KEY_FURNITURE_OPACITY, settings.furnitureOpacityPercent)
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
@@ -239,6 +243,13 @@ class PetPreferences(context: Context) {
 
     fun setHomeInventoryRaw(raw: String) {
         prefs.edit().putString(KEY_HOME_INVENTORY, raw).apply()
+    }
+
+    // Low battery: already mentioned during this discharge? See LowBatteryNotice
+    fun wasLowBatteryNoticed(): Boolean = prefs.getBoolean(KEY_LOW_BATTERY_NOTICED, false)
+
+    fun setLowBatteryNoticed(noticed: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_BATTERY_NOTICED, noticed).apply()
     }
 
     // Daily routine (point 5): only dates, minutes and package names, see DailyRoutine
@@ -342,6 +353,8 @@ class PetPreferences(context: Context) {
         private const val KEY_LAST_MORNING_REUNION_DATE = "last_morning_reunion_date"
         private const val KEY_LAST_GIFT_DATE = "last_gift_date"
         private const val KEY_HOME_INVENTORY = "home_inventory"
+        private const val KEY_HYDRATION_REMINDER = "hydration_reminder_enabled"
+        private const val KEY_LOW_BATTERY_NOTICED = "low_battery_noticed"
         private const val KEY_ROUTINE_LOG = "routine_log"
         private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
         private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"

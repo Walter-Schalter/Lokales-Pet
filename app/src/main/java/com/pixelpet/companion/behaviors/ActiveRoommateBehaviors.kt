@@ -497,13 +497,13 @@ object ActiveRoommateBehaviors {
             targetState = PetState.SCROLL_WOBBLE,
             minDurationMs = 1_300L,
             maxDurationMs = 1_700L,
-            cooldownMs = 8_000L,
+            cooldownMs = 20L * 60_000L,
             weight = 0.0,
             frameIntervalMs = 180L,
             loopKeyframes = false,
             keyframes = listOf(
                 kf(PetPose.WAVE_BOTH, PetEmotion.CURIOUS, offsetXpx = -2, offsetYpx = -1, durationMs = 260L),
-                kf(PetPose.WAVE_BOTH, PetEmotion.SHOCKED, offsetXpx = 2, offsetYpx = -1, durationMs = 260L),
+                kf(PetPose.WAVE_BOTH, PetEmotion.CURIOUS, offsetXpx = 2, offsetYpx = -1, durationMs = 260L),
                 kf(PetPose.WAVE_BOTH, PetEmotion.CURIOUS, offsetXpx = -1, durationMs = 260L),
                 kf(PetPose.IDLE_SQUISH, PetEmotion.BLUSH, offsetXpx = 0, durationMs = 560L)
             )

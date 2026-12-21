@@ -30,7 +30,7 @@ sealed interface TriggerEvent {
     data class TiltDetected(val direction: TiltDirection) : TriggerEvent
     data class TiltGravityUpdate(val normalizedX: Float) : TriggerEvent
     data object GentleRockDetected : TriggerEvent
-    data object DoomscrollDetected : TriggerEvent
+    data object LongScrollDetected : TriggerEvent
     data object TypingImpulse : TriggerEvent
     /** Some app records from the microphone (voice message, voice search …); nothing is listened to. */
     data class MicRecordingChanged(val active: Boolean) : TriggerEvent

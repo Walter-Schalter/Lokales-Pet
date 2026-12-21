@@ -395,6 +395,15 @@ class PetEngineTest {
         val hydration = engine.tick(now)
         assertEquals(PetState.HYDRATION_REMINDER, hydration.state)
 
+        // Own switch: no reminder when turned off, everything else stays on.
+        engine.updateSettings(PetSettings(hydrationReminderEnabled = false))
+        engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
+        engine.onTrigger(TriggerEvent.ScreenPowerChanged(true))
+        repeat(200) {
+            now += 60_000L
+            assertNotEquals(PetState.HYDRATION_REMINDER, engine.tick(now).state)
+        }
+
         // Late-night screen off immediately stops to 0 FPS
         engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
         val off = engine.currentSnapshot(now)

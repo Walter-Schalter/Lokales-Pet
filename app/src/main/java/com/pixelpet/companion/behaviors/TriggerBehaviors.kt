@@ -922,17 +922,18 @@ object TriggerBehaviors {
 
     val SYSTEM_REACTIONS: List<BehaviorDefinition> = listOf(
         BehaviorDefinition(
-            id = "sys_doomscroll_shock",
+            // Neutral on purpose: it just sits down and follows along, no shock, no reminder.
+            id = "sys_scroll_along",
             category = BehaviorCategory.SYSTEM_REACTION,
-            targetState = PetState.DOOMSCROLL_SHOCK,
-            minDurationMs = 2_900L,
-            maxDurationMs = 3_200L,
-            cooldownMs = 12_000L,
+            targetState = PetState.SCROLL_ALONG,
+            minDurationMs = 3_800L,
+            maxDurationMs = 4_400L,
+            cooldownMs = 45L * 60_000L,
             weight = 1.0,
-            frameIntervalMs = 170L,
+            frameIntervalMs = 260L,
             keyframes = listOf(
-                kf(PetPose.IDLE, PetEmotion.SHOCKED, offsetXpx = -1, durationMs = 220L),
-                kf(PetPose.IDLE_SQUISH, PetEmotion.DIZZY, offsetXpx = 1, durationMs = 220L)
+                kf(PetPose.SIT, PetEmotion.NEUTRAL, eyeLook = EyeLookDirection.DOWN, durationMs = 1_400L),
+                kf(PetPose.SIT, PetEmotion.NEUTRAL, durationMs = 600L)
             )
         ),
         BehaviorDefinition(

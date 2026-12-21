@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var switchTouchInteraction: MaterialSwitch
     private lateinit var switchHomebaseTriggers: MaterialSwitch
+    private lateinit var switchHydrationReminder: MaterialSwitch
     private lateinit var switchNotificationsAsDot: MaterialSwitch
     private lateinit var switchKeyboardMode: MaterialSwitch
     private lateinit var switchMusicHeadphones: MaterialSwitch
@@ -170,6 +171,7 @@ class MainActivity : AppCompatActivity() {
 
         switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
         switchHomebaseTriggers = findViewById(R.id.switchHomebaseTriggers)
+        switchHydrationReminder = findViewById(R.id.switchHydrationReminder)
         switchNotificationsAsDot = findViewById(R.id.switchNotificationsAsDot)
         switchKeyboardMode = findViewById(R.id.switchKeyboardMode)
         switchMusicHeadphones = findViewById(R.id.switchMusicHeadphones)
@@ -327,6 +329,11 @@ class MainActivity : AppCompatActivity() {
         switchHomebaseTriggers.setOnCheckedChangeListener { _, isChecked ->
             if (!isUpdatingUiFromState) {
                 persistUpdatedSettings(currentSettings.copy(homebaseTriggersEnabled = isChecked))
+            }
+        }
+        switchHydrationReminder.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(hydrationReminderEnabled = isChecked))
             }
         }
         switchKeyboardMode.setOnCheckedChangeListener { _, isChecked ->
@@ -519,6 +526,7 @@ class MainActivity : AppCompatActivity() {
 
             switchTouchInteraction.isChecked = settings.touchInteractionEnabled
             switchHomebaseTriggers.isChecked = settings.homebaseTriggersEnabled
+            switchHydrationReminder.isChecked = settings.hydrationReminderEnabled
             switchNotificationsAsDot.isChecked = settings.notificationsAsDot
             switchKeyboardMode.isChecked = settings.keyboardModeEnabled
             switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled

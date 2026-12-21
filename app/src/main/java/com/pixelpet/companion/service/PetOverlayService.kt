@@ -48,6 +48,7 @@ import com.pixelpet.companion.triggers.CameraAndTorchTriggerMonitor
 import com.pixelpet.companion.triggers.ConnectivityTriggerMonitor
 import com.pixelpet.companion.triggers.DailyEventTracker
 import com.pixelpet.companion.triggers.LightTriggerMonitor
+import com.pixelpet.companion.triggers.LowBatteryNotice
 import com.pixelpet.companion.triggers.MicRecordingTriggerMonitor
 import com.pixelpet.companion.triggers.NotificationBurstTracker
 import com.pixelpet.companion.triggers.ReunionTriggerTracker
@@ -219,6 +220,10 @@ class PetOverlayService : Service() {
             routine = DailyRoutine(
                 load = { preferences.getRoutineLogRaw() },
                 save = { preferences.setRoutineLogRaw(it) }
+            ),
+            lowBattery = LowBatteryNotice(
+                load = { preferences.wasLowBatteryNoticed() },
+                save = { preferences.setLowBatteryNoticed(it) }
             )
         )
 
@@ -609,8 +614,8 @@ class PetOverlayService : Service() {
                     is WorldSignal.ScrollImpulse -> {
                         petEngine.onTrigger(TriggerEvent.ScrollActivity)
                         val cadence = scrollTracker.recordScrollCadence(signal.uptimeMs, signal.deltaYPx)
-                        if (cadence.doomscrollTriggered) {
-                            petEngine.onTrigger(TriggerEvent.DoomscrollDetected)
+                        if (cadence.longScrollTriggered) {
+                            petEngine.onTrigger(TriggerEvent.LongScrollDetected)
                         }
                         if (cadence.steadyReadTriggered) {
                             petEngine.onTrigger(TriggerEvent.SteadyScrollRead)
@@ -840,7 +845,7 @@ class PetOverlayService : Service() {
         shakeMonitor.updateActive(
             listenShake = activeDisplay && currentSettings.shakeReactionEnabled,
             listenTilt = triggersOn,
-            listenStillness = triggersOn,
+            listenStillness = triggersOn && currentSettings.hydrationReminderEnabled,
             listenBallTilt = activeDisplay && ballGameActive,
             listenRocking = activeDisplay && (currentSettings.shakeReactionEnabled || currentSettings.homebaseTriggersEnabled)
         )

@@ -205,6 +205,16 @@ class TwoZoneTest {
         assertEquals(PetDirection.RIGHT, lean!!.direction)
         assertEquals(engine.lookoutZoneBoundsX().second, lean.xPx, 1f)
 
+        // Mentioned once: after a short lean it lives on normally, although the battery is still low.
+        var warnedAgain = false
+        repeat(20_000) {
+            now += 16L
+            val snap = engine.tick(now)
+            if (snap.state == PetState.BATTERY_LOW_WARN) warnedAgain = true
+            if (it > 6_000) assertTrue("still exhausted", snap.state != PetState.BATTERY_LOW)
+        }
+        assertFalse(warnedAgain)
+
         // Charging again -> back home
         engine.onTrigger(TriggerEvent.BatteryLevelChanged(percent = 9, isCharging = true))
         repeat(1_500) {
