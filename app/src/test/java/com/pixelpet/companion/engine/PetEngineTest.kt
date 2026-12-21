@@ -266,7 +266,8 @@ class PetEngineTest {
         val napSettled = engine.tick(now)
         assertEquals(PetState.NAP_SLEEPING, napSettled.state)
         assertEquals(PetEmote.NONE, napSettled.appearance.emote)
-        assertNull(engine.recommendedWakeDelayMs(now))
+        // Stays at 0 FPS; the only timer left ends the nap after about ten minutes.
+        assertTrue(engine.recommendedWakeDelayMs(now)!! in 540_000L..600_000L)
 
         // Wake via ToggleNap -> stretches gently (-o- -> ^ ^) as natural afterglow
         engine.executeQuickCommand(PetQuickCommand.ToggleNap)

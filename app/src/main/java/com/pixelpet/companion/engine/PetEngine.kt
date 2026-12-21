@@ -259,6 +259,11 @@ class PetEngine(
     // Attention, Battery warning, and Late-Night Empathy
     private var lastUserActivityAtMs = 0L
     private var knockedThisIdlePeriod = false
+    /** Use without touching: video, music, reading, phone call. */
+    private var lastPassiveUseAtMs = 0L
+    /** Day naps (point 1): start of the running nap (0 = awake) and when the last one ended. */
+    private var dayNapStartedAtMs = 0L
+    private var lastDayNapEndedAtMs = 0L
     private var lastLateNightEmpathyMs = 0L
     private var lastBatteryWarnAtMs = Long.MIN_VALUE / 2
 
@@ -1073,6 +1078,7 @@ class PetEngine(
                 zeroGRotationDeg = 0f
                 zeroGShadowScale = 1f
                 isNapMode = !isNapMode
+                dayNapStartedAtMs = 0L
                 pendingArrivalBehavior = null
                 activeReaction = null
                 activeBehavior = null
@@ -2707,6 +2713,11 @@ class PetEngine(
             delays.add((transientEmoteEndsAtMs - nowMs).coerceAtLeast(60L))
         }
 
+        if (state == PetState.NAP_SLEEPING || state == PetState.SLEEPING) {
+            // Day naps end by themselves; at night this only looks whether the morning has come.
+            val napEnd = if (dayNapStartedAtMs != 0L) dayNapStartedAtMs else nowMs
+            delays.add((napEnd + BehaviorDirector.DAY_NAP_MAX_MS - nowMs).coerceAtLeast(100L))
+        }
         if (state == PetState.NAP_SLEEPING) {
             return delays.minOrNull()
         }
@@ -2734,13 +2745,12 @@ class PetEngine(
                 val waitDelay = (maxOf(appEnteredAtMs, lastTypingImpulseMs, messengerKeyboardClosedAtMs) + MESSENGER_WAIT_IDLE_DELAY_MS) - nowMs
                 if (waitDelay > 0L) delays.add(waitDelay)
             }
-            val nightActive = director.isNightTimeActive(currentTimeSlot(), settings.nightModeEnabled)
-            val threshold = if (nightActive) {
-                (BehaviorDirector.NIGHT_SLEEP_THRESHOLD_MS * settings.activityLevel.pauseScale).toLong()
+            val sleepAtMs = if (currentTimeSlot() == TimeOfDaySlot.NIGHT) {
+                quietAtCameraSinceMs + director.nightSleepThresholdMs(settings.nightModeEnabled, settings.activityLevel)
             } else {
-                (BehaviorDirector.DAY_SLEEP_THRESHOLD_MS * settings.activityLevel.pauseScale).toLong()
+                unusedSinceMs() + BehaviorDirector.DAY_SLEEP_AFTER_UNUSED_MS
             }
-            val sleepDelay = (quietAtCameraSinceMs + threshold) - nowMs
+            val sleepDelay = sleepAtMs - nowMs
             if (sleepDelay > 0L) delays.add(sleepDelay)
         }
 
@@ -2823,6 +2833,11 @@ class PetEngine(
         currentX = clampZoneX(currentX)
         if (!zeroG.isActive) {
             currentY = statusBarAnchorY()
+        }
+
+        if (isNapMode && dayNapIsOver(nowMs)) {
+            isNapMode = false
+            endDayNap(nowMs)
         }
 
         // Priority 2: Voluntary Nap mode on pixel pillow (ignores restless triggers until woken)
@@ -3031,6 +3046,7 @@ class PetEngine(
             return
         }
         if (settings.homebaseTriggersEnabled && callAudioState == CallAudioState.IN_CALL && !isNapMode) {
+            lastPassiveUseAtMs = nowMs
             val current = activeBehavior
             if (current == null || current.targetState != PetState.CALL_IN_PROGRESS || nowMs >= behaviorEndsAtMs) {
                 director.getBehaviorById("call_in_progress_notes", nowMs, respectCooldown = false)?.let {
@@ -3103,6 +3119,7 @@ class PetEngine(
         // Priority 7: Continuous Social Video & Music & S-Pen & Battery Low & Reading inside status bar
         if (isPortraitVideoCornerActive()) {
             quietAtCameraSinceMs = nowMs
+            lastPassiveUseAtMs = nowMs
             val current = activeBehavior
             if (current == null || current.category != BehaviorCategory.SOCIAL_VIDEO || nowMs >= behaviorEndsAtMs) {
                 val socialDef = director.pickTriggerVariant(
@@ -3122,6 +3139,7 @@ class PetEngine(
 
         if (isMusicPlaying && settings.musicHeadphonesEnabled) {
             quietAtCameraSinceMs = nowMs
+            lastPassiveUseAtMs = nowMs
             val current = activeBehavior
             if (current == null || current.category != BehaviorCategory.MUSIC || nowMs >= behaviorEndsAtMs) {
                 val musicDef = director.pickTriggerVariant(
@@ -3185,6 +3203,7 @@ class PetEngine(
 
         if (shouldConsiderReading(nowMs)) {
             quietAtCameraSinceMs = nowMs
+            lastPassiveUseAtMs = nowMs
             val current = activeBehavior
             if (current == null || current.category != BehaviorCategory.READING || nowMs >= behaviorEndsAtMs) {
                 val readDef = director.pickTriggerVariant(
@@ -3262,11 +3281,23 @@ class PetEngine(
 
         // Priority 9b: Sleep & Late-Night Empathy (01:00 - 05:00 while screen stays ON)
         val quietDuration = (nowMs - quietAtCameraSinceMs).coerceAtLeast(0L)
-        val afterInactivityKnock = knockedThisIdlePeriod && (nowMs - lastUserActivityAtMs) >= INACTIVITY_KNOCK_DELAY_MS
-        if (!miniVisitor.isActive &&
-            (afterInactivityKnock ||
-                director.shouldEnterSleep(quietDuration, timeSlot, settings.nightModeEnabled, settings.activityLevel))
-        ) {
+        val afterInactivityKnock = timeSlot == TimeOfDaySlot.NIGHT &&
+            knockedThisIdlePeriod &&
+            (nowMs - lastUserActivityAtMs) >= INACTIVITY_KNOCK_DELAY_MS
+        val sleepDue = afterInactivityKnock || director.shouldEnterSleep(
+            quietDurationAtCameraMs = quietDuration,
+            unusedDurationMs = nowMs - unusedSinceMs(),
+            timeSlot = timeSlot,
+            nightModeEnabled = settings.nightModeEnabled,
+            activityLevel = settings.activityLevel
+        )
+        if (!sleepDue) dayNapStartedAtMs = 0L
+        if (!miniVisitor.isActive && sleepDue) {
+            if (dayNapIsOver(nowMs)) {
+                endDayNap(nowMs)
+                activeReaction?.let { state = it.targetState }
+                return
+            }
             // Dec. 2026: with rooms the pet always sleeps in its bed (bedroom first), else at the camera as before.
             val inBed = prepareBedSleep(nowMs)
             if (inBed == false) return
@@ -3713,6 +3744,26 @@ class PetEngine(
                 !hideOutfit &&
                 activeReaction?.id != "bt_headphones_remove"
         )
+    }
+
+    /** Since when nobody has used the phone; waking from a day nap starts a new waiting time as well. */
+    private fun unusedSinceMs(): Long = maxOf(lastUserActivityAtMs, lastPassiveUseAtMs, lastDayNapEndedAtMs)
+
+    /** Starts the nap timer on the first call by day; true once the nap has lasted long enough. Never at night. */
+    private fun dayNapIsOver(nowMs: Long): Boolean {
+        if (currentTimeSlot() == TimeOfDaySlot.NIGHT) {
+            dayNapStartedAtMs = 0L
+            return false
+        }
+        if (dayNapStartedAtMs == 0L) dayNapStartedAtMs = nowMs
+        return nowMs - dayNapStartedAtMs >= BehaviorDirector.DAY_NAP_MAX_MS
+    }
+
+    private fun endDayNap(nowMs: Long) {
+        dayNapStartedAtMs = 0L
+        lastDayNapEndedAtMs = nowMs
+        quietAtCameraSinceMs = nowMs
+        startAfterglow("afterglow_nap_wake_stretch", nowMs)
     }
 
     private fun recordUserActivity(nowMs: Long) {

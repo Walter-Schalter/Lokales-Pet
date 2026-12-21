@@ -356,19 +356,24 @@ class BehaviorDirector(
         return (base * activityLevel.pauseScale * circadianRest * quietFactor).toLong().coerceAtLeast(2_200L)
     }
 
+    /**
+     * Night: a short quiet moment at the camera is enough. By day the pet only naps once the phone has not been
+     * used for [DAY_SLEEP_AFTER_UNUSED_MS] (point 1), however quiet it was itself.
+     */
     fun shouldEnterSleep(
         quietDurationAtCameraMs: Long,
+        unusedDurationMs: Long,
         timeSlot: TimeOfDaySlot,
         nightModeEnabled: Boolean,
         activityLevel: ActivityLevel
     ): Boolean {
-        val nightActive = nightModeEnabled && timeSlot == TimeOfDaySlot.NIGHT
-        val thresholdMs = if (nightActive) {
-            (NIGHT_SLEEP_THRESHOLD_MS * activityLevel.pauseScale).toLong()
-        } else {
-            (DAY_SLEEP_THRESHOLD_MS * activityLevel.pauseScale).toLong()
-        }
-        return quietDurationAtCameraMs >= thresholdMs
+        if (timeSlot != TimeOfDaySlot.NIGHT) return unusedDurationMs >= DAY_SLEEP_AFTER_UNUSED_MS
+        return quietDurationAtCameraMs >= nightSleepThresholdMs(nightModeEnabled, activityLevel)
+    }
+
+    fun nightSleepThresholdMs(nightModeEnabled: Boolean, activityLevel: ActivityLevel): Long {
+        val base = if (nightModeEnabled) NIGHT_SLEEP_THRESHOLD_MS else NIGHT_SLEEP_THRESHOLD_MODE_OFF_MS
+        return (base * activityLevel.pauseScale).toLong()
     }
 
     fun isNightTimeActive(timeSlot: TimeOfDaySlot, nightModeEnabled: Boolean): Boolean =
@@ -538,7 +543,9 @@ class BehaviorDirector(
         const val MOOD_ROTATION_MIN_MS = 2L * 60L * 60L * 1000L
         const val MOOD_ROTATION_MAX_MS = 4L * 60L * 60L * 1000L
         const val NIGHT_SLEEP_THRESHOLD_MS = 18_000L
-        const val DAY_SLEEP_THRESHOLD_MS = 65_000L
+        const val NIGHT_SLEEP_THRESHOLD_MODE_OFF_MS = 65_000L
+        const val DAY_SLEEP_AFTER_UNUSED_MS = 10L * 60_000L
+        const val DAY_NAP_MAX_MS = 10L * 60_000L
 
         private val MORNING_COZY_IDS = setOf(
             "act_morning_coffee",

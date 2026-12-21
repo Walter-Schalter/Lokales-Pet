@@ -1,9 +1,11 @@
+Stand vor dem Umbau: Commit 16f918f
+
 ## Die 15 Punkte, sortiert nach Nutzen
 Aufwand: **S** = wenige Stellen, **M** = mehrere Dateien plus Tests, **L** = größerer Umbau.
 
 | # | Datei | Problem | Lösung | Aufwand |
 |---|---|---|---|---|
-| 1 | `BehaviorDirector.kt:541`, `PetEngine.kt:3264` | **Schläft tagsüber zu früh:** Nach etwa 65–85 s ohne Reaktion geht es ins Bett, z. B. wenn du liest. Danach fallen Räume, Funde und das Abendgähnen aus. Bei aktivem Scrollen bleibt es meist wach. | Tagsüber erst nach mehreren Minuten ohne Nutzung schlafen, Nickerchen begrenzen. Kostet etwas Akku, daher am besten mit Punkt 4. | M |
+| ✅ 1 | `BehaviorDirector.kt:541`, `PetEngine.kt:3264` | **Schläft tagsüber zu früh:** Nach etwa 65–85 s ohne Reaktion geht es ins Bett, z. B. wenn du liest. Danach fallen Räume, Funde und das Abendgähnen aus. Bei aktivem Scrollen bleibt es meist wach. | Tagsüber erst nach mehreren Minuten ohne Nutzung schlafen, Nickerchen begrenzen. Kostet etwas Akku, daher am besten mit Punkt 4. | M |
 | 2 | `PetOverlayService.kt:332`, `PetAccessibilityService.kt:38`, Manifest | **Kommt nicht von selbst zurück:** Nach einem Neustart startet es nie automatisch, nach einem App-Update vermutlich auch nicht. Ohne Overlay-Recht bleibt es auch weg, wenn die Eingabehilfe kurz ausfällt. | Start nach Boot, Update und Verbindung der Eingabehilfe. Eine Pause bleibt erhalten. | M |
 | 3 | `ZoneGeometry.kt:95`, `NotificationIconEstimator.kt`, `PetNotificationListener.kt` | **Icons vertreiben das Pet:** 3–4 geschätzte Icons schicken es für 30 min oder länger nach rechts, auch wenn du sie längst gelöscht hast. | Mit Benachrichtigungszugriff die echte Liste nutzen (nur Paketnamen), sonst weiter schätzen. | M |
 | 4 | `PetEngine.kt:4011` und `:2668`, `PetOverlayService.kt:926`, `PetWorldState.kt:199` | **Unnötige Rechenarbeit:** Die Animation läuft mit bis zu 120 statt 60 fps. Staub hält sie bei Reels und offener Tastatur wach. Ein Wetterzähler zeichnet den Raum ohne Wetter neu, und jedes Scroll-Ereignis rendert doppelt. | Auf 60 fps begrenzen, Hüpf-Staub weg, Zähler nur bei Wetter, Bildschirmmaße zwischenspeichern. | M |
