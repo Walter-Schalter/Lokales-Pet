@@ -186,4 +186,24 @@ class SeatTest {
             }
         }
     }
+
+    @Test
+    fun firstSleepFrameAlreadyHasTheBlanket() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine({ now[0] })
+        runUntil(engine, now, 2_000L) { false }
+        assertNull("no blanket while awake", engine.tick(now[0]).zoneOverlay.room?.blanket)
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        // Sleep stops the render loop, so the very first frame has to be complete.
+        val snap = runUntil(engine, now, 60_000L) { it.state == PetState.NAP_SLEEPING }
+        assertEquals(PetState.NAP_SLEEPING, snap.state)
+        val blanket = snap.zoneOverlay.room?.blanket
+        assertNotNull("blanket in the first sleep frame", blanket)
+        assertEquals("pet hidden from the blanket edge on", blanket!!.topY, snap.seatClip!!.topPx, 0.5f)
+        // Awake again: gone in the same frame.
+        engine.executeQuickCommand(PetQuickCommand.ToggleNap)
+        now[0] += 16L
+        val awake = engine.tick(now[0])
+        if (awake.state != PetState.NAP_SLEEPING) assertNull(awake.zoneOverlay.room?.blanket)
+    }
 }

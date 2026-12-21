@@ -208,8 +208,6 @@ class PetEngine(
     /** [behaviorStartedMs] of the activation whose switch moment was already applied. */
     private var interactionAppliedFor = -1L
     /** Tucked in: raised blanket over the pet (from [seated]), with the frame time it was computed. */
-    private var tuckBlanket: ZoneBlanket? = null
-    private var tuckBlanketAtMs = 0L
     /** Test run only: oven / fridge timers of 20 s instead of minutes. */
     private var shortInteractionTimers = false
     private var idleRestUntilMs = 0L
@@ -1736,7 +1734,7 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
-        val snap = seated(buildSnapshot(nowMs), nowMs)
+        val snap = seated(buildSnapshot(nowMs))
         // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
         // pet off the hole; everything else is pushed beside the hole.
         if (snap.cameraClip != null) return snap
@@ -1761,7 +1759,7 @@ class PetEngine(
      * Dec. 2026 "Möbel benutzen": on a couch / bed / tub / stool / deckchair the pet is lifted as far as the status bar
      * allows and its lower part is hidden behind the furniture's front ([SeatClip]), so it sits *in* the furniture.
      */
-    private fun seated(snap: PetRenderSnapshot, nowMs: Long): PetRenderSnapshot {
+    private fun seated(snap: PetRenderSnapshot): PetRenderSnapshot {
         val seat = activeSeat(snap) ?: return snap
         val placed = seatPlacement(seat) ?: return snap
         val floor = statusBarFloorY()
@@ -1772,13 +1770,13 @@ class PetEngine(
             if (strip) a.copy(prop = PetProp.NONE) else a
         }
         var hideBelow = p.hideBelowY
+        var blanket: ZoneBlanket? = null
         if (seat.tucked) {
             // Pulled the blue blanket up to just below the eyes: hide the body under it, the overlay draws the blanket.
             val petUnit = petSizePx / 24f
             val tuckY = floor - p.liftPx - FurnitureSeats.TUCK_COVER_PET_PX * petUnit
             hideBelow = minOf(hideBelow ?: floor, tuckY)
-            tuckBlanket = ZoneBlanket(placed.x + 14f * placed.unit, placed.x + 45f * placed.unit, tuckY)
-            tuckBlanketAtMs = nowMs
+            blanket = ZoneBlanket(placed.x + 14f * placed.unit, placed.x + 45f * placed.unit, tuckY)
         }
         return snap.copy(
             yPx = snap.yPx - p.liftPx,
@@ -1789,6 +1787,8 @@ class PetEngine(
                 null -> snap.direction
             },
             shadowScale = 0f,
+            // In the same frame: a sleeping pet is drawn once and then the loop stops.
+            zoneOverlay = snap.zoneOverlay.copy(room = snap.zoneOverlay.room?.copy(blanket = blanket)),
             seatClip = hideBelow?.let { SeatClip(placed.x, placed.right, it) }
         )
     }
@@ -5073,7 +5073,6 @@ class PetEngine(
         val nightLight = room == PetRoom.BEDROOM && nightLightOnAtMs > 0L
         val bathFoam = room == PetRoom.BATH && activeId == RoomBehaviors.BATH_FOAM
         val ovenOn = room == PetRoom.KITCHEN && ovenOnUntilMs > 0L
-        val blanket = tuckBlanket?.takeIf { room == PetRoom.BEDROOM && nowMs - tuckBlanketAtMs < 1_000L }
         // Only animated rooms tick (sky, glow, foam, oven); a still room keeps the overlay from redrawing.
         val animated = sky != RoomSky.NONE || nightLight || bathFoam || tvOn || ovenOn
         return ZoneRoomSnapshot(
@@ -5091,8 +5090,7 @@ class PetEngine(
             idleAlpha = (settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100),
             lampLevel = lampLevel,
             nightLightRed = nightLightRed,
-            ovenOn = ovenOn,
-            blanket = blanket
+            ovenOn = ovenOn
         )
     }
 
