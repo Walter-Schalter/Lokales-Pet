@@ -49,6 +49,13 @@ data class CalibrationRange(val fromPx: Int, val toPx: Int)
  * on [calibrate]d screen bounds, so every geometry query uses the user's camera values.
  */
 object ZoneCalibration {
+    /** How long the guide lines stay after the last change before fading. */
+    const val LINES_HOLD_MS = 2_500L
+
+    /** Guide lines only right after a real calibration change, and never while the display is off. */
+    fun shouldShowLines(isDragging: Boolean, lastInteractionMs: Long, nowMs: Long, screenOn: Boolean): Boolean =
+        screenOn && lastInteractionMs > 0L && (isDragging || nowMs - lastInteractionMs < LINES_HOLD_MS)
+
 
     /** Screen bounds with the user's camera overrides applied (portrait only; landscape stays raw). */
     fun calibrate(raw: PetScreenBounds, settings: PetSettings): PetScreenBounds {

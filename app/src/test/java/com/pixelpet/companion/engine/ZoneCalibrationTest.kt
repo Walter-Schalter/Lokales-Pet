@@ -170,4 +170,15 @@ class ZoneCalibrationTest {
         assertFalse(engine.isZoneCrossingActive())
         assertTrue(engine.activeZone() != startZone)
     }
+
+    @Test
+    fun guideLinesOnlyAfterARealChangeAndNeverWithTheDisplayOff() {
+        fun show(dragging: Boolean, last: Long, now: Long, on: Boolean = true) =
+            ZoneCalibration.shouldShowLines(dragging, last, now, on)
+        assertTrue(show(dragging = true, last = 1_000L, now = 60_000L))
+        assertTrue(show(dragging = false, last = 1_000L, now = 1_010L))
+        assertFalse("never calibrated", show(dragging = false, last = 0L, now = 100L))
+        assertFalse("old value after a service restart", show(dragging = false, last = 1_000L, now = 60_000L))
+        assertFalse("display off", show(dragging = true, last = 1_000L, now = 1_010L, on = false))
+    }
 }

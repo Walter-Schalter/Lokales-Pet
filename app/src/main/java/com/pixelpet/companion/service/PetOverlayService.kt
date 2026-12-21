@@ -713,6 +713,16 @@ class PetOverlayService : Service() {
             currentSettings = ZoneCalibration.copyCalibration(preview, currentSettings)
             petEngine.updateSettings(currentSettings)
         }
+        val showLines = ZoneCalibration.shouldShowLines(
+            isDragging = calibration.isDragging,
+            lastInteractionMs = calibration.lastInteractionUptimeMs,
+            nowMs = SystemClock.uptimeMillis(),
+            screenOn = isScreenOn
+        )
+        if (!showLines) {
+            hideCalibrationLines()
+            return
+        }
         cancelCalibrationTimers()
         calibrationVisible = true
         calibrationAlpha = 1f
@@ -721,7 +731,7 @@ class PetOverlayService : Service() {
         syncZoneOverlayWindowVisibility()
         if (!calibration.isDragging) {
             // Released or a +/- tap: keep the lines a moment so the user can check them, then fade.
-            mainHandler.postDelayed(calibrationDelayRunnable, CALIBRATION_HOLD_MS)
+            mainHandler.postDelayed(calibrationDelayRunnable, ZoneCalibration.LINES_HOLD_MS)
         }
     }
 
@@ -729,6 +739,13 @@ class PetOverlayService : Service() {
         calibrationFadeStep = 0
         mainHandler.removeCallbacks(calibrationFadeRunnable)
         mainHandler.post(calibrationFadeRunnable)
+    }
+
+    /** Also clears the lines in the view itself; stopping the timers alone would leave them standing. */
+    private fun hideCalibrationLines() {
+        cancelCalibrationTimers()
+        zoneOverlayView?.updateCalibration(visible = false, alpha = 0f, line = null)
+        syncZoneOverlayWindowVisibility()
     }
 
     private fun cancelCalibrationTimers() {
@@ -804,7 +821,7 @@ class PetOverlayService : Service() {
                         actionBarController.dismiss()
                     }
                     cancelAllLoops()
-                    cancelCalibrationTimers()
+                    hideCalibrationLines()
                     applyRenderSnapshot(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
                 } else {
                     petEngine.updateScreenBounds(readScreenBounds())
@@ -1137,8 +1154,6 @@ class PetOverlayService : Service() {
     }
 
     companion object {
-        /** How long the calibration lines stay after the last change before fading. */
-        private const val CALIBRATION_HOLD_MS = 2_500L
         const val ACTION_START = "com.pixelpet.companion.action.START_PET"
         const val ACTION_STOP = "com.pixelpet.companion.action.STOP_PET"
         const val ACTION_TOGGLE_PET = "com.pixelpet.companion.action.TOGGLE_PET"

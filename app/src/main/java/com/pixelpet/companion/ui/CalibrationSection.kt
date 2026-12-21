@@ -67,14 +67,11 @@ class CalibrationSection(
         }
     }
 
-    /** Hide the lines a moment after leaving the screen. */
+    /** Leaving the screen in the middle of a drag: treat it as released. Otherwise there is nothing to show. */
     fun onPause() {
-        PetWorldState.updateZoneCalibration(
-            isDragging = false,
-            activeLine = null,
-            settings = currentSettings(),
-            uptimeMs = SystemClock.uptimeMillis()
-        )
+        if (PetWorldState.zoneCalibration.value.isDragging) {
+            preview(currentSettings(), line = null, dragging = false)
+        }
     }
 
     // ------------------------------------------------------------------ rows
