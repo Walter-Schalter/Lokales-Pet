@@ -8,7 +8,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 
 - Diese Datei ist die Übersicht: **nicht das ganze Repo lesen.** Erst die Tabelle „Wo finde ich was“ nutzen,
   dann gezielt mit `grep -n` suchen und nur die betroffenen Abschnitte lesen.
-- `PetEngine.kt` (~3850 Zeilen), `BaseSprites.kt` und `PropSprites.kt` **nie komplett lesen**, sondern nur die
+- `PetEngine.kt` (~5450 Zeilen), `BaseSprites.kt` und `PropSprites.kt` **nie komplett lesen**, sondern nur die
   gesuchte Funktion bzw. das gesuchte Sprite per `grep -n` anspringen.
 - Nach jedem fertigen Feature: Abschnitt „Stand“ unten und ggf. „Wo finde ich was“ aktualisieren.
 - **Git: immer direkt auf `main` committen und pushen, keine eigenen Branches anlegen.**
@@ -45,6 +45,8 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Möbel benutzen (sitzen/liegen/TV/Bett-Schlaf) & Möbelfarben | Sitzplätze `engine/Rooms.kt` (`FurnitureSeat`, `FurnitureSeats` = Verhalten → Sitz, `place` = Anheben/Verdecken, `SLEEP` = Bett, `TV_BEHAVIORS`), Verhalten `RoomBehaviors.SEAT_BEHAVIORS`, Engine `PetEngine.seated`/`activeSeat`/`seatStandX`/`prepareBedSleep` (Schlaf 9b + Nickerchen Priorität 2), Verdecken `PetRenderSnapshot.seatClip` → `PetView` (`hiddenBelowRect`), Farben `sprites/RoomPalette.kt` (gedämpft, Kleinbuchstabe = dunklere Kante, kein Schwarz), TV-Flimmern `StatusBarZoneOverlayView`, Testlauf `PetQuickCommand.TestSeat` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
+| Autostart nach Neustart/Update | `service/PetAutoStart.kt` (`shouldStart`, `PetAutoStartReceiver`), Aufruf auch in `PetAccessibilityService.onServiceConnected` |
+| Schlaf/Nickerchen, Scroll-/Akku-Hinweis | `BehaviorDirector.shouldEnterSleep`, `triggers/ScrollTracker.kt`, `triggers/LowBatteryNotice.kt` |
 | Tests | `app/src/test/java/com/pixelpet/companion/{engine,triggers}/` |
 
 ## Stand (v0.9.0, Dez. 2026)
@@ -161,6 +163,18 @@ wie bisher (`room_balcony_deckchair`). Im Bett (Schlaf + Kuscheln) deckt sich da
 verdeckt alles unter 5 Pet-Pixeln über seiner Unterkante, das Overlay zeichnet dort die hochgezogene blaue Decke.
 Testlauf-Dialog: 7 neue „Möbel: …“-Einträge (Ofen/Kühlschrank im Test mit 20-s-Timern). Tests: `RoomInteractionsTest` (7);
 lokal ohne SDK nur Engine-Tests isoliert mit kotlinc 2.0.21 + JUnit 4.13.2 (144 grün, ohne `YouFirstTest`).
+
+Audit-Umbau (21.12.2026, `docs/pet-audit.md`, Punkte 1, 2, 3, 4, 6, 7, 8, 9, 13; Rest offen):
+Schlaf: tagsüber erst nach 10 min ohne Nutzung, Nickerchen höchstens 10 min (auch per Aktionsmenü; Video/Musik/Lesen/
+Anruf zählen als Nutzung), nachts wie bisher (`BehaviorDirector.shouldEnterSleep`, `PetEngine.dayNapIsOver`, `DaySleepTest`).
+Autostart: nach Neustart/Update und beim Verbinden der Bedienungshilfe, nicht wenn pausiert oder gestoppt.
+Benachrichtigungen: mit Benachrichtigungszugriff exakt (`PetNotificationListener` → `PetWorldState.notificationPackages`,
+nur Paketnamen), sonst Schätzung. Render: höchstens 60 fps (`FrameLimiter`), kein Staub mehr beim Hüpfen.
+Reaktionen: langes Scrollen neutral (`sys_scroll_along`, ab 5 min am Stück, höchstens alle 45 min), niedriger Akku einmal
+pro Entladung (`LowBatteryNotice`, wieder scharf ab 20 %), Schalter „Trink-Erinnerung“ (`hydration_reminder_enabled`).
+Abgebrochener Seiten-/Raumwechsel: Pet macht da weiter, wo es zu sehen ist (`settleCrossing`, `abortRoomChange`).
+Kalibrierlinien nur beim Ziehen + Nachlauf. Möbel: Aktivitäten nur, wenn ihr Möbel sichtbar ist
+(`PetEngine.furnitureVisibleFor`), Bettdecke entsteht im selben Bild (`PetEngine.seated`).
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
@@ -341,7 +355,7 @@ lokal ohne SDK nur Engine-Tests isoliert mit kotlinc 2.0.21 + JUnit 4.13.2 (144 
 | Paket | Inhalt |
 |---|---|
 | `service/` | `PetOverlayService` (Foreground-Service, besitzt Fenster + Render-Loop), `PetAccessibilityService` (App-Erkennung), `PetTileService` (Quick-Settings-Kachel) |
-| `engine/` | `PetEngine` (zentrale Zustandsmaschine, ~3850 Zeilen: Position, Zustände, Reaktionen → `PetRenderSnapshot`), ausgelagert: `ZoneGeometry` (Zonen-/Bildschirm-Geometrie), `EyeController` (Blinzeln & Blickrichtung), `DustPuffSystem` (Staubwölkchen), `BehaviorDirector` (wählt Verhalten/Tageslaune), `SpriteRenderer` (Pixel → Bitmap, LRU-Cache), `PetState.kt` (alle Enums/Datenklassen: `PetAppearance`, `ZoneOverlaySnapshot`, `PetScreenBounds`, `LoopMode` …) |
+| `engine/` | `PetEngine` (zentrale Zustandsmaschine, ~5450 Zeilen: Position, Zustände, Reaktionen → `PetRenderSnapshot`), ausgelagert: `ZoneGeometry` (Zonen-/Bildschirm-Geometrie), `EyeController` (Blinzeln & Blickrichtung), `DustPuffSystem` (Staubwölkchen), `BehaviorDirector` (wählt Verhalten/Tageslaune), `SpriteRenderer` (Pixel → Bitmap, LRU-Cache), `PetState.kt` (alle Enums/Datenklassen: `PetAppearance`, `ZoneOverlaySnapshot`, `PetScreenBounds`, `LoopMode` …) |
 | `behaviors/` | Deklarative Verhaltensdefinitionen (`BehaviorDefinition` aus Keyframes), gesammelt in `BehaviorRegistry.ALL` |
 | `sprites/` | Pixel-Art als String-Raster (`BaseSprites`, `PropSprites`, `OutfitSprites`, `EmoteSprites`, `VisitorSprites` …), Farben in `PetPalette` |
 | `triggers/` | Sensor-/System-Monitore (Akku, Bildschirm, Schütteln, Neigung, Licht, Bluetooth, Kamera/Taschenlampe, DND, S-Pen, Wetter …) → `TriggerEvent` |
