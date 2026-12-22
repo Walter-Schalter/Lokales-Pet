@@ -11,18 +11,18 @@ import kotlin.random.Random
 class OwnLifeTest {
 
     @Test
-    fun noAcrobaticsOrSportIndoors() {
+    fun noAcrobaticsAndSportOnlyInTheLivingRoom() {
         for (room in PetRoom.entries) {
             listOf("act_handstand", "lr_pullups", "lr_skateboard", "lr_mini_trampoline", "act_shadow_boxing",
-                "lr_ball_kick_camera", "act_balance_ball").forEach { id ->
+                "lr_ball_kick_camera", "act_balance_ball", "lr_jogging", "lr_butterfly_chase").forEach { id ->
                 assertFalse("$id retired ($room)", BehaviorRooms.allows(id, room))
             }
         }
         assertFalse("retired also without rooms", BehaviorRooms.allows("act_handstand", null, roomsActive = false))
-        listOf("lr_jump_rope", "lr_jogging", "act_dumbbell_curl", "act_jumping_jacks").forEach { id ->
-            assertEquals(setOf(PetRoom.BALCONY), BehaviorRooms.roomsOf(id))
+        listOf("lr_jump_rope", "lr_hula_hoop", "act_dumbbell_curl", "act_jumping_jacks").forEach { id ->
+            assertEquals("no space on the balcony right of the camera", setOf(PetRoom.LIVING), BehaviorRooms.roomsOf(id))
             assertFalse(BehaviorRooms.allows(id, PetRoom.KITCHEN))
-            assertFalse(BehaviorRooms.allows(id, PetRoom.LIVING))
+            assertFalse(BehaviorRooms.allows(id, PetRoom.BALCONY))
             assertTrue(BehaviorRooms.fitsTime(id, 9 * 60))
             assertFalse("no sport in the evening", BehaviorRooms.fitsTime(id, 20 * 60))
             assertTrue(BehaviorRooms.weightScale(id) < 0.5)

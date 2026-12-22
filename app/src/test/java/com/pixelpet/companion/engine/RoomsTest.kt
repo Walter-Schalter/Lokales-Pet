@@ -149,7 +149,7 @@ class RoomsTest {
         val unit = 3.5f
         val start = 106f
         val end = 690f
-        for (room in PetRoom.entries) {
+        for (room in PetRoom.HOME) {
             val comp = RoomCompositions.of(room)
             val compact = RoomLayout.place(room, start, start + (comp.widthUnits + RoomLayout.RIGHT_MARGIN_UNITS) * unit, start, unit)
             val wide = RoomLayout.place(room, start, end, start, unit)
@@ -170,13 +170,8 @@ class RoomsTest {
                 }
             }
             val growth = (spanWide - spanCompact) / unit / (comp.groupCount - 1)
-            assertTrue("$room gap growth capped", growth <= RoomLayout.maxGapGrowth(room) + 0.01f)
+            assertTrue("$room gap growth capped", growth <= RoomLayout.MAX_GAP_GROWTH_UNITS + 0.01f)
         }
-        // the balcony railing stays behind the whole balcony
-        val balcony = RoomLayout.place(PetRoom.BALCONY, start, end, start, unit)
-        val railing = balcony.pieces.first { it.piece == RoomFurniture.RAILING }
-        assertEquals(balcony.pieces.minOf { it.x }, railing.x, 0.01f)
-        assertEquals(balcony.pieces.maxOf { it.right }, railing.right, 0.01f)
         assertTrue(RoomFurniture.RAILING.faded && RoomFurniture.TILES.faded)
     }
 
@@ -192,7 +187,7 @@ class RoomsTest {
             val settings = PetSettings(sizeDp = sizeDp, leftZoneStartPercent = percent)
             val geo = ZoneGeometry({ screen }, { size }, { settings }, { PetZone.HOME }, { 0 })
             val end = geo.homeZoneMaxX() + size
-            for (room in PetRoom.entries - PetRoom.BALCONY) {
+            for (room in PetRoom.HOME) {
                 val p = RoomLayout.place(room, geo.homeZoneBaseMinX(), end, geo.homeZoneMinX(), size / 24f,
                     maxHeightPx = geo.statusBarFloorY() - screen.density)
                 val label = "$room, $sizeDp dp, $percent"
@@ -252,9 +247,8 @@ class RoomsTest {
 
     // ---------------------------------------------------------------- room choice
 
-    private fun choose(h: Int, m: Int, wake: Int? = null, bed: Int? = null, app: AppCategory = AppCategory.GENERAL,
-                       weather: WeatherCondition = WeatherCondition.NEUTRAL, day: Int = 0) =
-        RoomPlanner.choose(RoomPlanner.Input(h, m, wake, bed, app, weather, day))
+    private fun choose(h: Int, m: Int, wake: Int? = null, bed: Int? = null, app: AppCategory = AppCategory.GENERAL) =
+        RoomPlanner.choose(RoomPlanner.Input(h, m, wake, bed, app))
 
     @Test
     fun plannerFollowsTimeHabitsAppAndWeather() {
@@ -271,25 +265,8 @@ class RoomsTest {
         assertEquals(RoomPlanner.Reason.MORNING, choose(7, 25, wake = 7 * 60 + 30).reason)
         assertEquals(PetRoom.KITCHEN, choose(8, 0, wake = 7 * 60 + 30).room)
         assertEquals(PetRoom.KITCHEN, choose(12, 20).room)
-        // Sunny afternoon: the balcony now and then, never at night.
-        val sunny = (10 * 60 until 18 * 60 step 10).map { choose(it / 60, it % 60, weather = WeatherCondition.CLEAR_SUN).room }
-        assertTrue(PetRoom.BALCONY in sunny)
-        assertTrue(PetRoom.LIVING in sunny)
-        assertFalse(choose(3, 0, weather = WeatherCondition.CLEAR_SUN).room == PetRoom.BALCONY)
-    }
-
-    @Test
-    fun balconyChoiceIsStableWithinItsBlock() {
-        for (day in 0 until 5) {
-            var changes = 0
-            var prev: PetRoom? = null
-            for (min in 13 * 60 until 17 * 60) {
-                val r = choose(min / 60, min % 60, weather = WeatherCondition.CLEAR_SUN, day = day).room
-                if (prev != null && r != prev) changes++
-                prev = r
-            }
-            assertTrue("day $day changes=$changes", changes <= 4)
-        }
+        // Idea 10: the balcony is right of the camera, never a room of the flat.
+        for (min in 0 until 24 * 60 step 5) assertTrue(choose(min / 60, min % 60).room in PetRoom.HOME)
     }
 
     @Test
@@ -413,7 +390,7 @@ class RoomsTest {
         val now = longArrayOf(10_000L)
         val e = engine(now)
         e.tick(now[0])
-        e.executeQuickCommand(PetQuickCommand.TestRoom(PetRoom.BALCONY))
+        e.executeQuickCommand(PetQuickCommand.TestRoom(PetRoom.KITCHEN))
         repeat(400) { now[0] += 16L; e.tick(now[0]) }
         e.onTrigger(TriggerEvent.ScreenPowerChanged(false))
         now[0] += PetEngine.ROOM_SNAP_AFTER_OFF_MS + 1_000L

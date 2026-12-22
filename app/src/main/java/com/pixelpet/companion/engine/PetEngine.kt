@@ -4780,16 +4780,13 @@ class PetEngine(
     private fun wantedRoom(): RoomPlanner.Choice {
         val (h, m) = timeOfDayProvider()
         val learned = learnedRoutineForRooms()
-        val today = dateProvider()
         return RoomPlanner.choose(
             RoomPlanner.Input(
                 hour = h,
                 minute = m,
                 wakeClockMin = learned?.wakeClockMin,
                 bedClockMin = learned?.bedClockMin,
-                app = appCategory,
-                weather = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL,
-                dayKey = today.year * 1000 + today.dayOfYear
+                app = appCategory
             )
         )
     }
@@ -4900,15 +4897,13 @@ class PetEngine(
         startRoomArrival(nowMs)
     }
 
-    /** Room specials right after coming in: teeth in the morning bath, umbrella on a rainy balcony, a look around. */
+    /** Room specials right after coming in: teeth in the morning bath, a look around. */
     private fun startRoomArrival(nowMs: Long) {
         if (isQuietMode) return
         val (id, piece) = when {
             currentRoom == PetRoom.BATH && currentRoomReason == RoomPlanner.Reason.MORNING &&
                 furnitureVisibleFor("act_morning_brush_teeth") ->
                 "act_morning_brush_teeth" to RoomFurniture.SINK
-            currentRoom == PetRoom.BALCONY && currentWeather == WeatherCondition.RAIN && settings.liveWeatherEnabled ->
-                (if (random.nextBoolean()) "weather_rain_umbrella_blue" else "weather_rain_umbrella_red") to RoomFurniture.RAILING
             else -> RoomBehaviors.ROOM_ARRIVE_LOOK to null
         }
         val def = director.getBehaviorById(id, nowMs, respectCooldown = true)
@@ -5159,7 +5154,7 @@ class PetEngine(
         val seat = FurnitureSeats.forBehavior(id)
         // Dec. 2026: also the furniture interactions (lamp, oven, fridge, night light, cigarette on the balcony).
         val piece = furnitureFor(id)
-        if (!roomsActive() || piece == null || currentZone != PetZone.HOME) {
+        if (!roomsActive() || piece == null || piece.room !in PetRoom.HOME || currentZone != PetZone.HOME) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
             return
         }
@@ -5182,7 +5177,7 @@ class PetEngine(
     }
 
     private fun testRoomChange(room: PetRoom, nowMs: Long) {
-        if (!roomsActive()) {
+        if (!roomsActive() || room !in PetRoom.HOME) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
             return
         }

@@ -195,7 +195,7 @@ class CalibrationSection(
     private fun chooseTestVariant() {
         val ctx = container.context
         val plans = ZoneCrossingPlan.TEST_PLANS
-        val rooms = PetRoom.entries
+        val rooms = PetRoom.HOME
         val roomLabels = rooms.map { ctx.getString(R.string.format_calibration_test_room, it.germanLabel) }
         val seats = SEAT_TESTS
         val seatLabels = seats.map { ctx.getString(R.string.format_calibration_test_seat, it.second) }
@@ -277,7 +277,6 @@ class CalibrationSection(
             BehaviorRooms.ROOM_BED_CUDDLE to "Im Bett kuscheln (zudecken)",
             BehaviorRooms.ROOM_TUB_SOAK to "In der Wanne",
             BehaviorRooms.ROOM_TABLE_SIT to "Am Tisch essen",
-            BehaviorRooms.ROOM_DECKCHAIR_LIE to "Liegestuhl",
             BehaviorRooms.ROOM_LAMP_ADJUST to "Stehlampe dimmen/heller",
             BehaviorRooms.ROOM_TV_ZAP to "Am Fernseher umschalten",
             BehaviorRooms.ROOM_WARDROBE_TRY_ON to "Am Schrank stöbern",
@@ -287,8 +286,6 @@ class CalibrationSection(
             BehaviorRooms.ROOM_KITCHEN_FRIDGE to "Kühlschrank auf (20 s, dann zu)",
             BehaviorRooms.ROOM_TABLE_READ to "Am Tisch Buch lesen",
             BehaviorRooms.ROOM_NIGHT_LIGHT to "Nachtlicht an",
-            BehaviorRooms.ROOM_BALCONY_SMOKE to "Balkon: Zigarette",
-            BehaviorRooms.ROOM_BALCONY_DECKCHAIR to "Balkon: sonnen",
         )
 
         fun labelRes(line: CalibrationLine): Int = when (line) {

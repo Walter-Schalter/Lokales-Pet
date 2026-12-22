@@ -131,9 +131,6 @@ class RoomInteractionsTest {
         assertEquals(setOf(PetRoom.BALCONY), BehaviorRooms.roomsOf(RoomBehaviors.BALCONY_SMOKE))
         assertEquals(FurnitureSeats.STOOL, FurnitureSeats.forBehavior(RoomBehaviors.TABLE_READ))
         assertFalse("chores are never picked at random", BehaviorRooms.CHORES.isEmpty())
-        val (engine, now) = start(RoomBehaviors.BALCONY_SMOKE)
-        val snap = runUntil(engine, now, 20_000L) { it.activeBehaviorId == RoomBehaviors.BALCONY_SMOKE }
-        assertEquals(PetRoom.BALCONY, snap.zoneOverlay.room?.room)
     }
 
     /** Audit 10: TV, wardrobe and towel shelf at the far left are destinations; the pet stands beside, not in front. */

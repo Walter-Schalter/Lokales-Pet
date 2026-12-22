@@ -2,13 +2,21 @@ package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.state.AppCategory
 
-/** Point 7: the home zone left of the camera always shows exactly ONE room. All rooms exist from day one. */
+/**
+ * Point 7: the home zone left of the camera always shows exactly ONE room. All rooms exist from day one.
+ * Idea 10: [BALCONY] is outside, right of the camera ([BalconyLayout]), and only there while the pet is out.
+ */
 enum class PetRoom(val germanLabel: String) {
     LIVING("Wohnzimmer"),
     BEDROOM("Schlafzimmer"),
     BATH("Badezimmer"),
     KITCHEN("Küche"),
-    BALCONY("Balkon"),
+    BALCONY("Balkon");
+
+    companion object {
+        /** The rooms of the flat left of the camera. */
+        val HOME: List<PetRoom> = entries - BALCONY
+    }
 }
 
 /** Real furniture vs. quiet decoration (rug, picture, window, tiles, shelf, railing). Max. 4 pieces per room. */
@@ -28,8 +36,6 @@ enum class RoomFurniture(
     val kind: FurnitureKind = FurnitureKind.PIECE,
     /** Quiet backdrop (tiles, railing): drawn paler so it stays behind the furniture. */
     val faded: Boolean = false,
-    /** Stretches over the whole room when the room spreads out (balcony railing). */
-    val spans: Boolean = false,
     /** Only there for some weeks: not part of the composition and never upgraded (saved upgrade steps stay valid). */
     val seasonal: Boolean = false,
 ) {
@@ -67,11 +73,11 @@ enum class RoomFurniture(
     TABLE(PetRoom.KITCHEN, 22, 13, surfacePx = 12),
     SHELF(PetRoom.KITCHEN, 14, 5, kind = FurnitureKind.DECOR),
 
-    // Balcony: deckchair = anchor, side table with a drink, tall palm, railing behind everything.
+    // Balcony (right of the camera, [BalconyLayout]): deckchair, side table with a drink, tall palm, railing behind everything.
     DECKCHAIR(PetRoom.BALCONY, 40, 14, surfacePx = 7),
     SIDE_TABLE(PetRoom.BALCONY, 9, 11, surfacePx = 11),
     PALM(PetRoom.BALCONY, 14, 29),
-    RAILING(PetRoom.BALCONY, 76, 11, kind = FurnitureKind.DECOR, faded = true, spans = true);
+    RAILING(PetRoom.BALCONY, 76, 11, kind = FurnitureKind.DECOR, faded = true);
 
     companion object {
         const val MAX_LEVEL = 2
@@ -156,6 +162,7 @@ object RoomCompositions {
                 s(RoomFurniture.STOVE, 45, group = 1),
             )
         ),
+        // Only for the upgrade order (saved upgrade steps keep their meaning); [BalconyLayout] places the pieces.
         RoomComposition(
             PetRoom.BALCONY, RoomFurniture.DECKCHAIR, listOf(
                 s(RoomFurniture.RAILING, 0),
@@ -174,7 +181,7 @@ object RoomCompositions {
 
 /**
  * A piece placed in the home strip: left edge [x] in screen px, [dy] units above the floor, [unit] = px per sprite
- * px, [widthUnits] = drawn width (only a spanning railing is wider than its sprite; it repeats).
+ * px, [widthUnits] = drawn width (only the balcony railing differs from its sprite: it repeats or is cut).
  */
 data class PlacedFurniture(
     val piece: RoomFurniture,
@@ -199,18 +206,13 @@ object RoomLayout {
      * enough that the left group stands at the left end even when the zone starts at 2–5 % of the screen (audit 10).
      */
     const val MAX_GAP_GROWTH_UNITS = 70f
-    /** The balcony keeps its old, tighter layout (1¼ pets): it moves to the right of the camera later. */
-    const val BALCONY_GAP_GROWTH_UNITS = 30f
-
-    fun maxGapGrowth(room: PetRoom): Float =
-        if (room == PetRoom.BALCONY) BALCONY_GAP_GROWTH_UNITS else MAX_GAP_GROWTH_UNITS
 
     /**
      * Right-aligned towards the camera ([stripEnd]). Furniture uses the pet's scale ([petUnit]) unless the status
      * bar ([maxHeightPx] above the floor) or the strip is too small: then everything shrinks together (ratios stay).
      * Pieces that would still reach into the notifications ([blockedUntilX]) drop out on the left – never pushed.
-     * Spare width spreads the furniture groups apart (each gap ≤ [maxGapGrowth]), so the room fills the
-     * zone from the notifications to the camera without getting crowded; a spanning railing grows along.
+     * Spare width spreads the furniture groups apart (each gap ≤ [MAX_GAP_GROWTH_UNITS]), so the room fills
+     * the zone from the notifications to the camera without getting crowded.
      */
     fun place(
         room: PetRoom,
@@ -231,7 +233,7 @@ object RoomLayout {
         if (unit <= 0f) return RoomPlacement(petUnit, emptyList())
         val gaps = comp.groupCount - 1
         val spare = (available / unit - comp.widthUnits - RIGHT_MARGIN_UNITS).coerceAtLeast(0f)
-        val gapGrowth = if (gaps > 0) minOf(maxGapGrowth(room), spare / gaps) else 0f
+        val gapGrowth = if (gaps > 0) minOf(MAX_GAP_GROWTH_UNITS, spare / gaps) else 0f
         // Group g moves right by (g - gaps) * gapGrowth relative to the compact layout: the right group stays put.
         val shift = { group: Int -> (group - gaps) * gapGrowth }
         val left = stripEnd - (RIGHT_MARGIN_UNITS + comp.widthUnits) * unit
@@ -239,12 +241,7 @@ object RoomLayout {
             val xu = slot.x + shift(slot.group)
             val x = left + xu * unit
             if (x < limit - 0.01f) return@mapNotNull null
-            val width = if (slot.piece.spans) {
-                (comp.widthUnits - xu).toInt().coerceAtLeast(slot.piece.widthPx)
-            } else {
-                slot.piece.widthPx
-            }
-            PlacedFurniture(slot.piece, x, unit, slot.dy, width)
+            PlacedFurniture(slot.piece, x, unit, slot.dy)
         }
         return RoomPlacement(unit, out)
     }
@@ -265,8 +262,7 @@ object RoomLayout {
 }
 
 /**
- * Which room the pet wants to be in. Pure function of time, learned habits (point 5), the open app and the
- * weather; balcony visits use fixed 40-minute blocks so the choice never flickers within a block.
+ * Which room the pet wants to be in. Pure function of time, learned habits (point 5) and the open app.
  */
 object RoomPlanner {
 
@@ -276,12 +272,10 @@ object RoomPlanner {
         val wakeClockMin: Int? = null,
         val bedClockMin: Int? = null,
         val app: AppCategory = AppCategory.GENERAL,
-        val weather: WeatherCondition = WeatherCondition.NEUTRAL,
-        val dayKey: Int = 0,
     )
 
     /** Why the room was chosen; app reasons may switch sooner than the others (see engine dwell times). */
-    enum class Reason { APP, MORNING, NIGHT, MEAL, WEATHER, DEFAULT }
+    enum class Reason { APP, MORNING, NIGHT, MEAL, DEFAULT }
 
     data class Choice(val room: PetRoom, val reason: Reason)
 
@@ -302,17 +296,6 @@ object RoomPlanner {
         if (inWindow(now, 12 * 60, 12 * 60 + 45) || inWindow(now, 18 * 60 + 15, 19 * 60)) {
             return Choice(PetRoom.KITCHEN, Reason.MEAL)
         }
-        val block = now / 40
-        val balconyBlock = (block + i.dayKey) % 3 == 0
-        val wet = i.weather == WeatherCondition.THUNDERSTORM || i.weather == WeatherCondition.SNOW
-        when {
-            i.weather == WeatherCondition.CLEAR_SUN && now in (10 * 60) until (18 * 60) && balconyBlock ->
-                return Choice(PetRoom.BALCONY, Reason.WEATHER)
-            i.weather == WeatherCondition.RAIN && now in (9 * 60) until (20 * 60) && (block + i.dayKey) % 4 == 0 ->
-                return Choice(PetRoom.BALCONY, Reason.WEATHER)
-            !wet && i.weather != WeatherCondition.RAIN && now in (19 * 60 + 30) until (21 * 60 + 30) && balconyBlock ->
-                return Choice(PetRoom.BALCONY, Reason.WEATHER)
-        }
         return Choice(PetRoom.LIVING, Reason.DEFAULT)
     }
 
@@ -329,20 +312,22 @@ object RoomPlanner {
  * Behaviors without a row (camera furniture, generic tricks, seasonal …) are allowed everywhere.
  * At the lookout only those and weather reactions run.
  *
- * Dec. 2026 „eigenes Leben mit Sinn“: every own activity has a sensible place and time. Sport only on the
- * balcony, mornings to afternoon and rarely ([weightScale]); acrobatics and duplicates are retired ([RETIRED]);
+ * Dec. 2026 „eigenes Leben mit Sinn“: every own activity has a sensible place and time. Sport only in the
+ * living room (no space on the balcony right of the camera), mornings to afternoon and rarely ([weightScale]); acrobatics and duplicates are retired ([RETIRED]);
  * morning/evening rituals only at their time of day ([fitsTime]). Reactions to the user are not filtered here.
  */
 object BehaviorRooms {
 
     /**
      * Never picked as an own activity any more: acrobatics that make no sense in a flat (handstand stays as an
-     * action-bar trick, `ab_trick_handstand`) and duplicates of activities that exist in a room.
+     * action-bar trick, `ab_trick_handstand`), duplicates of activities that exist in a room, and what needs a run-up:
+     * jogging and the butterfly chase were at home on the wide balcony left of the camera (idea 10).
      */
     val RETIRED: Set<String> = setOf(
         "act_handstand", "lr_pullups", "lr_skateboard", "lr_skateboard_clumsy", "lr_mini_trampoline",
         "act_shadow_boxing", "lr_ball_kick_camera", "lr_ball_kick_clumsy", "act_balance_ball",
         "act_yoyo", "act_rubiks_cube", "act_paint_statusbar", "act_paper_plane_throw", "rare_campfire",
+        "lr_jogging", "lr_butterfly_chase",
     )
 
     /** False when [id] is bound to another time of day ([minuteOfDay] = 0…1439). */
@@ -390,7 +375,8 @@ object BehaviorRooms {
     }
 
     /**
-     * [room] = the room shown while the pet is at home, null while it is at the lookout.
+     * [room] = the room shown while the pet is at home, [PetRoom.BALCONY] while it is on the balcony, null while it is
+     * at the lookout without one.
      * [roomsActive] = false on phones without a home zone: then nothing is filtered.
      */
     fun allows(id: String, room: PetRoom?, roomsActive: Boolean = true): Boolean {

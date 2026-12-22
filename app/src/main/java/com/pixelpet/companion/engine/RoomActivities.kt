@@ -31,7 +31,7 @@ data class RoomActivity(
  */
 object RoomActivities {
 
-    /** Sport is rare: balcony only, mornings to afternoon. */
+    /** Sport is rare: living room only, mornings to afternoon. */
     const val SPORT_WEIGHT = 0.35
 
     private fun h(hour: Int) = hour * 60
@@ -54,6 +54,9 @@ object RoomActivities {
         add(RoomActivity("lr_yoyo_blue", living))
         add(RoomActivity("lr_vacuum", living))
         add(RoomActivity("act_bubblegum_pop", living))
+        add(RoomActivity("lr_paper_plane", living))
+        listOf("lr_jump_rope", "lr_hula_hoop", "lr_pushups_and_stretch", "act_dumbbell_curl", "act_jumping_jacks")
+            .forEach { add(RoomActivity(it, living, time = h(6) to h(16), weight = SPORT_WEIGHT)) }
 
         // ---------------------------------------------------------------- bedroom
         val bedroom = PetRoom.BEDROOM
@@ -86,24 +89,20 @@ object RoomActivities {
         add(RoomActivity(BehaviorRooms.ROOM_OVEN_ON, kitchen, piece = RoomFurniture.STOVE))
         add(RoomActivity(BehaviorRooms.ROOM_OVEN_OFF, kitchen, piece = RoomFurniture.STOVE))
 
-        // ---------------------------------------------------------------- balcony
+        // ---------------------------------------------------------------- balcony (right of the camera)
         val balcony = PetRoom.BALCONY
         add(RoomActivity(BehaviorRooms.ROOM_DECKCHAIR_LIE, balcony, FurnitureSeats.DECKCHAIR))
-        add(RoomActivity(BehaviorRooms.ROOM_BALCONY_DECKCHAIR, balcony, FurnitureSeats.DECKCHAIR))
-        add(RoomActivity("act_sunglasses_chill", balcony, FurnitureSeats.DECKCHAIR))
+        add(RoomActivity(BehaviorRooms.ROOM_BALCONY_DECKCHAIR, balcony, FurnitureSeats.DECKCHAIR, time = h(9) to h(19)))
+        add(RoomActivity("act_sunglasses_chill", balcony, FurnitureSeats.DECKCHAIR, time = h(9) to h(19)))
         add(RoomActivity(BehaviorRooms.ROOM_BALCONY_SMOKE, balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("lr_telescope", balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("act_look_binoculars", balcony, piece = RoomFurniture.RAILING))
-        add(RoomActivity("lr_watering_plant", balcony, piece = RoomFurniture.PALM))
+        // Brings its own flower pot, so it also works without the palm.
+        add(RoomActivity("lr_watering_plant", balcony))
         add(RoomActivity("lr_campfire_marshmallow", balcony, time = h(18) to h(24)))
         add(RoomActivity("lr_hammock", balcony))
         add(RoomActivity("lr_fishing", balcony))
         add(RoomActivity("lr_swing", balcony))
-        add(RoomActivity("lr_butterfly_chase", balcony))
-        add(RoomActivity("lr_paper_plane", balcony))
-        listOf(
-            "lr_jogging", "lr_jump_rope", "lr_hula_hoop", "lr_pushups_and_stretch", "act_dumbbell_curl", "act_jumping_jacks"
-        ).forEach { add(RoomActivity(it, balcony, time = h(6) to h(16), weight = SPORT_WEIGHT)) }
 
         // ---------------------------------------------------------------- any room
         // The engine only allows it while the tree is in view (December, living room).

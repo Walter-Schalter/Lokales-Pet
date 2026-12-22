@@ -68,15 +68,18 @@ class LeftStrollTest {
         var now = 60_000L
         val engine = newEngine({ now })
         val starts = mutableListOf<Long>()
-        var last: String? = null
+        var lastSeen = Long.MIN_VALUE / 2
         val end = now + minutes * 60_000L
         while (now < end) {
             now += 100L
             // The quiet user touches the phone once a minute, so the pet does not nap; the busy one scrolls all the time.
             if (now % (if (busyUser) 2_000L else 60_000L) == 0L) engine.onTrigger(TriggerEvent.ScrollActivity)
             val id = engine.tick(now).activeBehaviorId
-            if (id == ZoneBehaviors.LEFT_END_REST && last != id) starts += now
-            last = id
+            if (id == ZoneBehaviors.LEFT_END_REST) {
+                // A short reaction in between (a scroll wobble) does not make it a second stroll.
+                if (now - lastSeen > 15_000L) starts += now
+                lastSeen = now
+            }
         }
         return starts
     }

@@ -34,7 +34,7 @@ Aus der Prüfliste:
 | 7 | Jahreszeiten | M | 💡 |
 | 8 | Besuch von anderen Pets | L | 💡 |
 | 9 | Live-Hintergrund mit ganzem Haus | XL | 💡 |
-| 10 | Balkon mit Raucherpause | M | 💡 |
+| 10 | Balkon mit Raucherpause | M | 🔨 |
 
 ## Die Ideen
 
@@ -102,6 +102,9 @@ Aus der Prüfliste:
 - Ablauf: Tür auf, Balkon erscheint, ans Geländer lehnen, rauchen mit Pixel-Rauch, ausdrücken, reingehen, Balkon verschwindet.
 - Zufällig alle 30 bis 60 Minuten, nur wenn wach und Display an, verpasste Pausen nicht nachholen.
 - Bei zu wenig Platz neben den Statussymbolen verschieben, nichts verdecken.
+- Ausweichen (neu, 22.12.2026): Muss das Pet länger nach rechts (Musik, Anruf, Timer, Navi, zu viele Icons), geht es dort
+  auf den Balkon, statt nur dazustehen: anlehnen, sitzen, Kaffee, in die Ferne schauen, bei Musik mitwippen. Die Raucherpause
+  behält auch dann ihren Abstand. Uhr-Blick und Anlehnen am Akku bleiben kurz und ohne Balkon.
 - Varianten: Schirm bei Regen, Mütze bei Kälte, Sterne nachts, morgens Kaffee, selten eine Taube.
 - Bei einer Benachrichtigung ausdrücken und reingehen.
 - Silvesterfeuerwerk vom Balkon aus ansehen.
