@@ -12,22 +12,10 @@ enum class ClipboardVisualSignal {
  * - Samsung SmartCapture / system screenshot overlay detection
  * - Music / media notification update detection (package-level ONLY, zero text read)
  * - Clock / alarm dismissal overlay detection
- * - Visual copy/paste action heuristics (NEVER calls ClipboardManager, NEVER stores text)
+ * - Copy: only when the system shows a clipboard window of its own. Paste: a larger insertion after such a copy.
+ *   NEVER calls ClipboardManager, NEVER reads button labels or text.
  */
 object ClipboardActionDetector {
-
-    private val COPY_ACTION_WORDS = setOf(
-        "copy",
-        "kopieren",
-        "cut",
-        "ausschneiden"
-    )
-
-    private val PASTE_ACTION_WORDS = setOf(
-        "paste",
-        "einfügen",
-        "einsetzen"
-    )
 
     private val MEDIA_PLAYER_EXACT = setOf(
         "com.spotify.music",
@@ -92,11 +80,10 @@ object ClipboardActionDetector {
     }
 
     fun detectClipboardVisualEvent(
-        isWindowOrClickEvent: Boolean,
+        isWindowEvent: Boolean,
         isTextChangedEvent: Boolean,
         packageName: String?,
         className: String?,
-        shortActionLabel: String?,
         addedCount: Int,
         removedCount: Int,
         isPassword: Boolean,
@@ -106,22 +93,12 @@ object ClipboardActionDetector {
         if (pkg == "com.pixelpet.companion") return null
         val cls = className?.trim()?.lowercase(Locale.ROOT).orEmpty()
 
-        if (isWindowOrClickEvent) {
+        if (isWindowEvent) {
             if (pkg.contains("clipboard") ||
                 pkg.contains("smartclip") ||
                 cls.contains("clipboard")
             ) {
                 return ClipboardVisualSignal.COPY
-            }
-
-            val label = shortActionLabel?.trim()?.lowercase(Locale.ROOT).orEmpty()
-            if (label.isNotEmpty() && label.length <= 24) {
-                if (COPY_ACTION_WORDS.any { label == it || label.startsWith("$it ") }) {
-                    return ClipboardVisualSignal.COPY
-                }
-                if (PASTE_ACTION_WORDS.any { label == it || label.startsWith("$it ") }) {
-                    return ClipboardVisualSignal.PASTE
-                }
             }
         }
 

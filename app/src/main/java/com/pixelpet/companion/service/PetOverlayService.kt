@@ -383,7 +383,6 @@ class PetOverlayService : Service() {
             preferences.registerListener(preferenceListener)
             batteryAndScreenMonitor.start()
             sPenMonitor.start()
-            micMonitor.start()
             observeWorldState()
         } else {
             maybeMigrateOverlayHost()
@@ -891,6 +890,12 @@ class PetOverlayService : Service() {
             listenBallTilt = activeDisplay && ballGameActive,
             listenRocking = activeDisplay && (currentSettings.shakeReactionEnabled || currentSettings.homebaseTriggersEnabled)
         )
+        // Also with the display off: a voice message may go on there.
+        if (isOverlayAttached && currentSettings.micRecordingEnabled && !PetWorldState.paused.value) {
+            micMonitor.start()
+        } else {
+            micMonitor.stop()
+        }
         audioAndVolumeMonitor.updateActive(
             activeDisplay && (currentSettings.musicHeadphonesEnabled || currentSettings.homebaseTriggersEnabled)
         )

@@ -455,11 +455,10 @@ class TriggersTest {
         assertEquals(
             ClipboardVisualSignal.COPY,
             ClipboardActionDetector.detectClipboardVisualEvent(
-                isWindowOrClickEvent = true,
+                isWindowEvent = true,
                 isTextChangedEvent = false,
-                packageName = "com.example.editor",
-                className = "Button",
-                shortActionLabel = "Kopieren",
+                packageName = "com.samsung.android.clipboarduiservice",
+                className = "ClipboardWindow",
                 addedCount = 0,
                 removedCount = 0,
                 isPassword = false,
@@ -469,12 +468,11 @@ class TriggersTest {
         assertEquals(
             ClipboardVisualSignal.PASTE,
             ClipboardActionDetector.detectClipboardVisualEvent(
-                isWindowOrClickEvent = true,
-                isTextChangedEvent = false,
+                isWindowEvent = false,
+                isTextChangedEvent = true,
                 packageName = "com.example.editor",
-                className = "Button",
-                shortActionLabel = "Einfügen",
-                addedCount = 0,
+                className = "EditText",
+                addedCount = 12,
                 removedCount = 0,
                 isPassword = false,
                 hasCopiedPaper = true
@@ -482,11 +480,10 @@ class TriggersTest {
         )
         assertNull(
             ClipboardActionDetector.detectClipboardVisualEvent(
-                isWindowOrClickEvent = false,
+                isWindowEvent = false,
                 isTextChangedEvent = true,
                 packageName = "com.example.editor",
                 className = "EditText",
-                shortActionLabel = null,
                 addedCount = 12,
                 removedCount = 0,
                 isPassword = true,
@@ -546,5 +543,36 @@ class TriggersTest {
         assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("com.discord"))
         assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("ch.threema.app"))
         assertEquals(AppCategory.MESSENGER, AppCategoryClassifier.classify("com.google.android.apps.messaging"))
+    }
+
+    @Test
+    fun weatherAsksAtMostOncePerHourWhateverHappens() {
+        val hour = WeatherFetchPolicy.FETCH_INTERVAL_MS
+        val t = 1_800_000_000_000L
+        assertEquals("never asked", 0L, WeatherFetchPolicy.waitMs(t, 0L))
+        assertEquals("just asked, successful or not", hour, WeatherFetchPolicy.waitMs(t, t))
+        assertEquals(1L, WeatherFetchPolicy.waitMs(t + hour - 1, t))
+        assertEquals(0L, WeatherFetchPolicy.waitMs(t + hour, t))
+        assertEquals("clock set back", hour, WeatherFetchPolicy.waitMs(t - 5 * hour, t))
+    }
+
+    @Test
+    fun weatherOfAnotherPlaceOrFromLongAgoIsNotShown() {
+        val t = 1_800_000_000_000L
+        val hour = WeatherFetchPolicy.FETCH_INTERVAL_MS
+        val rain = com.pixelpet.companion.state.CachedWeatherSnapshot(t, 61, 5f, place = "52.5,13.4")
+        assertEquals(WeatherCondition.RAIN, WeatherFetchPolicy.conditionToShow(rain, "52.5,13.4", t + hour))
+        assertEquals(WeatherCondition.NEUTRAL, WeatherFetchPolicy.conditionToShow(rain, "48.1,11.6", t + hour))
+        assertEquals(WeatherCondition.NEUTRAL, WeatherFetchPolicy.conditionToShow(rain, "52.5,13.4", t + 4 * hour))
+        assertEquals(WeatherCondition.NEUTRAL, WeatherFetchPolicy.conditionToShow(null, "52.5,13.4", t))
+    }
+
+    @Test
+    fun weatherRequestCarriesOnlyACoarsePlace() {
+        assertEquals(
+            "https://api.open-meteo.com/v1/forecast?latitude=52.5&longitude=13.4&current=weather_code,wind_speed_10m",
+            OpenMeteoClient.forecastUrl(52.52437, 13.41053)
+        )
+        assertFalse(com.pixelpet.companion.state.PetSettings().liveWeatherEnabled)
     }
 }

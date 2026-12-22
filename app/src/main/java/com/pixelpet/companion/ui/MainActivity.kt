@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchTouchInteraction: MaterialSwitch
     private lateinit var switchHomebaseTriggers: MaterialSwitch
     private lateinit var switchHydrationReminder: MaterialSwitch
+    private lateinit var switchMicRecording: MaterialSwitch
     private lateinit var switchNotificationsAsDot: MaterialSwitch
     private lateinit var switchKeyboardMode: MaterialSwitch
     private lateinit var switchMusicHeadphones: MaterialSwitch
@@ -174,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
         switchHomebaseTriggers = findViewById(R.id.switchHomebaseTriggers)
         switchHydrationReminder = findViewById(R.id.switchHydrationReminder)
+        switchMicRecording = findViewById(R.id.switchMicRecording)
         switchNotificationsAsDot = findViewById(R.id.switchNotificationsAsDot)
         switchKeyboardMode = findViewById(R.id.switchKeyboardMode)
         switchMusicHeadphones = findViewById(R.id.switchMusicHeadphones)
@@ -335,6 +337,11 @@ class MainActivity : AppCompatActivity() {
                 persistUpdatedSettings(currentSettings.copy(touchInteractionEnabled = isChecked))
             }
         }
+        switchMicRecording.setOnCheckedChangeListener { _, isChecked ->
+            if (!isUpdatingUiFromState) {
+                persistUpdatedSettings(currentSettings.copy(micRecordingEnabled = isChecked))
+            }
+        }
         switchNotificationsAsDot.setOnCheckedChangeListener { _, isChecked ->
             if (!isUpdatingUiFromState) {
                 persistUpdatedSettings(currentSettings.copy(notificationsAsDot = isChecked))
@@ -429,10 +436,9 @@ class MainActivity : AppCompatActivity() {
             if (resolved != null) {
                 val updated = currentSettings.copy(
                     weatherCity = resolved.name,
-                    weatherLat = resolved.latitude,
-                    weatherLon = resolved.longitude,
-                    weatherResolvedLabel = resolved.displayLabel(),
-                    liveWeatherEnabled = true
+                    weatherLat = OpenMeteoClient.coarse(resolved.latitude).toDouble(),
+                    weatherLon = OpenMeteoClient.coarse(resolved.longitude).toDouble(),
+                    weatherResolvedLabel = resolved.displayLabel()
                 )
                 persistUpdatedSettings(updated)
                 applySettingsToUi(updated)
@@ -541,6 +547,7 @@ class MainActivity : AppCompatActivity() {
             switchTouchInteraction.isChecked = settings.touchInteractionEnabled
             switchHomebaseTriggers.isChecked = settings.homebaseTriggersEnabled
             switchHydrationReminder.isChecked = settings.hydrationReminderEnabled
+            switchMicRecording.isChecked = settings.micRecordingEnabled
             switchNotificationsAsDot.isChecked = settings.notificationsAsDot
             switchKeyboardMode.isChecked = settings.keyboardModeEnabled
             switchMusicHeadphones.isChecked = settings.musicHeadphonesEnabled

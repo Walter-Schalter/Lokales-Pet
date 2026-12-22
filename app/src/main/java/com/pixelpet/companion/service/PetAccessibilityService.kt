@@ -24,7 +24,8 @@ import java.lang.ref.WeakReference
 /**
  * Privacy-first AccessibilityService:
  * - Reads ONLY structural window geometry, focus flags, and foreground package names.
- * - NEVER reads or logs AccessibilityEvent.text content, ClipboardManager, or notification text.
+ * - NEVER reads labels, contentDescription or AccessibilityEvent.text; no click events are requested at all.
+ * - NEVER touches ClipboardManager, or notification text.
  * - Ignores own package notifications to prevent self-notification feedback loops.
  */
 class PetAccessibilityService : AccessibilityService() {
@@ -70,25 +71,6 @@ class PetAccessibilityService : AccessibilityService() {
                 return
             }
 
-            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                val shortLabel = event.text?.firstOrNull()?.toString()
-                    ?.takeIf { it.length <= 24 }
-                    ?: event.contentDescription?.toString()?.takeIf { it.length <= 24 }
-                val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
-                    isWindowOrClickEvent = true,
-                    isTextChangedEvent = false,
-                    packageName = pkg,
-                    className = cls,
-                    shortActionLabel = shortLabel,
-                    addedCount = 0,
-                    removedCount = 0,
-                    isPassword = false,
-                    hasCopiedPaper = hasCopiedPaperVisual
-                )
-                emitClipboardSignalIfNeeded(clipSignal, now)
-                return
-            }
-
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 val src = event.source
@@ -111,11 +93,10 @@ class PetAccessibilityService : AccessibilityService() {
                 }
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
                     val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
-                        isWindowOrClickEvent = false,
+                        isWindowEvent = false,
                         isTextChangedEvent = true,
                         packageName = pkg,
                         className = cls,
-                        shortActionLabel = null,
                         addedCount = event.addedCount,
                         removedCount = event.removedCount,
                         isPassword = isPwd,
@@ -176,11 +157,10 @@ class PetAccessibilityService : AccessibilityService() {
                         PetWorldState.recordScreenshotEvent()
                     }
                     val clipSignal = ClipboardActionDetector.detectClipboardVisualEvent(
-                        isWindowOrClickEvent = true,
+                        isWindowEvent = true,
                         isTextChangedEvent = false,
                         packageName = pkg,
                         className = cls,
-                        shortActionLabel = null,
                         addedCount = 0,
                         removedCount = 0,
                         isPassword = false,

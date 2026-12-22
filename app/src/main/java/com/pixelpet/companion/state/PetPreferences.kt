@@ -46,6 +46,8 @@ data class PetSettings(
     val hydrationReminderEnabled: Boolean = true,
     /** The status bar shows notifications as one small dot (Samsung: „Punkt“), not as app icons. */
     val notificationsAsDot: Boolean = false,
+    /** Notice that another app records from the microphone (only whether, never the sound). */
+    val micRecordingEnabled: Boolean = true,
     /** Dec. 2026: how visible furniture is while the pet does not use it (100 % while in use). */
     val furnitureOpacityPercent: Int = DEFAULT_FURNITURE_OPACITY_PERCENT,
     /** Learn daily habits (wake-up, first app, "Handy weg"); off = nothing new is recorded. */
@@ -83,7 +85,9 @@ data class PetSettings(
 data class CachedWeatherSnapshot(
     val fetchedAtEpochMs: Long,
     val weatherCode: Int,
-    val windSpeedKmh: Float
+    val windSpeedKmh: Float,
+    /** Rounded coordinates the reading belongs to. */
+    val place: String = ""
 )
 
 class PetPreferences(context: Context) {
@@ -156,6 +160,7 @@ class PetPreferences(context: Context) {
             microAndRareEventsEnabled = prefs.getBoolean(KEY_MICRO_AND_RARE_EVENTS, true),
             homebaseTriggersEnabled = prefs.getBoolean(KEY_HOMEBASE_TRIGGERS, true),
             hydrationReminderEnabled = prefs.getBoolean(KEY_HYDRATION_REMINDER, true),
+            micRecordingEnabled = prefs.getBoolean(KEY_MIC_RECORDING, true),
             notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
             furnitureOpacityPercent = prefs.getInt(KEY_FURNITURE_OPACITY, PetSettings.DEFAULT_FURNITURE_OPACITY_PERCENT)
                 .coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100),
@@ -217,6 +222,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_MICRO_AND_RARE_EVENTS, settings.microAndRareEventsEnabled)
             .putBoolean(KEY_HOMEBASE_TRIGGERS, settings.homebaseTriggersEnabled)
             .putBoolean(KEY_HYDRATION_REMINDER, settings.hydrationReminderEnabled)
+            .putBoolean(KEY_MIC_RECORDING, settings.micRecordingEnabled)
             .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
             .putInt(KEY_FURNITURE_OPACITY, settings.furnitureOpacityPercent)
             .putBoolean(KEY_ROUTINE_LEARNING, settings.routineLearningEnabled)
@@ -254,8 +260,20 @@ class PetPreferences(context: Context) {
         return CachedWeatherSnapshot(
             fetchedAtEpochMs = prefs.getLong(KEY_WEATHER_CACHE_EPOCH, 0L),
             weatherCode = prefs.getInt(KEY_WEATHER_CACHE_CODE, -1),
-            windSpeedKmh = prefs.getFloat(KEY_WEATHER_CACHE_WIND, 0f)
+            windSpeedKmh = prefs.getFloat(KEY_WEATHER_CACHE_WIND, 0f),
+            place = prefs.getString(KEY_WEATHER_CACHE_PLACE, "").orEmpty()
         )
+    }
+
+    /** Older versions only stored successful requests, hence the maximum. */
+    fun getLastWeatherAttemptEpochMs(): Long =
+        maxOf(prefs.getLong(KEY_WEATHER_LAST_ATTEMPT, 0L), prefs.getLong(KEY_WEATHER_CACHE_EPOCH, 0L))
+
+    /** Written to disk right away; false = could not be stored. */
+    fun setLastWeatherAttemptEpochMs(epochMs: Long): Boolean {
+        val editor = prefs.edit().putLong(KEY_WEATHER_LAST_ATTEMPT, epochMs)
+        if (prefs.getLong(KEY_WEATHER_CACHE_EPOCH, 0L) > epochMs) editor.putLong(KEY_WEATHER_CACHE_EPOCH, epochMs)
+        return editor.commit()
     }
 
     fun saveCachedWeather(snapshot: CachedWeatherSnapshot) {
@@ -263,6 +281,7 @@ class PetPreferences(context: Context) {
             .putLong(KEY_WEATHER_CACHE_EPOCH, snapshot.fetchedAtEpochMs)
             .putInt(KEY_WEATHER_CACHE_CODE, snapshot.weatherCode)
             .putFloat(KEY_WEATHER_CACHE_WIND, snapshot.windSpeedKmh)
+            .putString(KEY_WEATHER_CACHE_PLACE, snapshot.place)
             .apply()
     }
 
@@ -378,6 +397,9 @@ class PetPreferences(context: Context) {
         private const val KEY_WEATHER_CACHE_EPOCH = "weather_cache_epoch"
         private const val KEY_WEATHER_CACHE_CODE = "weather_cache_code"
         private const val KEY_WEATHER_CACHE_WIND = "weather_cache_wind"
+        private const val KEY_WEATHER_CACHE_PLACE = "weather_cache_place"
+        private const val KEY_WEATHER_LAST_ATTEMPT = "weather_last_attempt_epoch"
+        private const val KEY_MIC_RECORDING = "mic_recording_enabled"
         private const val KEY_LAST_SCREEN_OFF_EPOCH = "last_screen_off_epoch"
         private const val KEY_LAST_SCREEN_OFF_DATE = "last_screen_off_date"
         private const val KEY_LAST_MORNING_REUNION_DATE = "last_morning_reunion_date"

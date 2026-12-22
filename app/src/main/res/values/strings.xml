@@ -95,9 +95,11 @@
     <string name="label_notifications_as_dot">Benachrichtigungen als Punkt</string>
     <string name="desc_notifications_as_dot">Einschalten, wenn die Statusleiste Benachrichtigungen nur als Punkt zeigt (Samsung: Einstellungen → Benachrichtigungen → Statusleiste → „Punkt“). Dann nutzt der Raum die ganze linke Zone.</string>
     <string name="label_homebase_triggers">Kamera-, Licht-, Anruf-, BT- &amp; App-Trigger</string>
-    <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Gerätetemperatur, Kuckuck-Lichtspiel, Messenger-Briefe, Scroll-Wellen, Anruf-/Lautstärke-/Skip-Reaktion, Copy-Zettel, S-Pen, Schnellladen &amp; Tagesrhythmus.</string>
+    <string name="desc_homebase_triggers">Live-BT-Kopfhörer, Gerätetemperatur, Kuckuck-Lichtspiel, Messenger-Briefe, Scroll-Wellen, Anruf-/Lautstärke-/Skip-Reaktion, S-Pen, Schnellladen &amp; Tagesrhythmus.</string>
     <string name="label_hydration_reminder">Trink-Erinnerung</string>
     <string name="desc_hydration_reminder">Nach gut einer Stunde am Handy ohne Bewegung trinkt oder streckt sich das Pet kurz (höchstens alle 90 Minuten). Braucht den Schalter darüber.</string>
+    <string name="label_mic_recording">Mikrofon-Erkennung</string>
+    <string name="desc_mic_recording">Das Pet redet mit, wenn eine App gerade aufnimmt, z. B. bei einer Sprachnachricht. Es erfährt nur, ob aufgenommen wird, nie den Ton und nicht, welche App es ist.</string>
     <string name="label_keyboard_mode">Tastatur-Modus (oben in der Statusleiste)</string>
     <string name="desc_keyboard_mode">6 Tipp-Varianten plus Tipp-Rhythmus- &amp; Lösch-Empathie, Ausdauer nach ~15 Sek. &amp; Passwort-Diskretion – komplett oben in der Statusleiste.</string>
     <string name="label_music_headphones">Musik-Modus</string>
@@ -114,12 +116,12 @@
     <string name="desc_micro_rare_events">Viele Wohnzimmer-Aktivitäten (Staffelei, Trampolin, Seifenblasen, Skateboard, Lagerfeuer u. v. m.), Einladungen, Mini-Besucher &amp; Portal-Events.</string>
 
     <string name="label_live_weather">Live-Wetter aktiv</string>
-    <string name="desc_live_weather">Datensparsam über Open-Meteo (max. 1× pro Stunde, ohne GPS &amp; ohne API-Key): Schirm bei Regen, Wind, Gewitter, Schneemann &amp; Sonne.</string>
+    <string name="desc_live_weather">Höchstens eine Wetter-Abfrage pro Stunde, nur bei eingeschaltetem Display. Der Dienst Open-Meteo bekommt beim Speichern den eingetippten Ortsnamen, danach nur dessen Koordinaten auf etwa 10 km gerundet. Kein GPS, kein Konto. Wie bei jeder Internetverbindung sieht er deine IP-Adresse. Nach einem Ortswechsel kann das neue Wetter bis zu einer Stunde dauern.</string>
     <string name="hint_weather_city">Wetter-Ort (z. B. Berlin)</string>
     <string name="btn_save_weather_city">Speichern</string>
     <string name="weather_status_none">Kein Wetter-Ort gespeichert.</string>
     <string name="weather_status_searching">Suche Ort…</string>
-    <string name="weather_status_saved">Gespeichert: %1$s</string>
+    <string name="weather_status_saved">Gespeichert: %1$s. Das Wetter ist noch aus; oben einschalten.</string>
     <string name="weather_status_active">Aktiv: %1$s</string>
     <string name="weather_status_not_found">Ort nicht gefunden oder offline.</string>
 
@@ -143,7 +145,7 @@
     <string name="notification_action_enable">Aktivieren</string>
 
     <string name="accessibility_service_label">Pixel-Pet Kontext- &amp; Kanten-Erkennung</string>
-    <string name="accessibility_service_description">Erkennt Tastatur- &amp; Textfeld-Oberkanten, Passwortfelder, Scroll-Rate, Vollbildstatus, Reader-Apps und Benachrichtigungs-Impulse. Es werden niemals Texte gespeichert oder übertragen.</string>
+    <string name="accessibility_service_description">Erkennt Tastatur- &amp; Textfeld-Oberkanten, Passwortfelder, Scroll-Rate, Vollbildstatus, die geöffnete App und Benachrichtigungs-Impulse. Es werden keine Texte und keine Beschriftungen gelesen.</string>
 
     <string name="tile_label">Pixel-Pet</string>
     <string name="tile_state_active">Aktiv</string>

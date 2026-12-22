@@ -187,6 +187,12 @@ aus und hält die Engine-Uhr an (`FreezableClock`; der Engine immer `petClock.no
 dasselbe Fenster, daher zählt dort nur `isKeyguardLocked`; 700 ms Schonfrist beim Entsperren (`ShadeTracker`). Vollbild
 endet nur durch einen sichtbaren Balken, nicht durch Lautstärke oder Pop-ups. Tests: `SystemWindowsTest` (4).
 
+Audit Punkt 14 (22.12.2026): Wetter höchstens ein Versuch pro Stunde (`WeatherFetchPolicy`; Zeitpunkt wird vor der Abfrage
+gespeichert, gilt auch nach Fehler, Neustart, Ortswechsel), nur bei Display an, Koordinaten auf 0,1° gerundet, neutraler
+User-Agent; Ort speichern schaltet das Wetter nicht mehr ein. Keine Klick-Ereignisse und keine Beschriftungen mehr:
+Kopieren wird nur noch an einem eigenen Zwischenablage-Fenster des Systems erkannt, Einfügen nur danach.
+Schalter „Mikrofon-Erkennung“ (`mic_recording_enabled`); aus oder pausiert ist der Monitor abgemeldet.
+
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
 ### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts) – ✅ umgesetzt
