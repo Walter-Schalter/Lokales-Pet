@@ -30,6 +30,8 @@ enum class RoomFurniture(
     val faded: Boolean = false,
     /** Stretches over the whole room when the room spreads out (balcony railing). */
     val spans: Boolean = false,
+    /** Only there for some weeks: not part of the composition and never upgraded (saved upgrade steps stay valid). */
+    val seasonal: Boolean = false,
 ) {
     // Living room: sofa = anchor on a rug, floor lamp behind its arm, side table with the treasure jar next to it,
     // TV on a low board across the room (left), facing the couch.
@@ -41,6 +43,8 @@ enum class RoomFurniture(
     JAR(PetRoom.LIVING, 10, 22, surfacePx = 12),
     LIVING_RUG(PetRoom.LIVING, 54, 2, kind = FurnitureKind.DECOR),
     PICTURE(PetRoom.LIVING, 12, 7, kind = FurnitureKind.DECOR),
+    /** 1 December – 6 January, stands behind the gap between TV and floor lamp ([RoomLayout.withChristmasTree]). */
+    CHRISTMAS_TREE(PetRoom.LIVING, 13, 26, seasonal = true),
 
     // Bedroom: bed = anchor on a rug, nightstand with lamp at its head, tall wardrobe, window above the bed.
     BED(PetRoom.BEDROOM, 48, 16, surfacePx = 10),
@@ -91,7 +95,8 @@ enum class RoomFurniture(
         fun levelFor(piece: RoomFurniture, upgradeSteps: Int): Int =
             UPGRADE_ORDER.take(upgradeSteps.coerceIn(0, MAX_UPGRADE_STEPS)).count { it == piece }.coerceAtMost(MAX_LEVEL)
 
-        fun of(room: PetRoom): List<RoomFurniture> = entries.filter { it.room == room }
+        /** Permanent furniture of [room] (without seasonal pieces). */
+        fun of(room: PetRoom): List<RoomFurniture> = entries.filter { it.room == room && !it.seasonal }
     }
 }
 
@@ -234,6 +239,20 @@ object RoomLayout {
             PlacedFurniture(slot.piece, x, unit, slot.dy, width)
         }
         return RoomPlacement(unit, out)
+    }
+
+    /**
+     * Adds the Christmas tree to a placed living room: centred between the TV and the floor lamp, behind everything
+     * (in a compact room its lower branches disappear a little behind both). Nothing moves, shrinks or drops out
+     * for it; when notifications leave no space ([limitX]) there is simply no tree.
+     */
+    fun withChristmasTree(living: RoomPlacement, limitX: Float): RoomPlacement {
+        val tree = RoomFurniture.CHRISTMAS_TREE
+        val lamp = living.pieces.firstOrNull { it.piece == RoomFurniture.FLOOR_LAMP } ?: return living
+        val from = living.pieces.firstOrNull { it.piece == RoomFurniture.TV_LOWBOARD }?.right ?: limitX
+        val x = (from + lamp.x - tree.widthPx * living.unit) / 2f
+        if (x < limitX) return living
+        return living.copy(pieces = listOf(PlacedFurniture(tree, x, living.unit)) + living.pieces)
     }
 }
 

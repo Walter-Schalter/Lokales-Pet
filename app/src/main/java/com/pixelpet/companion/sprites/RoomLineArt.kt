@@ -25,6 +25,7 @@ object RoomLineArt {
         RoomFurniture.FLOOR_LAMP to "Y",
         RoomFurniture.PICTURE to "LYI",
         RoomFurniture.JAR to "I",
+        RoomFurniture.CHRISTMAS_TREE to "LR",
         RoomFurniture.SOFA to "L",
         RoomFurniture.BED to "B",
         RoomFurniture.WINDOW to "I",

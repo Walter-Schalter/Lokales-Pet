@@ -9,6 +9,7 @@ import com.pixelpet.companion.behaviors.MiniVisitorController
 import com.pixelpet.companion.behaviors.PortalBehavior
 import com.pixelpet.companion.behaviors.RoomBehaviors
 import com.pixelpet.companion.behaviors.RoutineBehaviors
+import com.pixelpet.companion.behaviors.SeasonalBehaviors
 import com.pixelpet.companion.behaviors.SmallWinBehaviors
 import com.pixelpet.companion.behaviors.TiltBallController
 import com.pixelpet.companion.behaviors.ZoneBehaviors
@@ -68,6 +69,8 @@ class PetEngine(
     private val wins = SmallWinTracker()
     /** Uptime of the last screen-on: right after it the unlock (not the idle loop) gets a pending win. */
     private var screenOnAtMs = 0L
+    private var fireworks: FireworkShow? = null
+    private var fireworksShownYear = 0
 
     /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
     private var routineMorningGreetingUntilMs = 0L
@@ -1228,6 +1231,14 @@ class PetEngine(
                 evaluateState(now)
             }
 
+            PetQuickCommand.TestFireworks -> {
+                if (isPasswordFocused || isFullscreenHiddenNow()) return
+                cancelPortalTransition()
+                activeReaction = null
+                startFireworks(now)
+                evaluateState(now)
+            }
+
             is PetQuickCommand.TestZoneCrossing -> {
                 if (!geometry.hasHomeZone() || !canStartPortalTransition() || zoneCrossingTo != null) {
                     triggerEmote(PetEmote.QUESTION, now, 1_500L)
@@ -1580,6 +1591,7 @@ class PetEngine(
             updateGaze(nowMs)
             updateKeyboardStamina(nowMs)
             maybeCheckHydrationReminder(nowMs)
+            maybeStartNewYearFireworks(nowMs)
             evaluateState(nowMs)
         }
         return currentSnapshot(nowMs)
@@ -1734,12 +1746,50 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
-        val snap = seated(buildSnapshot(nowMs))
+        val snap = animatedForFireworks(seated(buildSnapshot(nowMs)))
         // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
         // pet off the hole; everything else is pushed beside the hole.
         if (snap.cameraClip != null) return snap
         val safeX = geometry.keepOffCameraHoleX(snap.xPx, snap.yPx)
         return if (safeX == snap.xPx) snap else snap.copy(xPx = safeX)
+    }
+
+    /** The fireworks also move while the pet itself rests or sleeps. */
+    private fun animatedForFireworks(snap: PetRenderSnapshot): PetRenderSnapshot = when {
+        snap.zoneOverlay.fireworks == null || snap.loopMode == LoopMode.MOVING_60_FPS -> snap
+        else -> snap.copy(
+            loopMode = LoopMode.STATIONARY_LOW_FPS,
+            frameIntervalMs = minOf(snap.frameIntervalMs, FireworkShow.FRAME_MS)
+        )
+    }
+
+    /** Once a year in the first minutes after midnight; hidden (password, full screen, open shade) it waits or lapses. */
+    private fun maybeStartNewYearFireworks(nowMs: Long) {
+        fireworks?.let { if (it.isOver(nowMs)) fireworks = null }
+        val today = dateProvider()
+        if (today.year == fireworksShownYear) return
+        val (hour, minute) = timeOfDayProvider()
+        if (!SeasonAndHolidayResolver.isNewYearFireworksTime(today, hour, minute)) return
+        if (isPasswordFocused || isFullscreenHiddenNow()) return
+        fireworksShownYear = today.year
+        startFireworks(nowMs)
+    }
+
+    /** Rockets in the zone the pet is in; it waves its sparkler unless it is busy with the user or naps on purpose. */
+    private fun startFireworks(nowMs: Long) {
+        fireworks = FireworkShow(
+            startedAtMs = nowMs,
+            leftPx = minStatusBarZoneX(),
+            rightPx = maxStatusBarZoneX() + petSizePx,
+            floorYPx = statusBarFloorY(),
+            unitPx = roomUnit()
+        )
+        val busy = (activeReaction != null && nowMs < reactionEndsAtMs) || micRecording || zeroG.isActive || tiltBall.isActive ||
+            callAudioState == CallAudioState.RINGING || callAudioState == CallAudioState.IN_CALL
+        if (busy || !canRunHomebaseTrigger(nowMs)) return
+        director.getBehaviorById(SeasonalBehaviors.NEW_YEAR_SPARKLER, nowMs, respectCooldown = false)?.let {
+            startReaction(it, nowMs, resetQuietTimer = false)
+        }
     }
 
     /** Seat used by [snap] right now: a furniture behaviour at its seat, or sleeping in the bed. */
@@ -2682,7 +2732,8 @@ class PetEngine(
             portalFlashAtCamera = portalFlash,
             dustPuffs = currentDustOverlayList(nowMs),
             ball = zoneBall,
-            room = buildRoomSnapshot(nowMs)
+            room = buildRoomSnapshot(nowMs),
+            fireworks = fireworks?.takeUnless { it.isOver(nowMs) }?.frame(nowMs)
         )
     }
 
@@ -2711,6 +2762,8 @@ class PetEngine(
         if (snapshot.loopMode != LoopMode.STOPPED_0_FPS) return null
 
         val delays = mutableListOf<Long>()
+        // New Year's Eve: even a sleeping pet's loop is awake at midnight.
+        timeOfDayProvider().let { (h, m) -> SeasonAndHolidayResolver.newYearWakeDelayMs(dateProvider(), h, m) }?.let(delays::add)
         if (nowMs < transientEmoteEndsAtMs) {
             delays.add((transientEmoteEndsAtMs - nowMs).coerceAtLeast(60L))
         }
@@ -3848,7 +3901,8 @@ class PetEngine(
         }
         // Point 7: room activities happen at their piece of furniture.
         furnitureFor(def.id)?.let(::furnitureStandX)?.let { spotX ->
-            startBehaviorAt(def, spotX, if (spotX < currentX) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
+            val faceLeft = spotX < currentX || def.id == SeasonalBehaviors.CHRISTMAS_TREE_GIFT
+            startBehaviorAt(def, spotX, if (faceLeft) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
             return
         }
 
@@ -4677,7 +4731,12 @@ class PetEngine(
     private fun roomUnit(): Float = petSizePx / 24f
 
     /** The status bar is the upper limit for furniture: from the floor up to the screen top (minus 1 dp air). */
-    private fun roomLayout(room: PetRoom): RoomPlacement = RoomLayout.place(
+    private fun roomLayout(room: PetRoom): RoomPlacement = permanentRoomLayout(room).let {
+        val tree = room == PetRoom.LIVING && SeasonAndHolidayResolver.isChristmasTreeSeason(dateProvider())
+        if (tree) RoomLayout.withChristmasTree(it, geometry.homeZoneMinX()) else it
+    }
+
+    private fun permanentRoomLayout(room: PetRoom): RoomPlacement = RoomLayout.place(
         room = room,
         stripStart = geometry.homeZoneBaseMinX(),
         stripEnd = geometry.homeZoneMaxX() + petSizePx,
@@ -4690,7 +4749,9 @@ class PetEngine(
     private fun furnitureStandX(piece: RoomFurniture): Float? {
         if (!roomsActive() || currentZone != PetZone.HOME || piece.room != currentRoom) return null
         val placed = roomLayout(currentRoom).pieces.firstOrNull { it.piece == piece } ?: return null
-        return (placed.centerX - petSizePx / 2f).coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+        // The tree is narrower than the pet: stand to the right of it instead of in front.
+        val x = if (piece == RoomFurniture.CHRISTMAS_TREE) placed.right - 3f * placed.unit else placed.centerX - petSizePx / 2f
+        return x.coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
     }
 
     private fun seatPlacement(seat: FurnitureSeat): PlacedFurniture? {
@@ -4936,6 +4997,9 @@ class PetEngine(
         RoomBehaviors.NIGHT_LIGHT_ON -> nightLightOnAtMs == 0L
         RoomBehaviors.OVEN_ON -> ovenOnUntilMs == 0L
         RoomBehaviors.KITCHEN_FRIDGE -> fridgeOpenUntilMs == 0L
+        // Never two trees at once: presents under the big one when it is in view, otherwise the mini tree in the hand.
+        SeasonalBehaviors.CHRISTMAS_TREE_GIFT -> furnitureStandX(RoomFurniture.CHRISTMAS_TREE) != null
+        SeasonalBehaviors.CHRISTMAS_HAND_TREE -> furnitureStandX(RoomFurniture.CHRISTMAS_TREE) == null
         else -> true
     }
 
@@ -5021,6 +5085,7 @@ class PetEngine(
         RoomBehaviors.FRIDGE_CLOSE -> RoomFurniture.FRIDGE
         RoomBehaviors.NIGHT_LIGHT_ON -> RoomFurniture.NIGHT_LAMP
         RoomBehaviors.BALCONY_SMOKE -> RoomFurniture.RAILING
+        SeasonalBehaviors.CHRISTMAS_TREE_GIFT -> RoomFurniture.CHRISTMAS_TREE
         else -> null
     }
 
@@ -5099,7 +5164,9 @@ class PetEngine(
             idleAlpha = (settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100),
             lampLevel = lampLevel,
             nightLightRed = nightLightRed,
-            ovenOn = ovenOn
+            ovenOn = ovenOn,
+            // Slow and never a reason to render: while the pet sleeps the lights simply stay as they are.
+            treeLights = if (furniture.any { it.piece == RoomFurniture.CHRISTMAS_TREE }) ((nowMs / 2_000L) % 2L).toInt() else 0
         )
     }
 

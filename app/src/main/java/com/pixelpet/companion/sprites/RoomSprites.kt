@@ -51,6 +51,7 @@ object RoomSprites {
             RoomFurniture.JAR -> jar(g, level)
             RoomFurniture.LIVING_RUG -> rug(g, level, 'O')
             RoomFurniture.PICTURE -> picture(g, level)
+            RoomFurniture.CHRISTMAS_TREE -> christmasTree(g)
             RoomFurniture.BED -> bed(g, level)
             RoomFurniture.NIGHT_LAMP -> nightLamp(g, level)
             RoomFurniture.WARDROBE -> wardrobe(g, level)
@@ -144,6 +145,25 @@ object RoomSprites {
         g.fill(1, 1, 10, 2, 'L'); g.fill(3, 3, 4, 1, 'L'); g.px(8, 4, 'Y')
         if (level >= 2) g.px(9, 4, 'Y')
     }
+
+    /** Three tiers of branches in a pot, star on top. */
+    private fun christmasTree(g: Grid) {
+        g.box(4, 0, 5, 3, 'R')
+        g.px(6, 3, 'd')
+        TREE_HALF_WIDTHS.forEachIndexed { i, half -> g.hline(6 - half, 4 + i, 2 * half + 1, 'L') }
+        TREE_STAR.forEach { (x, y) -> g.px(x, y, 'Y') }
+    }
+
+    private val TREE_HALF_WIDTHS = intArrayOf(6, 6, 5, 5, 4, 4, 3, 5, 5, 4, 4, 3, 2, 4, 3, 3, 2, 1, 1)
+
+    /** Star cells (x, y from the floor); drawn yellow by the overlay. */
+    val TREE_STAR: List<Pair<Int, Int>> = listOf(6 to 23, 5 to 24, 6 to 24, 7 to 24, 6 to 25)
+
+    /** Fairy lights on the tree; the overlay lights up every other one in turns. */
+    val TREE_LIGHTS: List<Pixel> = listOf(
+        Pixel(3, 5, 'R'), Pixel(9, 6, 'I'), Pixel(6, 8, 'Y'), Pixel(4, 12, 'I'), Pixel(8, 13, 'R'),
+        Pixel(6, 15, 'Y'), Pixel(4, 17, 'R'), Pixel(7, 19, 'I'), Pixel(6, 21, 'Y'),
+    )
 
     // ------------------------------------------------------------------ bedroom
 

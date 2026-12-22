@@ -46,7 +46,7 @@ class BehaviorDirectorTest {
         assertEquals(2, AppContextBehaviors.MESSENGER_VARIANTS.size)
 
         assertEquals(4, SeasonalBehaviors.SEASONAL_VARIANTS.size)
-        assertEquals(8, SeasonalBehaviors.HOLIDAY_VARIANTS.size)
+        assertEquals(9, SeasonalBehaviors.HOLIDAY_VARIANTS.size)
         assertEquals(28, ActiveRoommateBehaviors.ALL.size)
         ActiveRoommateBehaviors.ALL.forEach { def ->
             assertNotNull("ActiveRoommate behavior ${def.id} must be registered", BehaviorRegistry.get(def.id))

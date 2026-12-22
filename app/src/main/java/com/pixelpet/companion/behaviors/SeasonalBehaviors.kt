@@ -14,6 +14,12 @@ import com.pixelpet.companion.engine.Season
  */
 object SeasonalBehaviors {
 
+    /** Present and mini tree in the hand; only while the big tree is not in view. */
+    const val CHRISTMAS_HAND_TREE = "holiday_christmas_tree"
+    /** Unwrapping a present next to the big tree in the living room. */
+    const val CHRISTMAS_TREE_GIFT = "holiday_christmas_tree_gift"
+    const val NEW_YEAR_SPARKLER = "holiday_new_year_sparkler"
+
     private fun kf(
         pose: PetPose,
         emotion: PetEmotion,
@@ -114,7 +120,7 @@ object SeasonalBehaviors {
             )
         ),
         BehaviorDefinition(
-            id = "holiday_christmas_tree",
+            id = CHRISTMAS_HAND_TREE,
             category = BehaviorCategory.HOLIDAY,
             targetState = PetState.SEASONAL_EVENT,
             minDurationMs = 7_500L,
@@ -129,7 +135,23 @@ object SeasonalBehaviors {
             )
         ),
         BehaviorDefinition(
-            id = "holiday_new_year_sparkler",
+            id = CHRISTMAS_TREE_GIFT,
+            category = BehaviorCategory.HOLIDAY,
+            targetState = PetState.SEASONAL_EVENT,
+            minDurationMs = 7_500L,
+            maxDurationMs = 11_000L,
+            cooldownMs = 35_000L,
+            weight = 2.8,
+            frameIntervalMs = 240L,
+            allowedHoliday = Holiday.CHRISTMAS,
+            keyframes = listOf(
+                kf(PetPose.SIT, PetEmotion.HAPPY, prop = PetProp.CHRISTMAS_GIFT, durationMs = 720L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.EXCITED, prop = PetProp.CHRISTMAS_GIFT, durationMs = 360L),
+                kf(PetPose.SIT, PetEmotion.BLUSH, prop = PetProp.CHRISTMAS_GIFT, durationMs = 720L)
+            )
+        ),
+        BehaviorDefinition(
+            id = NEW_YEAR_SPARKLER,
             category = BehaviorCategory.HOLIDAY,
             targetState = PetState.SEASONAL_EVENT,
             minDurationMs = 7_000L,

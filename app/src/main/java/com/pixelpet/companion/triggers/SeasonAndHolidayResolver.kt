@@ -79,6 +79,21 @@ object SeasonAndHolidayResolver {
         }
     }
 
+    /** The Christmas tree stands in the living room from 1 December to 6 January. */
+    fun isChristmasTreeSeason(date: LocalDate): Boolean =
+        date.monthValue == 12 || (date.monthValue == 1 && date.dayOfMonth <= 6)
+
+    /** First minutes of the new year: a bit of slack for a phone that is switched on just after midnight. */
+    fun isNewYearFireworksTime(date: LocalDate, hour: Int, minute: Int): Boolean =
+        date.monthValue == 1 && date.dayOfMonth == 1 && hour == 0 && minute < 5
+
+    /** On New Year's Eve: how long a stopped render loop may rest; looks every second in the last minute. Else null. */
+    fun newYearWakeDelayMs(date: LocalDate, hour: Int, minute: Int): Long? {
+        if (date.monthValue != 12 || date.dayOfMonth != 31) return null
+        val minutesUntilLast = 23 * 60 + 59 - (hour * 60 + minute)
+        return if (minutesUntilLast <= 0) 1_000L else minutesUntilLast * 60_000L
+    }
+
     /**
      * Picks the outfit for a given day and slot (0 = morning/first unlock, 1 = afternoon).
      * Special holidays immediately override normal daily/seasonal rotation.

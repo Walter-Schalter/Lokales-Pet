@@ -43,6 +43,7 @@ Package: `com.pixelpet.companion`, minSdk 26, target/compileSdk 37, Java 17.
 | Kleine Erfolge (Punkt 6: Wecker sofort aus, Pause nach langem Scrollen) | Logik `engine/SmallWins.kt` (`SmallWinTracker`, `SmallWin`), Engine `PetEngine.maybeCelebrate` (Wecker: Priorität 9a-2 vor dem Schlafen + beim Entsperren; Pause: `UnlockPresent`), Verhalten `behaviors/SmallWinBehaviors.kt`, Wecker-Start `WorldSignal.AlarmAlertPulse` → `TriggerEvent.AlarmAlertShown` (aus `PetAccessibilityService`), Testlauf `PetQuickCommand.TestSmallWin` |
 | Möbel-Stil E (Strich + Akzente + Lichtschein) & Möbel-Interaktionen (Lampe, Ofen, Kühlschrank, Nachtlicht, Zudecken, Buch, Zigarette) | Pixel `sprites/RoomLineArt.kt` (`ACCENTS` je Möbel, `OPEN_ACCENTS`, Farben `LINE`/`INNER`/`FILL`), Zeichnen `StatusBarZoneOverlayView.drawRoom` (Lichtschein `drawGlow`, Ofenfenster, Nachtlicht-Farbe, `drawBlanket`), Zustand `PetEngine.updateRoomInteractions` (Schaltmoment `RoomBehaviors.SWITCH_AT_MS`), Aufgaben `PetEngine.maybeRoomChore` (Kühlschrank zu, Essen raus; `BehaviorRooms.CHORES`), Vorbedingungen `interactionAllows`, Verhalten `RoomBehaviors.INTERACTIONS` + `TABLE_READ`, Zudecken `FurnitureSeat.tucked`/`TUCK_COVER_PET_PX` → `ZoneRoomSnapshot.blanket`, Prop `CIGARETTE_A/B` (`IdleActivitySprites`), Testlauf „Möbel: …“, Tests `RoomInteractionsTest` |
 | Möbel benutzen (sitzen/liegen/TV/Bett-Schlaf) & Möbelfarben | Sitzplätze `engine/Rooms.kt` (`FurnitureSeat`, `FurnitureSeats` = Verhalten → Sitz, `place` = Anheben/Verdecken, `SLEEP` = Bett, `TV_BEHAVIORS`), Verhalten `RoomBehaviors.SEAT_BEHAVIORS`, Engine `PetEngine.seated`/`activeSeat`/`seatStandX`/`prepareBedSleep` (Schlaf 9b + Nickerchen Priorität 2), Verdecken `PetRenderSnapshot.seatClip` → `PetView` (`hiddenBelowRect`), Farben `sprites/RoomPalette.kt` (gedämpft, Kleinbuchstabe = dunklere Kante, kein Schwarz), TV-Flimmern `StatusBarZoneOverlayView`, Testlauf `PetQuickCommand.TestSeat` |
+| Weihnachtsbaum & Silvester-Feuerwerk (nur über das Datum) | Zeiträume `SeasonAndHolidayResolver.isChristmasTreeSeason`/`isNewYearFireworksTime`/`newYearWakeDelayMs`, Baum `RoomFurniture.CHRISTMAS_TREE` (`seasonal`), Platz `RoomLayout.withChristmasTree`, Pixel/Lichter `RoomSprites.TREE_LIGHTS`, Feuerwerk `engine/Fireworks.kt` (`FireworkShow`), Engine `PetEngine.maybeStartNewYearFireworks`/`startFireworks`, Verhalten `behaviors/SeasonalBehaviors.kt`, Testlauf `PetQuickCommand.TestFireworks`, Tests `ChristmasAndNewYearTest` |
 | Effekte in der Zone (Wetter, Ball …) | `ui/StatusBarZoneOverlayView.kt` (+ `ZoneOverlaySnapshot` in `engine/PetState.kt`) |
 | Render-Loop/FPS/Akku | `service/PetOverlayService.kt` (`scheduleLoopForSnapshot`, `LoopMode`) |
 | Autostart nach Neustart/Update | `service/PetAutoStart.kt` (`shouldStart`, `PetAutoStartReceiver`), Aufruf auch in `PetAccessibilityService.onServiceConnected` |
@@ -192,6 +193,13 @@ gespeichert, gilt auch nach Fehler, Neustart, Ortswechsel), nur bei Display an, 
 User-Agent; Ort speichern schaltet das Wetter nicht mehr ein. Keine Klick-Ereignisse und keine Beschriftungen mehr:
 Kopieren wird nur noch an einem eigenen Zwischenablage-Fenster des Systems erkannt, Einfügen nur danach.
 Schalter „Mikrofon-Erkennung“ (`mic_recording_enabled`); aus oder pausiert ist der Monitor abgemeldet.
+
+Weihnachten und Silvester (22.12.2026, Idee 1 aus `docs/pet-ideen.md`): 1.12.–6.1. steht im Wohnzimmer ein Baum zwischen
+TV und Stehlampe, hinter allem. Er ist `seasonal`: nicht in `RoomCompositions`, kein Upgrade, verschiebt und verdrängt nichts;
+ohne Platz (Benachrichtigungs-Icons) fehlt er. Lichter wechseln alle 2 s, wecken aber nie den Render-Loop. 24.–26.12.: Geschenk
+neben dem Baum (`holiday_christmas_tree_gift`), der Mini-Baum in der Hand nur, wenn der große nicht zu sehen ist
+(`interactionAllows`). Feuerwerk einmal zwischen 00:00 und 00:05 am 1.1., 16 s, nur bei Display an, in der Zone des Pets, auch
+über dem schlafenden Pet (`animatedForFireworks`); dazu die vorhandene Wunderkerze, außer bei Nickerchen, Anruf, Tastatur.
 
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 

@@ -206,6 +206,7 @@ class CalibrationSection(
             ctx.getString(R.string.calibration_test_routine_evening),
             ctx.getString(R.string.calibration_test_win_alarm),
             ctx.getString(R.string.calibration_test_win_break),
+            ctx.getString(R.string.calibration_test_fireworks),
             ctx.getString(R.string.calibration_test_routine_learned)
         )
         MaterialAlertDialogBuilder(ctx)
@@ -231,6 +232,7 @@ class CalibrationSection(
                         3 -> runTest(label, PetQuickCommand.TestRoutine(evening = true))
                         4 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.ALARM_UP_RIGHT_AWAY))
                         5 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.BREAK_AFTER_LONG_SCROLL))
+                        6 -> runTest(label, PetQuickCommand.TestFireworks)
                         else -> showLearnedRoutine()
                     }
                 }
@@ -275,6 +277,7 @@ class CalibrationSection(
             BehaviorRooms.ROOM_TABLE_SIT to "Am Tisch essen",
             BehaviorRooms.ROOM_DECKCHAIR_LIE to "Liegestuhl",
             BehaviorRooms.ROOM_LAMP_ADJUST to "Stehlampe dimmen/heller",
+            com.pixelpet.companion.behaviors.SeasonalBehaviors.CHRISTMAS_TREE_GIFT to "Geschenk am Weihnachtsbaum",
             BehaviorRooms.ROOM_OVEN_ON to "Backofen an (20 s, dann Essen raus)",
             BehaviorRooms.ROOM_KITCHEN_FRIDGE to "Kühlschrank auf (20 s, dann zu)",
             BehaviorRooms.ROOM_TABLE_READ to "Am Tisch Buch lesen",

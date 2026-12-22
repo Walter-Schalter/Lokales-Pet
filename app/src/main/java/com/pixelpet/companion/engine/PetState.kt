@@ -788,7 +788,9 @@ data class ZoneRoomSnapshot(
     /** Oven is baking: a small orange light glows in the oven window. */
     val ovenOn: Boolean = false,
     /** The pet lies tucked in under the blue blanket (bed): drawn over its lower body. */
-    val blanket: ZoneBlanket? = null
+    val blanket: ZoneBlanket? = null,
+    /** Christmas tree: which half of the fairy lights is bright (0/1), changes slowly. */
+    val treeLights: Int = 0
 )
 
 /** Raised part of the bed blanket over the tucked-in pet, screen px; [topY] = upper edge. */
@@ -831,7 +833,9 @@ data class ZoneOverlaySnapshot(
     val door: ZoneDoor? = null,
     val glowEyes: ZoneGlowEyes? = null,
     /** The room shown in the home zone (point 7): furniture, treasure jar, room door, balcony sky. */
-    val room: ZoneRoomSnapshot? = null
+    val room: ZoneRoomSnapshot? = null,
+    /** New Year fireworks: rockets in the air right now (empty between two rockets), null = no show. */
+    val fireworks: List<ZoneFirework>? = null
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -845,7 +849,8 @@ data class ZoneOverlaySnapshot(
             ball != null ||
             door != null ||
             glowEyes != null ||
-            room != null
+            room != null ||
+            fireworks != null
 }
 
 /**
@@ -952,6 +957,8 @@ sealed interface PetQuickCommand {
     data class TestRoutine(val evening: Boolean) : PetQuickCommand
     /** Test run for point 6: play the celebration for [win] right away. */
     data class TestSmallWin(val win: SmallWin) : PetQuickCommand
+    /** Test run: the New Year fireworks right now. */
+    data object TestFireworks : PetQuickCommand
 }
 
 /**

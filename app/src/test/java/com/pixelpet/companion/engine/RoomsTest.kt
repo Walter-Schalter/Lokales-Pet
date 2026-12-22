@@ -30,7 +30,7 @@ class RoomsTest {
                 assertTrue("$piece L$level bottom row", rows.last().any { it != '.' })
                 assertTrue("$piece L$level top row", rows.first().any { it != '.' })
             }
-            assertTrue("$piece gets nicer", RoomSprites.rows(piece, 0) != RoomSprites.rows(piece, 2))
+            if (!piece.seasonal) assertTrue("$piece gets nicer", RoomSprites.rows(piece, 0) != RoomSprites.rows(piece, 2))
         }
         val open = RoomSprites.rows(RoomFurniture.FRIDGE, 0, open = true)
         assertEquals(RoomFurniture.FRIDGE.heightPx, open.size)
@@ -108,12 +108,14 @@ class RoomsTest {
     @Test
     fun upgradesReachEveryPieceOneLevelAtATime() {
         val steps = RoomFurniture.MAX_UPGRADE_STEPS
-        for (piece in RoomFurniture.entries) {
+        val permanent = RoomFurniture.entries.filter { !it.seasonal }
+        assertEquals("saved upgrade steps keep their meaning", 48, steps)
+        for (piece in permanent) {
             assertEquals(0, RoomFurniture.levelFor(piece, 0))
             assertEquals(RoomFurniture.MAX_LEVEL, RoomFurniture.levelFor(piece, steps))
         }
-        val half = RoomFurniture.entries.size
-        RoomFurniture.entries.forEach { assertEquals(1, RoomFurniture.levelFor(it, half)) }
+        val half = permanent.size
+        permanent.forEach { assertEquals(1, RoomFurniture.levelFor(it, half)) }
         // the first upgrades go to the anchors, one room after another
         val firstFive = (1..5).map { RoomFurniture.pieceForStep(it)!! }
         assertEquals(PetRoom.entries.toSet(), firstFive.map { it.room }.toSet())

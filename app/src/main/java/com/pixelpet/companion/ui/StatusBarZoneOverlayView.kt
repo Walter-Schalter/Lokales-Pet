@@ -16,6 +16,7 @@ import com.pixelpet.companion.engine.HomeItemKind
 import com.pixelpet.companion.engine.RoomDoorAnimator
 import com.pixelpet.companion.engine.RoomFurniture
 import com.pixelpet.companion.engine.RoomSky
+import com.pixelpet.companion.engine.ZoneFirework
 import com.pixelpet.companion.engine.ZoneRoomDoor
 import com.pixelpet.companion.engine.ZoneRoomSnapshot
 import com.pixelpet.companion.sprites.HomeItemSprites
@@ -30,6 +31,7 @@ private const val FADED_BACKDROP_ALPHA = 95
 private val GLOW_RADII = floatArrayOf(13f, 9f, 5f)
 private val GLOW_RADII_SMALL = floatArrayOf(8f, 5.5f, 3f)
 private val GLOW_ALPHAS = intArrayOf(24, 30, 38)
+private val FIREWORK_COLORS = intArrayOf(PetPalette.WARM_RED, PetPalette.ICE_BLUE, PetPalette.WARM_ORANGE, PetPalette.SAGE_GREEN)
 /** Floor lamp glow per brightness level 0 … 3. */
 private val LAMP_GLOW = floatArrayOf(0f, 0.55f, 1f, 1.5f)
 
@@ -129,6 +131,9 @@ class StatusBarZoneOverlayView(
 
         // 0. The room in the home zone (point 7): sky, furniture, treasure jar, room door – behind everything.
         zoneOverlay.room?.let { drawRoom(canvas, it) }
+
+        // 0b. New Year fireworks above the furniture, behind the pet.
+        zoneOverlay.fireworks?.forEach { drawFirework(canvas, it, px) }
 
         // 1. Portal flash at camera lens edge
         if (zoneOverlay.portalFlashAtCamera) {
@@ -519,6 +524,18 @@ class StatusBarZoneOverlayView(
                     }
                 }
             }
+            if (f.piece == RoomFurniture.CHRISTMAS_TREE) {
+                fun cell(dx: Int, dy: Int, color: Int) {
+                    pixelPaint.color = withAlpha(color, useAlpha)
+                    val bottom = floor - (dy + f.dy) * u
+                    canvas.drawRect(f.x + dx * u, bottom - u, f.x + (dx + 1) * u, bottom, pixelPaint)
+                }
+                RoomSprites.TREE_STAR.forEach { (dx, dy) -> cell(dx, dy, PetPalette.HONEY_YELLOW) }
+                RoomSprites.TREE_LIGHTS.forEachIndexed { i, p ->
+                    val lit = i % 2 == room.treeLights
+                    cell(p.dx, p.dyFromFloor, RoomLineArt.mix(PetPalette.charToColor(p.ch), 0xFF121214.toInt(), if (lit) 0f else 0.55f))
+                }
+            }
             if (f.open && f.piece == RoomFurniture.TV_LOWBOARD) {
                 // TV is on: the picture changes now and then (soft flicker of the lit screen).
                 val phase = (room.tick / 5) % 4
@@ -559,6 +576,33 @@ class StatusBarZoneOverlayView(
         }
 
         room.door?.let { drawRoomDoor(canvas, it) }
+    }
+
+    /** Rising: a bright dot with a short tail. Burst: pixels flying apart in two rings, fading out. */
+    private fun drawFirework(canvas: Canvas, f: ZoneFirework, px: Float) {
+        val color = FIREWORK_COLORS[f.colorIndex % FIREWORK_COLORS.size]
+        val half = px / 2f
+        fun dot(x: Float, y: Float, c: Int, alpha: Int) {
+            pixelPaint.color = withAlpha(c, alpha)
+            canvas.drawRect(x - half, y - half, x + half, y + half, pixelPaint)
+        }
+        if (f.burst <= 0f) {
+            dot(f.xPx, f.yPx, PetPalette.HONEY_YELLOW, 255)
+            if (f.yPx + 2f * px < petFloorYPx) dot(f.xPx, f.yPx + px, color, 150)
+            return
+        }
+        val spread = 1f - (1f - f.burst) * (1f - f.burst)
+        val alpha = ((1f - f.burst) * 1.6f * 255f).roundToInt().coerceIn(0, 255)
+        for (i in 0 until 12) {
+            val angle = i * (Math.PI / 6.0)
+            val r = (f.radiusPx - half) * spread * (if (i % 2 == 0) 1f else 0.6f)
+            dot(
+                f.xPx + (kotlin.math.cos(angle) * r).toFloat(),
+                f.yPx + (kotlin.math.sin(angle) * r).toFloat(),
+                if (i % 2 == 0) color else PetPalette.HONEY_YELLOW,
+                alpha
+            )
+        }
     }
 
     private fun nightLightColor(room: ZoneRoomSnapshot): Int =

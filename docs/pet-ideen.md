@@ -28,7 +28,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 
 | Nr. | Idee | Aufwand | Status |
 |---|---|---|---|
-| 1 | Weihnachten und Silvester | S | 💡 |
+| 1 | Weihnachten und Silvester | S | 🎉 |
 | 2 | Kamera als Teil der Welt | M | 💡 |
 | 3 | Ausflug zur Tastatur | L | 💡 |
 | 4 | Fotoalbum | M | 💡 |
@@ -46,6 +46,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 - Weihnachtsbaum im Wohnzimmer, etwa vom 1. Dezember bis 6. Januar.
 - Kleines Feuerwerk an Silvester um Mitternacht, wenn das Display an ist.
 - Läuft nur über das Datum, danach verschwindet alles von selbst.
+- **Umgesetzt (22.12.2026):** Baum zwischen Fernseher und Stehlampe, Geschenk am Baum vom 24. bis 26. Dezember, Feuerwerk mit Wunderkerze.
 
 ### 2. Kamera als Teil der Welt
 
