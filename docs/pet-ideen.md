@@ -1,0 +1,115 @@
+# Pet-Ideen
+
+Sammelstelle für alles, was nach der Prüfliste (`docs/pet-audit.md`) kommen kann.
+Hier stehen Ideen, keine Aufträge: Umgesetzt wird nur, was ausdrücklich freigegeben ist.
+
+**Status:** 💡 Idee · ✅ freigegeben · 🔨 in Arbeit · 🎉 fertig · ❌ verworfen
+**Aufwand (grob geschätzt):** S = klein · M = mittel · L = groß · XL = eigenes Projekt
+
+## Grundregeln für jede Idee
+
+- Begleiter, kein Tamagotchi: keine Pflichten, kein Hunger, keine Schuldgefühle.
+- Gelerntes und Erinnerungen bleiben auf dem Handy. Nur das Wetter darf ins Internet.
+- Benachrichtigungen: nur Paketnamen nutzen, nie Inhalte lesen.
+- Es stört nie: keine Taps abfangen, keinen Text und keine Knöpfe verdecken.
+- Besonderes passiert selten, damit es besonders bleibt.
+- Akku zuerst: keine Animation bei ausgeschaltetem Display.
+
+## Vorher noch offen
+
+Aus der Prüfliste, in dieser Reihenfolge:
+
+1. Punkte 5, 12 und 14: Datenschutz, Leiste und Sperrbildschirm, Wetter
+2. Punkt 15: Code aufräumen, damit neue Aktivitäten leichter werden
+3. Punkt 10: mehr los links
+4. Punkt 11: Alltag lernen
+
+## Übersicht
+
+| Nr. | Idee | Aufwand | Status |
+|---|---|---|---|
+| 1 | Weihnachten und Silvester | S | 💡 |
+| 2 | Kamera als Teil der Welt | M | 💡 |
+| 3 | Ausflug zur Tastatur | L | 💡 |
+| 4 | Fotoalbum | M | 💡 |
+| 5 | Wecker am Bett | S | 💡 |
+| 6 | Paket | S | 💡 |
+| 7 | Jahreszeiten | M | 💡 |
+| 8 | Besuch von anderen Pets | L | 💡 |
+| 9 | Live-Hintergrund mit ganzem Haus | XL | 💡 |
+
+## Die Ideen
+
+### 1. Weihnachten und Silvester
+
+- Weihnachtsbaum im Wohnzimmer, etwa vom 1. Dezember bis 6. Januar.
+- Kleines Feuerwerk an Silvester um Mitternacht, wenn das Display an ist.
+- Läuft nur über das Datum, danach verschwindet alles von selbst.
+
+### 2. Kamera als Teil der Welt
+
+- Das Pet angelt im Kameraloch, wirft eine Münze hinein oder schaut neugierig rein.
+- Ganz selten zieht es einen besonderen Fund für das Schatzglas heraus.
+- Offen: Wie oft darf das passieren?
+
+### 3. Ausflug zur Tastatur
+
+- Es klettert ab und zu an einem Seil herunter, sitzt auf der Kante der Tastatur und schaut beim Tippen zu.
+- Variante: Es lugt kurz am Bildschirmrand hervor.
+- Schließt sich die Tastatur, klettert es ohne Sprung zurück.
+- Es bekommt nie mit, was getippt wird. Bei Passwortfeldern, im Vollbild und in Banking-Apps bleibt es oben.
+- Offen: Abschaltbar machen, und in welchen Apps erlaubt?
+
+### 4. Fotoalbum
+
+- Pixel-Polaroids von gemeinsamen Momenten: erster Schnee, seltener Fund, 100. Tag.
+- Nur schöne Momente, keine Statistik über die Handyzeit.
+- Das Pet zeichnet die Szenen selbst nach, es entstehen keine echten Screenshots.
+- Offen: Einzelne Bilder löschen und exportieren?
+
+### 5. Wecker am Bett
+
+- Ist im Handy ein Wecker gestellt, steht ein kleiner Wecker neben dem Bett.
+- Das Pet wacht zur Weckzeit mit auf.
+
+### 6. Paket
+
+- Meldet sich eine Paket-App wie DHL, schleppt es einen Karton herein.
+- Reagiert nur auf den Paketnamen der App. Es weiß also nicht, ob das Paket wirklich da ist.
+
+### 7. Jahreszeiten
+
+- Kleine Deko je Jahreszeit, zum Beispiel Ventilator im Sommer und Laub im Herbst.
+- Baut auf der Datumslogik aus Idee 1 auf.
+
+### 8. Besuch von anderen Pets
+
+- Ein Freund mit der App scannt einen QR-Code, dann taucht das Pet bei ihm als Gast auf und bringt etwas mit.
+- Ohne Server. Im Code stecken nur Name, Aussehen und Mitbringsel.
+- Offen: Lohnt sich erst, wenn noch jemand die App nutzt.
+
+### 9. Live-Hintergrund mit ganzem Haus
+
+- Das ganze Haus groß auf dem Startbildschirm, die Leiste ist der Dachboden.
+- Das Pet läuft zwischen beidem hin und her.
+- Offen: Akkuverbrauch zuerst mit einem kleinen Prototyp prüfen.
+
+## Vorgeschlagene Reihenfolge
+
+1. Weihnachten und Silvester (Nr. 1), darf wegen des Datums vorgezogen werden
+2. Kamera (Nr. 2)
+3. Tastatur (Nr. 3)
+4. Fotoalbum (Nr. 4)
+5. Danach nach Lust und Laune
+
+## Eingang für neue Ideen
+
+Einfach eine Zeile dazuschreiben, sortiert wird später.
+
+-
+
+## Verworfen
+
+Mit kurzem Grund, damit nichts doppelt diskutiert wird.
+
+-
