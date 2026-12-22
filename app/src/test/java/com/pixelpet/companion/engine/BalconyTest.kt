@@ -1,5 +1,6 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.BalconyBehaviors
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.TriggerEvent
 import org.junit.Assert.assertEquals
@@ -152,5 +153,74 @@ class BalconyTest {
         r.engine.onTrigger(TriggerEvent.ScrollActivity)
         r.until("clock check", 60_000L) { r.engine.activeZone() == PetZone.LOOKOUT }
         while (r.engine.activeZone() == PetZone.LOOKOUT) assertNull("clock", r.tick().balcony())
+    }
+
+    /** Activities during [minutes] outside, and the longest time it just stood there. */
+    private fun Rig.watchBalcony(minutes: Int): Pair<List<String>, Long> {
+        until("balcony", 60_000L) { it.balcony()?.appear == 1f }
+        val ids = mutableListOf<String>()
+        var idle = 0L
+        var longest = 0L
+        val end = now + minutes * 60_000L
+        while (now < end) {
+            // Someone uses the phone now and then, so the pet does not nap.
+            if (now % 60_000L < 100L) engine.onTrigger(TriggerEvent.ScrollActivity)
+            val s = tick(100L)
+            assertNotNull("stays outside", s.balcony())
+            val id = s.activeBehaviorId
+            idle = if (id == null) idle + 100L else 0L
+            longest = maxOf(longest, idle)
+            if (id != null && s.state != PetState.MOVING_TO_TARGET && ids.lastOrNull() != id) ids += id
+        }
+        return ids to longest
+    }
+
+    @Test
+    fun dodgingWithMusicMeansSwayingAlongAndBalconyLife() {
+        val r = rig(time = 9 to 30)
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val (ids, idle) = r.watchBalcony(25)
+        assertTrue("sways most: $ids", ids.count { it == BalconyBehaviors.SWAY } >= 5)
+        listOf(BalconyBehaviors.LEAN, BalconyBehaviors.SIT, BalconyBehaviors.COFFEE, BalconyBehaviors.GAZE)
+            .forEach { assertTrue("$it in $ids", it in ids) }
+        assertTrue("hardly ever just stands there: $idle ms", idle <= 10_000L)
+    }
+
+    @Test
+    fun dodgingBecauseOfManyIconsWorksWithoutMusic() {
+        val r = rig(PetSettings(sizeDp = 35, leftZoneStartPercent = 0.2f))
+        listOf("a.one", "b.two", "c.three", "d.four", "e.five").forEach { r.engine.onTrigger(TriggerEvent.NotificationIconPosted(it)) }
+        val (ids, idle) = r.watchBalcony(12)
+        assertEquals(LookoutPurpose.CROWDED, r.engine.activeLookoutPurpose())
+        assertFalse("no swaying without music", BalconyBehaviors.SWAY in ids)
+        assertTrue("$ids", ids.count { RoomActivities.of(it)?.room == PetRoom.BALCONY } >= 12)
+        assertTrue("hardly ever just stands there: $idle ms", idle <= 25_000L)
+    }
+
+    @Test
+    fun inTheRainThereIsAlwaysAnUmbrella() {
+        val r = rig(PetSettings(sizeDp = 35, liveWeatherEnabled = true))
+        r.engine.updateWeatherCondition(WeatherCondition.RAIN)
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val s = r.until("balcony", 60_000L) { it.balcony()?.appear == 1f }
+        assertEquals(RoomSky.RAIN, s.balcony()!!.sky)
+        val (ids, _) = r.watchBalcony(8)
+        val wet = ids.filter { it !in BalconyBehaviors.RAIN_IDS && RoomActivities.of(it) != null }
+        assertTrue("without umbrella: $wet", wet.isEmpty())
+        assertTrue("$ids", BalconyBehaviors.RAIN_SWAY in ids && ids.none { it.startsWith("music_") })
+    }
+
+    @Test
+    fun oldBalconySkyMovedAlong() {
+        fun sky(hour: Int, weather: WeatherCondition): RoomSky {
+            val r = rig(PetSettings(sizeDp = 35, liveWeatherEnabled = true), time = hour to 30)
+            r.engine.updateWeatherCondition(weather)
+            r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+            return r.until("balcony", 60_000L) { it.balcony() != null }.balcony()!!.sky
+        }
+        assertEquals(RoomSky.SUN, sky(14, WeatherCondition.CLEAR_SUN))
+        assertEquals(RoomSky.STARS, sky(21, WeatherCondition.CLEAR_SUN))
+        assertEquals(RoomSky.RAIN, sky(21, WeatherCondition.RAIN))
+        assertEquals(RoomSky.NONE, sky(14, WeatherCondition.NEUTRAL))
     }
 }

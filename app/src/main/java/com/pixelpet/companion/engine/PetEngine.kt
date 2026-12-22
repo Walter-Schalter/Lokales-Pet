@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.ActionAndRitualBehaviors
+import com.pixelpet.companion.behaviors.BalconyBehaviors
 import com.pixelpet.companion.behaviors.VoiceChatBehaviors
 import com.pixelpet.companion.behaviors.BehaviorDefinition
 import com.pixelpet.companion.behaviors.BehaviorKeyframe
@@ -75,6 +76,7 @@ class PetEngine(
     private val balcony = BalconyStage()
     /** Came over just to look at the clock: no balcony for that. */
     private var clockVisit = false
+    private var lastBalconyId: String? = null
 
     /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
     private var routineMorningGreetingUntilMs = 0L
@@ -2545,7 +2547,9 @@ class PetEngine(
         val maxX = maxStatusBarZoneX()
 
         val weatherEffect = when (def?.id) {
-            "weather_rain_umbrella_blue", "weather_rain_umbrella_red" -> ZoneWeatherEffect.RAIN
+            // On the balcony it already rains.
+            "weather_rain_umbrella_blue", "weather_rain_umbrella_red" ->
+                if (balcony.isOpen && isRainingOutside()) ZoneWeatherEffect.NONE else ZoneWeatherEffect.RAIN
             "weather_strong_wind" -> ZoneWeatherEffect.WIND_LEAVES
             "weather_thunderstorm" -> if (elapsed < 1_400L) ZoneWeatherEffect.THUNDER_FLASH else ZoneWeatherEffect.NONE
             "weather_snow_snowman" -> ZoneWeatherEffect.SNOW
@@ -3118,6 +3122,16 @@ class PetEngine(
             quietAtCameraSinceMs = nowMs
             lastPassiveUseAtMs = nowMs
             val current = activeBehavior
+            if (balcony.isOpen) {
+                // Outside it leans, sits, drinks coffee and mostly sways along instead of only wearing headphones.
+                val busy = current != null && nowMs < behaviorEndsAtMs &&
+                    (current.category == BehaviorCategory.MUSIC || RoomActivities.of(current.id)?.room == PetRoom.BALCONY)
+                val ownLife = isRainingOutside() || random.nextDouble() < BALCONY_LIFE_CHANCE
+                if (busy || (ownLife && startBalconyActivity(nowMs))) {
+                    state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else activeBehavior?.targetState ?: PetState.MUSIC_VIBING
+                    return
+                }
+            }
             if (current == null || current.category != BehaviorCategory.MUSIC || nowMs >= behaviorEndsAtMs) {
                 val musicDef = director.pickTriggerVariant(
                     category = BehaviorCategory.MUSIC,
@@ -3225,12 +3239,11 @@ class PetEngine(
                 return
             } else {
                 activeBehavior = null
-                idleRestUntilMs = nowMs + director.idleRestDurationMs(
-                    settings.activityLevel,
-                    timeSlot,
-                    settings.nightModeEnabled,
-                    isQuietMode
-                )
+                idleRestUntilMs = nowMs + if (balcony.isOpen) {
+                    BALCONY_REST_MIN_MS + random.nextLong(BALCONY_REST_EXTRA_MS)
+                } else {
+                    director.idleRestDurationMs(settings.activityLevel, timeSlot, settings.nightModeEnabled, isQuietMode)
+                }
             }
         }
 
@@ -3415,6 +3428,7 @@ class PetEngine(
                 return
             }
 
+            if (balcony.isOpen && (isRainingOutside() || random.nextDouble() < BALCONY_LIFE_CHANCE) && startBalconyActivity(nowMs)) return
             if (maybeRoomChore(nowMs)) return
             if (maybeChangeRoom(nowMs)) return
             if (maybeRunHomeCheck(nowMs, nightActive)) return
@@ -4516,6 +4530,8 @@ class PetEngine(
         when (lookoutPurpose) {
             LookoutPurpose.CLOCK -> if (clockCheckPending) startClockCheck(nowMs)
             LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> {
+                updateBalcony(nowMs)
+                if (balcony.isOpen && startBalconyActivity(nowMs)) return
                 director.getBehaviorById(ZoneBehaviors.LOOKOUT_SIT, nowMs, respectCooldown = false)?.let { sit ->
                     val spanX = geometry.lookoutZoneMaxX() - geometry.lookoutZoneMinX()
                     val spotX = geometry.lookoutZoneMinX() + spanX * (0.35f + random.nextFloat() * 0.5f)
@@ -4802,6 +4818,34 @@ class PetEngine(
         balcony.update(wanted, nowMs, atOnce = !out)
     }
 
+    /** Leaning, sitting, coffee, looking into the distance …: the pet is never just parked on the balcony. */
+    private fun startBalconyActivity(nowMs: Long): Boolean {
+        val id = BalconyBehaviors.pick(
+            random = random,
+            last = lastBalconyId,
+            raining = isRainingOutside(),
+            music = isMusicPlaying && settings.musicHeadphonesEnabled,
+            hour = timeOfDayProvider().first,
+            allowed = ::roomAllows
+        )
+        return startOnBalcony(id, nowMs)
+    }
+
+    private fun startOnBalcony(id: String, nowMs: Long): Boolean {
+        val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return false
+        lastBalconyId = id
+        activeBehavior = null
+        if (FurnitureSeats.forBehavior(id) != null) {
+            startAmbientBehavior(def, nowMs)
+        } else {
+            val span = maxStatusBarZoneX() - minStatusBarZoneX()
+            val spotX = minStatusBarZoneX() + span * (0.3f + random.nextFloat() * 0.7f)
+            startBehaviorAt(def, spotX, PetDirection.RIGHT, nowMs, calm = true)
+        }
+        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else def.targetState
+        return true
+    }
+
     private fun isRainingOutside(): Boolean = settings.liveWeatherEnabled &&
         (currentWeather == WeatherCondition.RAIN || currentWeather == WeatherCondition.THUNDERSTORM)
 
@@ -5044,6 +5088,11 @@ class PetEngine(
     private fun roomAllows(id: String): Boolean {
         val here = roomHere()
         if (!BehaviorRooms.allows(id, here, here != null || roomsActive())) return false
+        if (here == PetRoom.BALCONY && isRainingOutside() && id !in BalconyBehaviors.RAIN_IDS &&
+            RoomActivities.of(id)?.room == PetRoom.BALCONY
+        ) {
+            return false
+        }
         if (!interactionAllows(id)) return false
         if (!furnitureVisibleFor(id)) return false
         val (hour, minute) = timeOfDayProvider()
@@ -5491,6 +5540,10 @@ class PetEngine(
         const val ZONE_CROSSING_INSIDE_MS = 450L
         const val CLOCK_CHECK_WINDOW_MINUTES = 2
         const val CLOCK_CHECK_RECENT_USE_MS = 3L * 60_000L
+        /** On the balcony: share of its own balcony life, and the short pauses in between (idea 10). */
+        const val BALCONY_LIFE_CHANCE = 0.75
+        const val BALCONY_REST_MIN_MS = 2_000L
+        const val BALCONY_REST_EXTRA_MS = 5_000L
         const val CLOCK_LOOKOUT_STAY_MS = 25_000L
         const val CLOCK_CHECK_THEN_STAY_MS = 14_000L
         const val CROWDED_LINGER_MS = 8_000L

@@ -1,5 +1,6 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.BalconyBehaviors
 import com.pixelpet.companion.behaviors.SeasonalBehaviors
 
 /**
@@ -97,6 +98,7 @@ object RoomActivities {
         add(RoomActivity(BehaviorRooms.ROOM_BALCONY_SMOKE, balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("lr_telescope", balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("act_look_binoculars", balcony, piece = RoomFurniture.RAILING))
+        BalconyBehaviors.ALL.forEach { add(RoomActivity(it.id, balcony, piece = RoomFurniture.RAILING)) }
         // Brings its own flower pot, so it also works without the palm.
         add(RoomActivity("lr_watering_plant", balcony))
         add(RoomActivity("lr_campfire_marshmallow", balcony, time = h(18) to h(24)))

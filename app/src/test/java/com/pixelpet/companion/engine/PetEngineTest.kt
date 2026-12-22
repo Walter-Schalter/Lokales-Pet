@@ -212,25 +212,28 @@ class PetEngineTest {
         )
         engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
         // A walk that was already under way (e.g. to a furniture spot) finishes first.
+        // Idea 10: over there it vibes on its balcony, in between it leans, sits or drinks a coffee.
+        fun enjoys(s: PetRenderSnapshot) = s.state == PetState.MUSIC_VIBING ||
+            (s.zoneOverlay.balcony != null && s.state == PetState.LIVING_ROOM_ACTIVITY)
         var firstMusic = engine.tick(now)
         repeat(1_000) {
-            if (firstMusic.state != PetState.MUSIC_VIBING) {
+            if (!enjoys(firstMusic)) {
                 now += 16L
                 firstMusic = engine.tick(now)
             }
         }
-        assertEquals(PetState.MUSIC_VIBING, firstMusic.state)
+        assertTrue(enjoys(firstMusic))
 
         // Music shows a live chip on the left: the pet first moves to the lookout, then keeps vibing there
         now += 46_000L
         var secondMusic = engine.tick(now)
         repeat(1_000) {
-            if (secondMusic.state != PetState.MUSIC_VIBING) {
+            if (!enjoys(secondMusic)) {
                 now += 16L
                 secondMusic = engine.tick(now)
             }
         }
-        assertEquals(PetState.MUSIC_VIBING, secondMusic.state)
+        assertTrue(enjoys(secondMusic))
         assertEquals(PetZone.LOOKOUT, engine.activeZone())
         assertNotEquals(firstMusic.activeBehaviorId, secondMusic.activeBehaviorId)
     }
