@@ -19,10 +19,9 @@ Hier stehen Ideen, keine Aufträge: Umgesetzt wird nur, was ausdrücklich freige
 
 Aus der Prüfliste, in dieser Reihenfolge:
 
-1. Punkte 5, 12 und 14: Datenschutz, Leiste und Sperrbildschirm, Wetter
-2. Punkt 15: Code aufräumen, damit neue Aktivitäten leichter werden
-3. Punkt 10: mehr los links
-4. Punkt 11: Alltag lernen
+1. Punkt 15: Code aufräumen, damit neue Aktivitäten leichter werden
+2. Punkt 10: mehr los links
+3. Punkt 11: Alltag lernen
 
 ## Übersicht
 
@@ -52,6 +51,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 
 - Das Pet angelt im Kameraloch, wirft eine Münze hinein oder schaut neugierig rein.
 - Ganz selten zieht es einen besonderen Fund für das Schatzglas heraus.
+- Gibt es schon: Angeln, aber nur auf dem Balkon und nicht im Kameraloch (`lr_fishing`).
 - Offen: Wie oft darf das passieren?
 
 ### 3. Ausflug zur Tastatur
@@ -60,6 +60,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 - Variante: Es lugt kurz am Bildschirmrand hervor.
 - Schließt sich die Tastatur, klettert es ohne Sprung zurück.
 - Es bekommt nie mit, was getippt wird. Bei Passwortfeldern, im Vollbild und in Banking-Apps bleibt es oben.
+- Bisher bleibt das Pet beim Tippen absichtlich oben in der Statusleiste. Diese Idee würde das ändern.
 - Offen: Abschaltbar machen, und in welchen Apps erlaubt?
 
 ### 4. Fotoalbum
@@ -129,6 +130,12 @@ Einfach eine Zeile dazuschreiben, sortiert wird später.
 - Besucher: Ganz selten Katze, Geist oder Mini-Ufo (gibt es schon zum Teil: Katze und Mini-Ufo, kein Geist)
 - Geheimnisse: Versteckte Reaktionen zu besonderen Uhrzeiten, Tagen und Akkuständen
 - Umräumen: Möbel selbst umstellen, neue Farben über Funde freischalten
+- Kleine Geschichten: vorhandene Animationen zu Abläufen verbinden, z. B. kochen, Pizza zur Couch tragen, fernsehen
+- Die Katze bleibt: wird über Wochen zutraulicher und schläft irgendwann auf der Couch
+- Funde können was: Eichel wird Pflanze, Sternsplitter leuchtet nachts, Schlüssel öffnet etwas
+- Eigene Bilder: Gemaltes hängt danach an der Wand
+- Vorlieben: entwickelt über Wochen eigene Lieblingsbeschäftigungen
+- Geheimer Raum: bei vollem Schatzglas öffnet der Schlüssel eine Kellertür mit Platz für alle Funde
 
 ## Verworfen
 
