@@ -3822,8 +3822,9 @@ class PetEngine(
             return
         }
         // Point 7: room activities happen at their piece of furniture.
-        furnitureFor(def.id)?.let(::furnitureStandX)?.let { spotX ->
-            val faceLeft = spotX < currentX || def.id == SeasonalBehaviors.CHRISTMAS_TREE_GIFT
+        val beside = RoomActivities.of(def.id)?.beside == true
+        furnitureFor(def.id)?.let { furnitureStandX(it, beside) }?.let { spotX ->
+            val faceLeft = spotX < currentX || beside
             startBehaviorAt(def, spotX, if (faceLeft) PetDirection.LEFT else PetDirection.RIGHT, nowMs)
             return
         }
@@ -4668,12 +4669,12 @@ class PetEngine(
         maxHeightPx = statusBarFloorY() - screen.density
     )
 
-    /** Pet x in front of [piece] when it is shown in the current room, else null. */
-    private fun furnitureStandX(piece: RoomFurniture): Float? {
+    /** Pet x in front of (or right [beside]) [piece] when it is shown in the current room, else null. */
+    private fun furnitureStandX(piece: RoomFurniture, beside: Boolean = false): Float? {
         if (!roomsActive() || currentZone != PetZone.HOME || piece.room != currentRoom) return null
         val placed = roomLayout(currentRoom).pieces.firstOrNull { it.piece == piece } ?: return null
-        // The tree is narrower than the pet: stand to the right of it instead of in front.
-        val x = if (piece == RoomFurniture.CHRISTMAS_TREE) placed.right - 3f * placed.unit else placed.centerX - petSizePx / 2f
+        // Narrower than the pet (e.g. the tree): stand to the right of it instead of in front.
+        val x = if (beside) placed.right - 3f * placed.unit else placed.centerX - petSizePx / 2f
         return x.coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
     }
 
@@ -4905,7 +4906,6 @@ class PetEngine(
     private fun furnitureVisibleFor(id: String): Boolean {
         if (!roomsActive() || currentZone != PetZone.HOME) return true
         val needed = listOfNotNull(
-            FurnitureSeats.forBehavior(id)?.piece,
             furnitureFor(id),
             RoomFurniture.TV_LOWBOARD.takeIf { id in FurnitureSeats.TV_BEHAVIORS }
         ).filter { it.room == currentRoom }
@@ -4993,24 +4993,8 @@ class PetEngine(
         return true
     }
 
-    /** Room-bound activities happen at their piece of furniture. */
-    private fun furnitureFor(id: String): RoomFurniture? = when (id) {
-        // Seated behaviours (couch, bed, tub, stool, deckchair) are in FurnitureSeats; these stand in front.
-        "lr_soap_bubbles" -> RoomFurniture.BATHTUB
-        "act_morning_brush_teeth" -> RoomFurniture.SINK
-        RoomBehaviors.KITCHEN_FRIDGE -> RoomFurniture.FRIDGE
-        "lr_cooking" -> RoomFurniture.STOVE
-        "lr_watering_plant" -> RoomFurniture.PALM
-        "lr_telescope", "act_look_binoculars" -> RoomFurniture.RAILING
-        "act_evening_candle" -> RoomFurniture.NIGHT_LAMP
-        RoomBehaviors.LAMP_ADJUST -> RoomFurniture.FLOOR_LAMP
-        RoomBehaviors.OVEN_ON, RoomBehaviors.OVEN_OFF -> RoomFurniture.STOVE
-        RoomBehaviors.FRIDGE_CLOSE -> RoomFurniture.FRIDGE
-        RoomBehaviors.NIGHT_LIGHT_ON -> RoomFurniture.NIGHT_LAMP
-        RoomBehaviors.BALCONY_SMOKE -> RoomFurniture.RAILING
-        SeasonalBehaviors.CHRISTMAS_TREE_GIFT -> RoomFurniture.CHRISTMAS_TREE
-        else -> null
-    }
+    /** Room-bound activities happen at their piece of furniture (table [RoomActivities]). */
+    private fun furnitureFor(id: String): RoomFurniture? = RoomActivities.of(id)?.piece
 
     /**
      * Dec. 2026: pieces the pet is using right now (arrived at them, not walking): its seat or bed, the furniture of
@@ -5022,11 +5006,9 @@ class PetEngine(
         if ((state == PetState.SLEEPING || state == PetState.NAP_SLEEPING) && room == PetRoom.BEDROOM) {
             used += FurnitureSeats.SLEEP.piece
         }
-        FurnitureSeats.forBehavior(activeId)?.let { used += it.piece }
         activeId?.let(::furnitureFor)?.let { used += it }
         if (activeId == ZoneBehaviors.HOME_FIND) used += RoomFurniture.JAR
         if (tvOn) { used += RoomFurniture.TV_LOWBOARD; used += RoomFurniture.SOFA }
-        if (activeId == RoomBehaviors.BATH_FOAM) used += RoomFurniture.BATHTUB
         return used
     }
 
@@ -5125,7 +5107,7 @@ class PetEngine(
     private fun testSeat(id: String, nowMs: Long) {
         val seat = FurnitureSeats.forBehavior(id)
         // Dec. 2026: also the furniture interactions (lamp, oven, fridge, night light, cigarette on the balcony).
-        val piece = seat?.piece ?: furnitureFor(id)
+        val piece = furnitureFor(id)
         if (!roomsActive() || piece == null || currentZone != PetZone.HOME) {
             triggerEmote(PetEmote.QUESTION, nowMs, 1_500L)
             return

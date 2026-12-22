@@ -317,25 +317,15 @@ object RoomPlanner {
 }
 
 /**
- * Which idle/ambient behaviors belong to which room (point 7 clean-up: activities that used to happen
- * anywhere now live in their room). Untagged behaviors (camera furniture, generic tricks, seasonal …)
- * are allowed everywhere. At the lookout only untagged ones and weather reactions run.
+ * Which idle/ambient behaviors are allowed in which room and when; the rows are in [RoomActivities].
+ * Behaviors without a row (camera furniture, generic tricks, seasonal …) are allowed everywhere.
+ * At the lookout only those and weather reactions run.
  *
  * Dec. 2026 „eigenes Leben mit Sinn“: every own activity has a sensible place and time. Sport only on the
  * balcony, mornings to afternoon and rarely ([weightScale]); acrobatics and duplicates are retired ([RETIRED]);
  * morning/evening rituals only at their time of day ([fitsTime]). Reactions to the user are not filtered here.
  */
 object BehaviorRooms {
-
-    private val LIVING = setOf(
-        ROOM_SOFA_SIT, ROOM_SOFA_LIE, ROOM_SOFA_TV,
-        "lr_armchair_tv", "lr_mini_desk", "lr_domino", "lr_mini_easel", "lr_rubiks_cube_solve", "lr_cardboard_box",
-        "lr_yoyo_blue", "lr_vacuum", "act_gaming_handheld", "act_bubblegum_pop", ROOM_LAMP_ADJUST,
-    )
-    /** Balcony only, 06:00–16:00, rarely. */
-    private val SPORT = setOf(
-        "lr_jogging", "lr_jump_rope", "lr_hula_hoop", "lr_pushups_and_stretch", "act_dumbbell_curl", "act_jumping_jacks",
-    )
 
     /**
      * Never picked as an own activity any more: acrobatics that make no sense in a flat (handstand stays as an
@@ -347,39 +337,15 @@ object BehaviorRooms {
         "act_yoyo", "act_rubiks_cube", "act_paint_statusbar", "act_paper_plane_throw", "rare_campfire",
     )
 
-    private val KITCHEN = setOf(
-        "lr_cooking", "lr_cooking_clumsy", "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee", ROOM_KITCHEN_FRIDGE, ROOM_TABLE_SIT,
-        ROOM_OVEN_ON, ROOM_OVEN_OFF, ROOM_FRIDGE_CLOSE, ROOM_TABLE_READ,
-    )
-    private val BATH = setOf("act_morning_brush_teeth", "lr_soap_bubbles", ROOM_BATH_FOAM, ROOM_TUB_SOAK)
-    private val BEDROOM = setOf("act_evening_candle", "act_stretch_yawn", "act_meditate_float", ROOM_BED_CUDDLE, ROOM_NIGHT_LIGHT)
-    private val BALCONY = setOf(
-        "lr_hammock", "lr_watering_plant", "lr_telescope", "lr_fishing", "lr_swing", "lr_campfire_marshmallow",
-        "lr_butterfly_chase", "lr_paper_plane", "act_look_binoculars", "act_sunglasses_chill",
-        ROOM_BALCONY_DECKCHAIR, ROOM_DECKCHAIR_LIE, ROOM_BALCONY_SMOKE,
-    )
-
-    /** [from, to) in minutes of the day (wrapping past midnight) for activities bound to a time of day. */
-    private val TIME_WINDOWS: Map<String, Pair<Int, Int>> = buildMap {
-        SPORT.forEach { put(it, 6 * 60 to 16 * 60) }
-        put("act_morning_brush_teeth", 5 * 60 to 11 * 60)
-        put("act_morning_coffee", 5 * 60 to 12 * 60)
-        put("act_evening_candle", 18 * 60 to 2 * 60)
-        put("lr_campfire_marshmallow", 18 * 60 to 24 * 60)
-        put(ROOM_NIGHT_LIGHT, 18 * 60 to 3 * 60)
-    }
-
     /** False when [id] is bound to another time of day ([minuteOfDay] = 0…1439). */
     fun fitsTime(id: String, minuteOfDay: Int): Boolean {
-        val (from, to) = TIME_WINDOWS[id] ?: return true
+        val (from, to) = RoomActivities.of(id)?.time ?: return true
         val m = ((minuteOfDay % 1440) + 1440) % 1440
         return if (from <= to) m in from until to else m >= from || m < to
     }
 
     /** Extra weight factor for own activities: sport is rare. */
-    fun weightScale(id: String): Double = if (id in SPORT) SPORT_WEIGHT else 1.0
-
-    const val SPORT_WEIGHT = 0.35
+    fun weightScale(id: String): Double = RoomActivities.of(id)?.weight ?: 1.0
 
     const val ROOM_BATH_FOAM = "room_bath_foam"
     const val ROOM_KITCHEN_FRIDGE = "room_kitchen_fridge"
@@ -406,12 +372,8 @@ object BehaviorRooms {
 
     /** Rooms [id] belongs to; empty = everywhere. Weather reactions are outdoor (balcony) behaviors. */
     fun roomsOf(id: String): Set<PetRoom> = buildSet {
-        if (id in LIVING) add(PetRoom.LIVING)
-        if (id in SPORT) add(PetRoom.BALCONY)
-        if (id in KITCHEN) add(PetRoom.KITCHEN)
-        if (id in BATH) add(PetRoom.BATH)
-        if (id in BEDROOM) add(PetRoom.BEDROOM)
-        if (id in BALCONY || id.startsWith("weather_")) add(PetRoom.BALCONY)
+        RoomActivities.of(id)?.room?.let(::add)
+        if (id.startsWith("weather_")) add(PetRoom.BALCONY)
     }
 
     /**
@@ -468,23 +430,11 @@ object FurnitureSeats {
     val SLEEP = BED_TUCKED
 
     /** Behaviours that switch the TV on. */
-    val TV_BEHAVIORS: Set<String> = setOf(BehaviorRooms.ROOM_SOFA_TV, "lr_armchair_tv")
+    val TV_BEHAVIORS: Set<String> by lazy { RoomActivities.ALL.filter { it.tvOn }.map { it.id }.toSet() }
 
-    private val BY_BEHAVIOR: Map<String, FurnitureSeat> = buildMap {
-        listOf(BehaviorRooms.ROOM_SOFA_SIT, BehaviorRooms.ROOM_SOFA_LIE, "act_gaming_handheld").forEach { put(it, SOFA) }
-        TV_BEHAVIORS.forEach { put(it, SOFA_TV) }
-        put("act_stretch_yawn", BED)
-        put(BehaviorRooms.ROOM_BED_CUDDLE, BED_TUCKED)
-        listOf(BehaviorRooms.ROOM_TUB_SOAK, BehaviorRooms.ROOM_BATH_FOAM).forEach { put(it, TUB) }
-        listOf(BehaviorRooms.ROOM_TABLE_SIT, "act_pizza_snack", "act_ramen_slurp", "act_morning_coffee",
-            BehaviorRooms.ROOM_TABLE_READ).forEach { put(it, STOOL) }
-        listOf(BehaviorRooms.ROOM_DECKCHAIR_LIE, BehaviorRooms.ROOM_BALCONY_DECKCHAIR, "act_sunglasses_chill")
-            .forEach { put(it, DECKCHAIR) }
-    }
+    fun forBehavior(id: String?): FurnitureSeat? = RoomActivities.of(id)?.seat
 
-    fun forBehavior(id: String?): FurnitureSeat? = id?.let(BY_BEHAVIOR::get)
-
-    val all: Collection<FurnitureSeat> get() = BY_BEHAVIOR.values.toSet()
+    val all: Collection<FurnitureSeat> get() = RoomActivities.ALL.mapNotNull { it.seat }.toSet()
 
     /**
      * Vertical placement on a seat: how far the pet is lifted ([liftPx]) and the screen y below which its pixels are

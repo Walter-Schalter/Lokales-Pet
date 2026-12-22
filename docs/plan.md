@@ -8,7 +8,7 @@ Danach mehr Leben links: neue Möbelziele, mehr Wege nach links, breite Zone sin
 Punkt 15
 - [x] 1. Ausgemustertes Lagerfeuer (`rare_campfire`) nicht mehr von selbst, mit Test
 - [x] 2. `stopAllPlay()` statt der ähnlichen Aufräumblöcke, echte Unterschiede als Parameter
-- [ ] 3. Tabelle `RoomActivities`: Raum, Möbel, Sitzplatz, Uhrzeit, Gewicht; die alten Listen lesen daraus
+- [x] 3. Tabelle `RoomActivities`: Raum, Möbel, Sitzplatz, Uhrzeit, Gewicht; die alten Listen lesen daraus
 - [ ] 4. Test für alle Verhaltens-IDs und die Tabelle
 
 Punkt 10
