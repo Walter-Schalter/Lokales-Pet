@@ -564,7 +564,6 @@ class BehaviorDirector(
             "lr_fishing",
             "lr_mini_easel",
             "act_meditate_float",
-            "act_candle_chill",
             "cam_lean_chill"
         )
 

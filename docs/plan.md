@@ -9,7 +9,7 @@ Punkt 15
 - [x] 1. Ausgemustertes Lagerfeuer (`rare_campfire`) nicht mehr von selbst, mit Test
 - [x] 2. `stopAllPlay()` statt der ähnlichen Aufräumblöcke, echte Unterschiede als Parameter
 - [x] 3. Tabelle `RoomActivities`: Raum, Möbel, Sitzplatz, Uhrzeit, Gewicht; die alten Listen lesen daraus
-- [ ] 4. Test für alle Verhaltens-IDs und die Tabelle
+- [x] 4. Test für alle Verhaltens-IDs und die Tabelle
 
 Punkt 10
 - [ ] 5. Drei neue Aktivitäten: am Fernseher umschalten, am Schrank stöbern, am Handtuchregal abtrocknen; Testlauf-Einträge
@@ -36,4 +36,5 @@ Bei Schritt 2 und 3 vergleicht ein temporärer Test viele simulierte Abläufe vo
 
 ## Später
 
+- Abends sollte die Kerze (`act_evening_candle`) wohl öfter kommen: In der Bevorzugungsliste stand eine ID, die es nicht gibt (`act_candle_chill`, wirkungslos entfernt)
 - Sprachaufnahme genau in dem Moment, in dem der Ball in der Kamera verschwindet: Der Kamera-Blitz könnte stehen bleiben (`startVoiceChat` räumt `ballPortalFlashActive` nicht auf)
