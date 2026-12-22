@@ -9,6 +9,7 @@ import com.pixelpet.companion.engine.PetEmotion
 import com.pixelpet.companion.engine.PetPose
 import com.pixelpet.companion.engine.PetProp
 import com.pixelpet.companion.engine.PetState
+import com.pixelpet.companion.engine.PigeonVisit
 import kotlin.random.Random
 
 /**
@@ -31,6 +32,11 @@ object BalconyBehaviors {
     const val COFFEE_RAIN = "balcony_coffee_rain"
     /** A notification came: quickly puts the cigarette out. */
     const val STUB_OUT = "balcony_stub_out"
+
+    /** Looks over to the pigeon on the rail. */
+    const val PIGEON = "balcony_pigeon"
+    /** New Year: looks up into the fireworks. */
+    const val WATCH_SKY = "balcony_watch_sky"
 
     val SMOKE_IDS: Set<String> = setOf(SMOKE, SMOKE_COFFEE, SMOKE_RAIN)
 
@@ -142,6 +148,25 @@ object BalconyBehaviors {
     )
 
     val ALL: List<BehaviorDefinition> = BREAKS + listOf(
+        once(
+            PIGEON,
+            listOf(
+                kf(PetPose.IDLE, PetEmotion.NEUTRAL, PigeonVisit.ARRIVES_AFTER_MS, look = EyeLookDirection.RIGHT),
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, 1_400L, look = EyeLookDirection.UP, emote = PetEmote.EXCLAMATION),
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, 2_600L, look = EyeLookDirection.RIGHT),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, 1_800L),
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, 2_400L, look = EyeLookDirection.RIGHT),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, 2_000L, emote = PetEmote.HEART),
+                kf(PetPose.IDLE, PetEmotion.NEUTRAL, PigeonVisit.WATCH_MS - 14_100L, look = EyeLookDirection.RIGHT),
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, 1_400L, look = EyeLookDirection.UP),
+            )
+        ),
+        def(
+            WATCH_SKY, 6_000L, 9_000L, 300L,
+            kf(PetPose.IDLE, PetEmotion.STAR_EYES, 1_300L, look = EyeLookDirection.UP),
+            kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, 600L),
+            kf(PetPose.IDLE, PetEmotion.ATTENTIVE, 1_500L, look = EyeLookDirection.UP),
+        ),
         def(
             LEAN, 11_000L, 18_000L, 400L,
             kf(PetPose.LEAN_CAMERA, PetEmotion.RELAXED_CLOSED, 2_600L),
@@ -196,7 +221,7 @@ object BalconyBehaviors {
     )
 
     /** Nobody lies in the deckchair or drinks coffee in the rain: only these are for wet weather. */
-    val RAIN_IDS: Set<String> = setOf(RAIN_WATCH, RAIN_SWAY, SMOKE_RAIN, COFFEE_RAIN, STUB_OUT, "weather_rain_umbrella_blue", "weather_rain_umbrella_red")
+    val RAIN_IDS: Set<String> = setOf(RAIN_WATCH, RAIN_SWAY, SMOKE_RAIN, COFFEE_RAIN, STUB_OUT, PIGEON, WATCH_SKY, "weather_rain_umbrella_blue", "weather_rain_umbrella_red")
 
     /** Next thing to do out there; [allowed] = furniture in view and time of day, [last] is not repeated. */
     fun pick(random: Random, last: String?, raining: Boolean, music: Boolean, hour: Int, allowed: (String) -> Boolean): String {

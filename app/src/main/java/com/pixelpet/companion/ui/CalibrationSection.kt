@@ -10,6 +10,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
+import com.pixelpet.companion.engine.BalconyTestKind
 import com.pixelpet.companion.engine.BehaviorRooms
 import com.pixelpet.companion.engine.CalibrationLine
 import com.pixelpet.companion.engine.PetQuickCommand
@@ -208,6 +209,10 @@ class CalibrationSection(
             ctx.getString(R.string.calibration_test_win_break),
             ctx.getString(R.string.calibration_test_fireworks),
             ctx.getString(R.string.calibration_test_left_stroll),
+            ctx.getString(R.string.calibration_test_balcony_smoke),
+            ctx.getString(R.string.calibration_test_balcony_music),
+            ctx.getString(R.string.calibration_test_balcony_rain),
+            ctx.getString(R.string.calibration_test_balcony_pigeon),
             ctx.getString(R.string.calibration_test_routine_learned)
         )
         MaterialAlertDialogBuilder(ctx)
@@ -235,6 +240,7 @@ class CalibrationSection(
                         5 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.BREAK_AFTER_LONG_SCROLL))
                         6 -> runTest(label, PetQuickCommand.TestFireworks)
                         7 -> runTest(label, PetQuickCommand.TestLeftStroll)
+                        in 8..11 -> runTest(label, PetQuickCommand.TestBalcony(BALCONY_TESTS[index - rooms.size - seats.size - 8]))
                         else -> showLearnedRoutine()
                     }
                 }
@@ -269,6 +275,11 @@ class CalibrationSection(
     }
 
     companion object {
+        /** In the order of the labels. */
+        private val BALCONY_TESTS = listOf(
+            BalconyTestKind.SMOKE, BalconyTestKind.DODGE_MUSIC, BalconyTestKind.RAIN, BalconyTestKind.PIGEON
+        )
+
         /** Test runs "Möbel benutzen": behaviour id → label. */
         private val SEAT_TESTS: List<Pair<String, String>> = listOf(
             BehaviorRooms.ROOM_SOFA_SIT to "Couch sitzen",

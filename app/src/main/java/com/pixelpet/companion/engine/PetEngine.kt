@@ -81,6 +81,14 @@ class PetEngine(
     private val breakTimer = BreakTimer(random)
     /** On the way out for the break; it starts as soon as the pet stands on the balcony. */
     private var breakPending = false
+    private var pigeon: PigeonVisit? = null
+    private var nextPigeonAtMs = Long.MIN_VALUE / 2
+    /** Midnight has come: the show waits until the pet stands on the balcony (0 = nothing planned). */
+    private var fireworksPlannedAtMs = 0L
+    /** Test runs: the scene in progress, and what the real music does meanwhile. */
+    private var balconyTest: BalconyTestKind? = null
+    private var balconyTestEndsAtMs = 0L
+    private var musicReallyPlaying = false
 
     /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
     private var routineMorningGreetingUntilMs = 0L
@@ -507,7 +515,11 @@ class PetEngine(
                 } else {
                     screenOffAtMs = now
                     breakPending = false
-                    if (currentZone == PetZone.HOME && lookoutPurpose == LookoutPurpose.BREAK) lookoutPurpose = LookoutPurpose.NONE
+                    fireworksPlannedAtMs = 0L
+                    endBalconyTest()
+                    if (currentZone == PetZone.HOME && (lookoutPurpose == LookoutPurpose.BREAK || lookoutPurpose == LookoutPurpose.NEW_YEAR)) {
+                        lookoutPurpose = LookoutPurpose.NONE
+                    }
                 }
                 if (!screenOn) {
                     waypoints.clear()
@@ -584,11 +596,8 @@ class PetEngine(
             }
 
             is TriggerEvent.MusicPlaybackChanged -> {
-                isMusicPlaying = event.isPlaying
-                liveChips.musicActive = event.isPlaying
-                if (!event.isPlaying && activeBehavior?.category == BehaviorCategory.MUSIC) {
-                    activeBehavior = null
-                }
+                musicReallyPlaying = event.isPlaying
+                if (balconyTest != BalconyTestKind.DODGE_MUSIC) applyMusic(event.isPlaying)
             }
 
             is TriggerEvent.HighVolumeDetected -> {
@@ -1181,7 +1190,12 @@ class PetEngine(
                 if (isPasswordFocused || isFullscreenHiddenNow()) return
                 cancelPortalTransition()
                 activeReaction = null
-                startFireworks(now)
+                planFireworks(now)
+                evaluateState(now)
+            }
+
+            is PetQuickCommand.TestBalcony -> {
+                if (!startBalconyTest(command.kind, now)) triggerEmote(PetEmote.QUESTION, now, 1_500L)
                 evaluateState(now)
             }
 
@@ -1526,6 +1540,7 @@ class PetEngine(
             updateKeyboardStamina(nowMs)
             maybeCheckHydrationReminder(nowMs)
             maybeStartNewYearFireworks(nowMs)
+            if (balconyTest != null && nowMs >= balconyTestEndsAtMs) endBalconyTest()
             evaluateState(nowMs)
         }
         updateBalcony(nowMs)
@@ -1701,12 +1716,40 @@ class PetEngine(
     /** Once a year in the first minutes after midnight; hidden (password, full screen, open shade) it waits or lapses. */
     private fun maybeStartNewYearFireworks(nowMs: Long) {
         fireworks?.let { if (it.isOver(nowMs)) fireworks = null }
+        maybeStartPlannedFireworks(nowMs)
         val today = dateProvider()
         if (today.year == fireworksShownYear) return
         val (hour, minute) = timeOfDayProvider()
         if (!SeasonAndHolidayResolver.isNewYearFireworksTime(today, hour, minute)) return
         if (isPasswordFocused || isFullscreenHiddenNow()) return
         fireworksShownYear = today.year
+        planFireworks(nowMs)
+    }
+
+    /** Awake and with room for a balcony the pet goes out first; otherwise the show starts where it is. */
+    private fun planFireworks(nowMs: Long) {
+        val awake = !isNapMode && state != PetState.SLEEPING && state != PetState.NAP_SLEEPING
+        if (!awake || !balconyFits() || !canRunHomebaseTrigger(nowMs) || callAudioState != CallAudioState.IDLE ||
+            lookoutPurpose == LookoutPurpose.BATTERY
+        ) {
+            startFireworks(nowMs)
+            return
+        }
+        fireworksPlannedAtMs = nowMs
+        if (!mustStayRight()) {
+            lookoutPurpose = LookoutPurpose.NEW_YEAR
+            clockVisit = false
+            clockCheckPending = false
+            lookoutUntilMs = nowMs + FIREWORKS_WAIT_MS + FireworkShow.DURATION_MS
+        }
+    }
+
+    private fun maybeStartPlannedFireworks(nowMs: Long) {
+        if (fireworksPlannedAtMs == 0L || isPasswordFocused || isFullscreenHiddenNow()) return
+        val outside = currentZone == PetZone.LOOKOUT && zoneCrossingTo == null && balcony.isOpen && !balcony.isMoving(nowMs)
+        if (!outside && nowMs - fireworksPlannedAtMs < FIREWORKS_WAIT_MS) return
+        fireworksPlannedAtMs = 0L
+        if (lookoutPurpose == LookoutPurpose.NEW_YEAR) lookoutUntilMs = if (outside) nowMs + FireworkShow.DURATION_MS + 1_000L else nowMs
         startFireworks(nowMs)
     }
 
@@ -1729,10 +1772,13 @@ class PetEngine(
 
     /** The balcony grows and sinks smoothly even while the pet stands still. */
     private fun animatedForBalcony(snap: PetRenderSnapshot, nowMs: Long): PetRenderSnapshot =
-        if (!snap.visible || snap.loopMode == LoopMode.MOVING_60_FPS || !balcony.isMoving(nowMs)) {
-            snap
-        } else {
-            snap.copy(loopMode = LoopMode.MOVING_60_FPS, frameIntervalMs = 16L)
+        when {
+            !snap.visible || snap.loopMode == LoopMode.MOVING_60_FPS -> snap
+            balcony.isMoving(nowMs) || pigeon?.isFlying(nowMs) == true ->
+                snap.copy(loopMode = LoopMode.MOVING_60_FPS, frameIntervalMs = 16L)
+            pigeon != null ->
+                snap.copy(loopMode = LoopMode.STATIONARY_LOW_FPS, frameIntervalMs = minOf(snap.frameIntervalMs, 200L))
+            else -> snap
         }
 
     /** Seat used by [snap] right now: a furniture behaviour at its seat, or sleeping in the bed. */
@@ -2682,6 +2728,7 @@ class PetEngine(
             ball = zoneBall,
             room = buildRoomSnapshot(nowMs),
             balcony = buildBalconySnapshot(nowMs),
+            pigeon = pigeon?.frame(nowMs),
             fireworks = fireworks?.takeUnless { it.isOver(nowMs) }?.frame(nowMs)
         )
     }
@@ -3393,7 +3440,7 @@ class PetEngine(
         }
 
         // Priority 9c: Daily Gift / Rare Mini-Visitor / Spontaneous Invitation / Next Living-Room & Ambient Activity
-        if (nowMs >= idleRestUntilMs && settings.microAndRareEventsEnabled) {
+        if ((nowMs >= idleRestUntilMs || (fireworks != null && balcony.isOpen)) && settings.microAndRareEventsEnabled) {
             val nightActive = director.isNightTimeActive(timeSlot, settings.nightModeEnabled)
 
             // Occasional once-daily gift
@@ -3444,7 +3491,7 @@ class PetEngine(
             }
 
             if (maybeBalconyBreak(nowMs)) return
-            if (balcony.isOpen && (isRainingOutside() || random.nextDouble() < BALCONY_LIFE_CHANCE) && startBalconyActivity(nowMs)) return
+            if (balcony.isOpen && (fireworks != null || isRainingOutside() || random.nextDouble() < BALCONY_LIFE_CHANCE) && startBalconyActivity(nowMs)) return
             if (maybeRoomChore(nowMs)) return
             if (maybeChangeRoom(nowMs)) return
             if (maybeRunHomeCheck(nowMs, nightActive)) return
@@ -4376,7 +4423,9 @@ class PetEngine(
         ) {
             liveChipReturnPending = false
         }
-        if (clockCheckPending && lookoutPurpose != LookoutPurpose.BATTERY && lookoutPurpose != LookoutPurpose.BREAK) {
+        if (clockCheckPending && lookoutPurpose != LookoutPurpose.BATTERY &&
+            lookoutPurpose != LookoutPurpose.BREAK && lookoutPurpose != LookoutPurpose.NEW_YEAR
+        ) {
             if (currentZone == PetZone.LOOKOUT) {
                 if (activeBehavior == null || nowMs >= behaviorEndsAtMs ||
                     activeBehavior?.id == ZoneBehaviors.LOOKOUT_SIT
@@ -4393,7 +4442,7 @@ class PetEngine(
 
         val desired = when (lookoutPurpose) {
             LookoutPurpose.BATTERY, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> PetZone.LOOKOUT
-            LookoutPurpose.CASUAL, LookoutPurpose.CLOCK, LookoutPurpose.BREAK ->
+            LookoutPurpose.CASUAL, LookoutPurpose.CLOCK, LookoutPurpose.BREAK, LookoutPurpose.NEW_YEAR ->
                 if (nowMs < lookoutUntilMs) PetZone.LOOKOUT else PetZone.HOME
             LookoutPurpose.NONE -> PetZone.HOME
         }
@@ -4417,6 +4466,7 @@ class PetEngine(
         val urgent = lookoutPurpose == LookoutPurpose.BATTERY ||
             lookoutPurpose == LookoutPurpose.CROWDED ||
             lookoutPurpose == LookoutPurpose.LIVE_CHIP ||
+            (lookoutPurpose == LookoutPurpose.NEW_YEAR && desired == PetZone.LOOKOUT) ||
             (liveChipReturnPending && desired == PetZone.HOME)
         val busy = activeBehavior != null && nowMs < behaviorEndsAtMs
         if (busy && !urgent) return false
@@ -4556,7 +4606,7 @@ class PetEngine(
                 updateBalcony(nowMs)
                 if (!breakPending || !balcony.isOpen || !startBalconyBreak(nowMs)) lookoutUntilMs = nowMs
             }
-            LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> {
+            LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP, LookoutPurpose.NEW_YEAR -> {
                 updateBalcony(nowMs)
                 if (balcony.isOpen && startBalconyActivity(nowMs)) return
                 director.getBehaviorById(ZoneBehaviors.LOOKOUT_SIT, nowMs, respectCooldown = false)?.let { sit ->
@@ -4836,17 +4886,25 @@ class PetEngine(
         val wanted = when {
             !out || isGoingInside() || clockVisit || tiltBall.isActive || zeroG.isActive -> false
             else -> when (lookoutPurpose) {
-                LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP, LookoutPurpose.BREAK -> true
+                LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP, LookoutPurpose.BREAK,
+                LookoutPurpose.NEW_YEAR -> true
                 LookoutPurpose.CLOCK, LookoutPurpose.BATTERY -> false
                 // Time to go home: it stays until the pet is inside.
                 LookoutPurpose.NONE -> balcony.isOpen
             }
         }
         balcony.update(wanted, nowMs, atOnce = !out)
+        pigeon?.let {
+            // Nobody watches it any more: off it goes, and nothing stays behind without the balcony.
+            if ((pendingArrivalBehavior ?: activeBehavior)?.id != BalconyBehaviors.PIGEON) it.leave(nowMs)
+            if (it.isOver(nowMs) || (!balcony.isOpen && !balcony.isMoving(nowMs))) pigeon = null
+        }
     }
 
     /** Leaning, sitting, coffee, looking into the distance …: the pet is never just parked on the balcony. */
     private fun startBalconyActivity(nowMs: Long): Boolean {
+        if (fireworks != null || fireworksPlannedAtMs != 0L) return startOnBalcony(BalconyBehaviors.WATCH_SKY, nowMs)
+        if (maybeStartPigeon(nowMs)) return true
         val id = BalconyBehaviors.pick(
             random = random,
             last = lastBalconyId,
@@ -4856,6 +4914,86 @@ class PetEngine(
             allowed = ::roomAllows
         )
         return startOnBalcony(id, nowMs)
+    }
+
+    private fun roomForPigeon(): Boolean =
+        geometry.lookoutStripEnd() - geometry.lookoutZoneMinX() >= PigeonVisit.MIN_STRIP_UNITS * roomUnit()
+
+    /** Rarely, by day and in dry weather, a pigeon lands on the rail at the free end; the pet watches it. */
+    private fun maybeStartPigeon(nowMs: Long): Boolean {
+        val test = balconyTest == BalconyTestKind.PIGEON && nextPigeonAtMs <= nowMs
+        val snowing = settings.liveWeatherEnabled && currentWeather == WeatherCondition.SNOW
+        val dueByChance = !test && nowMs >= nextPigeonAtMs && timeOfDayProvider().first in 7..18 && !snowing &&
+            !isRainingOutside() && random.nextDouble() < PigeonVisit.CHANCE
+        if (pigeon != null || !(test || dueByChance) || !roomForPigeon()) return false
+        val unit = balconyLayout()?.unit ?: return false
+        val def = director.getBehaviorById(BalconyBehaviors.PIGEON, nowMs, respectCooldown = false) ?: return false
+        nextPigeonAtMs = nowMs + PigeonVisit.MIN_GAP_MS
+        val left = geometry.lookoutZoneMinX()
+        val right = geometry.lookoutStripEnd()
+        // The pet goes to the nearer end, the pigeon takes the other one.
+        val petLeft = currentX + petSizePx / 2f <= (left + right) / 2f
+        activeBehavior = null
+        startBehaviorAt(def, if (petLeft) minStatusBarZoneX() else maxStatusBarZoneX(),
+            if (petLeft) PetDirection.RIGHT else PetDirection.LEFT, nowMs, calm = true)
+        val width = PigeonVisit.WIDTH_UNITS * unit
+        pigeon = PigeonVisit(
+            startedAtMs = nowMs,
+            spotXPx = if (petLeft) right - width - unit else left + unit,
+            railYPx = statusBarFloorY() - PigeonVisit.RAIL_UNITS * unit,
+            unit = unit,
+            facingLeft = petLeft,
+            stripLeft = left,
+            stripRight = right
+        )
+        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else def.targetState
+        return true
+    }
+
+    private fun applyMusic(playing: Boolean) {
+        isMusicPlaying = playing
+        liveChips.musicActive = playing
+        if (!playing && activeBehavior?.category == BehaviorCategory.MUSIC) activeBehavior = null
+    }
+
+    /** Test runs; false = not possible right now (no room, hidden, in a call …). */
+    private fun startBalconyTest(kind: BalconyTestKind, nowMs: Long): Boolean {
+        endBalconyTest()
+        if (!balconyFits() || isPasswordFocused || isFullscreenHiddenNow() || !canRunHomebaseTrigger(nowMs) ||
+            callAudioState != CallAudioState.IDLE || lookoutPurpose == LookoutPurpose.BATTERY ||
+            (kind == BalconyTestKind.PIGEON && !roomForPigeon())
+        ) {
+            return false
+        }
+        stopAllPlay(visitorLeaves = true)
+        activeReaction = null
+        activeBehavior = null
+        pendingArrivalBehavior = null
+        waypoints.clear()
+        // The minimum stay at home does not apply to a test.
+        cameHomeThroughCameraAtMs = nowMs - MIN_HOME_DWELL_MS
+        balconyTest = kind
+        balconyTestEndsAtMs = nowMs + (if (kind.ms > 0L) kind.ms else BREAK_MAX_MS)
+        clockVisit = false
+        clockCheckPending = false
+        if (kind == BalconyTestKind.DODGE_MUSIC) applyMusic(true)
+        if (kind == BalconyTestKind.PIGEON) nextPigeonAtMs = nowMs
+        if (!mustStayRight()) {
+            lookoutPurpose = if (kind == BalconyTestKind.SMOKE) LookoutPurpose.BREAK else LookoutPurpose.CASUAL
+            lookoutUntilMs = balconyTestEndsAtMs
+        }
+        if (kind == BalconyTestKind.SMOKE) breakPending = true
+        // Already outside: the scene starts right away.
+        updateBalcony(nowMs)
+        if (balcony.isOpen) {
+            if (kind == BalconyTestKind.SMOKE) startBalconyBreak(nowMs) else startBalconyActivity(nowMs)
+        }
+        return true
+    }
+
+    private fun endBalconyTest() {
+        if (balconyTest == BalconyTestKind.DODGE_MUSIC) applyMusic(musicReallyPlaying)
+        balconyTest = null
     }
 
     private fun startOnBalcony(id: String, nowMs: Long): Boolean {
@@ -4895,7 +5033,7 @@ class PetEngine(
     private fun startBalconyBreak(nowMs: Long): Boolean {
         breakPending = false
         breakTimer.taken(nowMs)
-        val cigarette = settings.balconyBreak != BalconyBreak.COFFEE
+        val cigarette = settings.balconyBreak == BalconyBreak.SMOKE || balconyTest == BalconyTestKind.SMOKE
         if (!startOnBalcony(BalconyBehaviors.breakFor(cigarette, isRainingOutside(), timeOfDayProvider().first), nowMs)) return false
         if (!mustStayRight()) lookoutUntilMs = maxOf(lookoutUntilMs, nowMs + BREAK_MAX_MS)
         return true
@@ -4929,8 +5067,8 @@ class PetEngine(
         return true
     }
 
-    private fun isRainingOutside(): Boolean = settings.liveWeatherEnabled &&
-        (currentWeather == WeatherCondition.RAIN || currentWeather == WeatherCondition.THUNDERSTORM)
+    private fun isRainingOutside(): Boolean = balconyTest == BalconyTestKind.RAIN || (settings.liveWeatherEnabled &&
+        (currentWeather == WeatherCondition.RAIN || currentWeather == WeatherCondition.THUNDERSTORM))
 
     private fun balconySky(): RoomSky {
         val (h, _) = timeOfDayProvider()
@@ -5628,6 +5766,8 @@ class PetEngine(
         /** Longest stay outside for one break, and how long it stays after the cigarette. */
         const val BREAK_MAX_MS = 60_000L
         const val BREAK_LINGER_MS = 1_200L
+        /** So long the fireworks wait for the pet to get outside. */
+        const val FIREWORKS_WAIT_MS = 20_000L
         private val WARM_OUTFITS = setOf(PetOutfit.BEANIE, PetOutfit.WINTER_KNIT_HAT_SCARF, PetOutfit.SANTA_HAT)
         const val BALCONY_REST_MIN_MS = 2_000L
         const val BALCONY_REST_EXTRA_MS = 5_000L

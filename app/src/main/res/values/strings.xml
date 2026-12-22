@@ -62,6 +62,10 @@
     <string name="calibration_test_win_break">Erfolg: Pause nach langem Scrollen</string>
     <string name="calibration_test_fireworks">Silvester: Feuerwerk</string>
     <string name="calibration_test_left_stroll">Spaziergang ans linke Ende</string>
+    <string name="calibration_test_balcony_smoke">Balkon: Raucherpause</string>
+    <string name="calibration_test_balcony_music">Balkon: Ausweichen mit Musik (45 s)</string>
+    <string name="calibration_test_balcony_rain">Balkon: Regen</string>
+    <string name="calibration_test_balcony_pigeon">Balkon: Taube</string>
     <string name="calibration_test_routine_learned">Alltag: Was hat das Pet gelernt?</string>
     <string name="routine_unknown">noch unbekannt</string>
     <string name="routine_title">Was das Pet gelernt hat</string>

@@ -95,3 +95,74 @@ class BreakTimer(private val random: Random) {
         const val GRACE_MS = 5L * 60_000L
     }
 }
+
+enum class PigeonFrame { SIT, PECK, FLY_A, FLY_B }
+
+/** The pigeon in screen px: [xPx] = left edge, [bottomPx] = its feet. */
+data class ZonePigeon(val xPx: Float, val bottomPx: Float, val unit: Float, val frame: PigeonFrame, val facingLeft: Boolean)
+
+/**
+ * Idea 10: a pigeon flies in, sits on the rail, pecks and flies off again. Pure function of time; it stays inside the
+ * balcony strip, so it never covers the camera or the status icons.
+ */
+class PigeonVisit(
+    private val startedAtMs: Long,
+    private val spotXPx: Float,
+    private val railYPx: Float,
+    private val unit: Float,
+    /** Looks at the pet, which stands on its left. */
+    private val facingLeft: Boolean,
+    private val stripLeft: Float,
+    private val stripRight: Float,
+) {
+    private var leavesAtMs = startedAtMs + ARRIVES_AFTER_MS + FLIGHT_MS + SITS_MS
+
+    fun isSitting(nowMs: Long) = nowMs >= startedAtMs + ARRIVES_AFTER_MS + FLIGHT_MS && nowMs < leavesAtMs
+    fun isFlying(nowMs: Long) = frame(nowMs) != null && !isSitting(nowMs)
+    fun isOver(nowMs: Long) = nowMs >= leavesAtMs + FLIGHT_MS
+
+    /** Startled or no longer watched: flies off at once. Not landed yet = it does not come at all. */
+    fun leave(nowMs: Long) {
+        if (nowMs < leavesAtMs) leavesAtMs = if (isSitting(nowMs)) nowMs else nowMs - FLIGHT_MS
+    }
+
+    fun frame(nowMs: Long): ZonePigeon? {
+        val landsAt = startedAtMs + ARRIVES_AFTER_MS + FLIGHT_MS
+        if (isOver(nowMs) || nowMs < landsAt - FLIGHT_MS) return null
+        // 1 = high up in the sky, 0 = on the rail.
+        val away = when {
+            nowMs < landsAt -> (landsAt - nowMs).toFloat() / FLIGHT_MS
+            nowMs < leavesAtMs -> 0f
+            else -> (nowMs - leavesAtMs).toFloat() / FLIGHT_MS
+        }
+        val side = if (facingLeft == nowMs < leavesAtMs) 1f else -1f
+        val x = (spotXPx + side * away * SIDEWAYS_UNITS * unit)
+            .coerceIn(stripLeft, maxOf(stripLeft, stripRight - WIDTH_UNITS * unit))
+        val pose = when {
+            away > 0f -> if ((nowMs / 120L) % 2L == 0L) PigeonFrame.FLY_A else PigeonFrame.FLY_B
+            (nowMs - landsAt) % 3_600L in 1_500L..2_300L && (nowMs / 200L) % 2L == 0L -> PigeonFrame.PECK
+            else -> PigeonFrame.SIT
+        }
+        // Up to where it is completely above the screen.
+        val bottom = railYPx * (1f - away * away)
+        return ZonePigeon(x, bottom, unit, pose, if (nowMs < leavesAtMs) facingLeft else !facingLeft)
+    }
+
+    companion object {
+        const val WIDTH_UNITS = 11
+        const val ARRIVES_AFTER_MS = 2_500L
+        const val FLIGHT_MS = 1_200L
+        const val SITS_MS = 11_000L
+        const val WATCH_MS = ARRIVES_AFTER_MS + FLIGHT_MS + SITS_MS + 900L
+        /** Rail height above the floor and the narrowest balcony with room for pet and pigeon. */
+        const val RAIL_UNITS = 11
+        const val MIN_STRIP_UNITS = 38
+        /** Rare: chance per balcony activity by day without rain or snow, and the shortest time between two visits. */
+        const val CHANCE = 0.08
+        const val MIN_GAP_MS = 2L * 3_600_000L
+        private const val SIDEWAYS_UNITS = 14f
+    }
+}
+
+/** Test runs of idea 10; the scenes that are not one behaviour last [ms]. */
+enum class BalconyTestKind(val ms: Long) { SMOKE(0L), DODGE_MUSIC(45_000L), RAIN(35_000L), PIGEON(30_000L) }

@@ -134,7 +134,7 @@ class BalconyTest {
                 val s = r.tick()
                 if (r.engine.activeZone() == PetZone.HOME) assertNull("after $delay ms", s.balcony())
             }
-            r.until("home again", 60_000L, 50L) { r.engine.activeZone() == PetZone.HOME && !r.engine.isZoneCrossingActive() }
+            r.until("home again", 120_000L, 50L) { r.engine.activeZone() == PetZone.HOME && !r.engine.isZoneCrossingActive() }
         }
     }
 
@@ -362,5 +362,91 @@ class BalconyTest {
         r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
         val s = r.until("balcony", 60_000L) { it.balcony()?.appear == 1f }
         assertTrue("${s.appearance.outfit} ${s.activeBehaviorId}", s.appearance.outfit in setOf(PetOutfit.BEANIE, PetOutfit.WINTER_KNIT_HAT_SCARF, PetOutfit.SANTA_HAT))
+    }
+
+    // ---------------------------------------------------------------- pigeon and test runs
+
+    private fun Rig.test(kind: BalconyTestKind) = engine.executeQuickCommand(PetQuickCommand.TestBalcony(kind))
+
+    @Test
+    fun pigeonLandsPecksLeavesAndStaysInsideTheStrip() {
+        val r = rig(time = 22 to 0)
+        r.tick()
+        r.test(BalconyTestKind.PIGEON)
+        val first = r.until("pigeon", 30_000L) { it.zoneOverlay.pigeon != null }
+        val frames = mutableSetOf<PigeonFrame>()
+        var last = first
+        var gone = 0
+        while (gone < 20) {
+            val p = last.zoneOverlay.pigeon
+            if (p == null) gone++ else {
+                val strip = last.balcony()!!
+                assertTrue(p.xPx >= strip.stripLeft - 0.5f && p.xPx + PigeonVisit.WIDTH_UNITS * p.unit <= strip.stripRight + 0.5f)
+                assertTrue("not below the rail", p.bottomPx <= r.engine.statusBarFloorY() - PigeonVisit.RAIL_UNITS * p.unit + 0.5f)
+                assertTrue("loop runs", last.loopMode != LoopMode.STOPPED_0_FPS)
+                if (last.state != PetState.MOVING_TO_TARGET && p.frame == PigeonFrame.SIT) {
+                    val size = r.engine.statusBarFloorY() - 8.25f
+                    val overlap = minOf(last.xPx + size, p.xPx + 11 * p.unit) - maxOf(last.xPx, p.xPx)
+                    assertTrue("pet hides the pigeon: $overlap", overlap <= 5f * p.unit)
+                }
+                frames += p.frame
+            }
+            last = r.tick(50L)
+        }
+        assertEquals(PigeonFrame.entries.toSet(), frames)
+        r.until("home again", 120_000L) { r.engine.activeZone() == PetZone.HOME }
+    }
+
+    @Test
+    fun pigeonIsRareAndFliesOffWhenThePetIsCalledAway() {
+        val r = rig(time = 10 to 0)
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val visits = r.breaks(8, setOf(BalconyBehaviors.PIGEON))
+        assertTrue("$visits", visits.size in 1..4)
+        visits.zipWithNext { a, b -> assertTrue(b - a >= PigeonVisit.MIN_GAP_MS - 30_000L) }
+        r.test(BalconyTestKind.PIGEON)
+        r.until("sitting", 30_000L) { it.zoneOverlay.pigeon?.frame == PigeonFrame.SIT }
+        r.engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
+        assertNull(r.tick().zoneOverlay.pigeon)
+        r.engine.onTrigger(TriggerEvent.ScreenPowerChanged(true))
+        repeat(50) { assertNull("does not come back", r.tick(100L).zoneOverlay.pigeon) }
+    }
+
+    @Test
+    fun testRunsShowTheirSceneAndEndCleanly() {
+        BalconyTestKind.entries.forEach { kind ->
+            val r = rig(PetSettings(sizeDp = 35, balconyBreak = BalconyBreak.OFF), seed = 3)
+            repeat(20) { r.tick() }
+            r.test(kind)
+            r.until("$kind scene", 25_000L) { s ->
+                s.balcony() != null && when (kind) {
+                    BalconyTestKind.SMOKE -> s.smoking()
+                    BalconyTestKind.DODGE_MUSIC -> s.activeBehaviorId == BalconyBehaviors.SWAY || s.state == PetState.MUSIC_VIBING
+                    BalconyTestKind.RAIN -> s.balcony()!!.sky == RoomSky.RAIN && s.activeBehaviorId in BalconyBehaviors.RAIN_IDS
+                    BalconyTestKind.PIGEON -> s.zoneOverlay.pigeon != null
+                }
+            }
+            r.until("$kind back home", 120_000L) { r.engine.activeZone() == PetZone.HOME && it.balcony() == null }
+        }
+    }
+
+    @Test
+    fun aTestWithMusicDoesNotTouchTheRealMusic() {
+        val r = rig()
+        r.tick()
+        r.test(BalconyTestKind.DODGE_MUSIC)
+        repeat(100) { r.tick(100L) }
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        repeat(1_200) { r.tick(100L) }
+        assertEquals("real music keeps it outside", PetZone.LOOKOUT, r.engine.activeZone())
+    }
+
+    @Test
+    fun withoutRoomATestOnlyAsks() {
+        val r = rig(PetSettings(sizeDp = 35, rightZoneEndPercent = 0.55f))
+        r.tick()
+        BalconyTestKind.entries.forEach { r.test(it) }
+        repeat(100) { assertNull(r.tick(100L).balcony()) }
+        assertEquals(PetZone.HOME, r.engine.activeZone())
     }
 }

@@ -24,6 +24,7 @@ import com.pixelpet.companion.sprites.HomeItemSprites
 import com.pixelpet.companion.sprites.RoomLineArt
 import com.pixelpet.companion.sprites.RoomSprites
 import com.pixelpet.companion.sprites.PetPalette
+import com.pixelpet.companion.sprites.PigeonSprites
 import kotlin.math.roundToInt
 
 /** Room backdrops (bath tiles, balcony railing) are drawn this opaque, so they stay behind the furniture. */
@@ -133,6 +134,19 @@ class StatusBarZoneOverlayView(
         // 0. The room in the home zone (point 7): sky, furniture, treasure jar, room door – behind everything.
         zoneOverlay.room?.let { drawRoom(canvas, it) }
         zoneOverlay.balcony?.let { drawRoom(canvas, it) }
+
+        zoneOverlay.pigeon?.let { p ->
+            PigeonSprites.rows(p.frame).forEachIndexed { row, line ->
+                val top = p.bottomPx - (PigeonSprites.HEIGHT - row) * p.unit
+                line.forEachIndexed { col, ch ->
+                    if (ch != '.') {
+                        val left = p.xPx + (if (p.facingLeft) PigeonSprites.WIDTH - 1 - col else col) * p.unit
+                        pixelPaint.color = PetPalette.charToColor(ch)
+                        canvas.drawRect(left, top, left + p.unit, top + p.unit, pixelPaint)
+                    }
+                }
+            }
+        }
 
         // 0b. New Year fireworks above the furniture, behind the pet.
         zoneOverlay.fireworks?.forEach { drawFirework(canvas, it, px) }

@@ -125,7 +125,9 @@ enum class LookoutPurpose {
     /** A live chip (music, call, timer, navigation) occupies the left of the status bar. */
     LIVE_CHIP,
     /** Idea 10: just out for a cigarette or a coffee on the balcony. */
-    BREAK
+    BREAK,
+    /** Watches the New Year fireworks from the balcony. */
+    NEW_YEAR
 }
 
 /**
@@ -843,7 +845,9 @@ data class ZoneOverlaySnapshot(
     /** Idea 10: the balcony right of the camera while the pet is out there. */
     val balcony: ZoneRoomSnapshot? = null,
     /** New Year fireworks: rockets in the air right now (empty between two rockets), null = no show. */
-    val fireworks: List<ZoneFirework>? = null
+    val fireworks: List<ZoneFirework>? = null,
+    /** The pigeon on the balcony rail. */
+    val pigeon: ZonePigeon? = null
 ) {
     val hasAnyContent: Boolean
         get() = weatherEffect != ZoneWeatherEffect.NONE ||
@@ -970,6 +974,9 @@ sealed interface PetQuickCommand {
     data class TestSmallWin(val win: SmallWin) : PetQuickCommand
     /** Test run: the New Year fireworks right now. */
     data object TestFireworks : PetQuickCommand
+
+    /** Idea 10: shows one balcony scene right now. */
+    data class TestBalcony(val kind: BalconyTestKind) : PetQuickCommand
 }
 
 /**

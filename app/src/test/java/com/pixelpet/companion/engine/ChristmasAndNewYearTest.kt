@@ -150,7 +150,12 @@ class ChristmasAndNewYearTest {
         val e = engine(w)
         e.run(w, 2_000L)
         w.at = w.at.plusMinutes(1)
-        assertTrue(e.run(w, 3_000L).any { it.activeBehaviorId == SeasonalBehaviors.NEW_YEAR_SPARKLER })
+        val night = e.run(w, 45_000L)
+        val show = night.filter { it.zoneOverlay.fireworks != null }
+        assertTrue(show.any { it.activeBehaviorId == SeasonalBehaviors.NEW_YEAR_SPARKLER })
+        assertTrue("watches from the balcony", show.all { it.zoneOverlay.balcony != null })
+        assertTrue("looks up", show.any { it.activeBehaviorId == com.pixelpet.companion.behaviors.BalconyBehaviors.WATCH_SKY })
+        assertEquals("then goes back in", PetZone.HOME, e.run(w, 30_000L).let { e.activeZone() })
     }
 
     @Test
@@ -165,6 +170,18 @@ class ChristmasAndNewYearTest {
         e.password(true)
         assertTrue("password field", e.run(w, 1_000L).all { it.zoneOverlay.fireworks == null })
         e.password(false)
-        assertTrue("catches up within the first minutes", e.run(w, 1_000L).any { it.zoneOverlay.fireworks != null })
+        assertTrue("catches up within the first minutes", e.run(w, 25_000L).any { it.zoneOverlay.fireworks != null })
+    }
+
+    @Test
+    fun withoutRoomForABalconyTheShowIsWhereThePetIs() {
+        val w = World(LocalDateTime.of(2026, 12, 31, 23, 59))
+        val e = engine(w)
+        e.updateSettings(PetSettings(sizeDp = 36, rightZoneEndPercent = 0.55f))
+        e.run(w, 2_000L)
+        w.at = w.at.plusMinutes(1)
+        val show = e.run(w, 3_000L)
+        assertTrue(show.any { it.zoneOverlay.fireworks != null })
+        assertTrue(show.all { it.zoneOverlay.balcony == null })
     }
 }
