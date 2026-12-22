@@ -98,6 +98,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 ### 10. Balkon mit Raucherpause
 
 - Balkon rechts von der Kamera, nur sichtbar, solange das Pet draußen ist.
+- Entschieden: Der neue Balkon rechts ersetzt den bisherigen Balkon-Raum links.
 - Ablauf: Tür auf, Balkon erscheint, ans Geländer lehnen, rauchen mit Pixel-Rauch, ausdrücken, reingehen, Balkon verschwindet.
 - Zufällig alle 30 bis 60 Minuten, nur wenn wach und Display an, verpasste Pausen nicht nachholen.
 - Bei zu wenig Platz neben den Statussymbolen verschieben, nichts verdecken.
