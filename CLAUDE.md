@@ -181,6 +181,12 @@ Audit Punkt 5 (22.12.2026): Alles über Handy-Zeiten (`routine_log`, letztes Dis
 `PetPreferences` einmal umgezogen. `DailyRoutine.mayLearn` = Schalter `routine_learning_enabled` an und nicht pausiert; ein
 nicht beobachteter Morgen zählt nicht (`morningMissedOn`). „Vergessen“ → Prefs leeren + `PetWorldState.requestForgetRoutine`.
 
+Audit Punkt 12 (22.12.2026): `service/SystemWindows.kt` unterscheidet Systemfenster nach Größe (Balken, große Fläche,
+kleines Popup). Große SystemUI-Fläche ohne Sperre = Leiste offen (`isShadeOpen`): `PetOverlayService.setHiddenByShade` blendet
+aus und hält die Engine-Uhr an (`FreezableClock`; der Engine immer `petClock.now()` geben). Sperrbildschirm und offene Leiste sind
+dasselbe Fenster, daher zählt dort nur `isKeyguardLocked`; 700 ms Schonfrist beim Entsperren (`ShadeTracker`). Vollbild
+endet nur durch einen sichtbaren Balken, nicht durch Lautstärke oder Pop-ups. Tests: `SystemWindowsTest` (4).
+
 ## Offen / Ideen (Reihenfolge = Umsetzungsreihenfolge; 1 + 2 sind das Fundament)
 
 ### 1. Zwei Bereiche + Kamera als Haustür (S25 Ultra: Kamera mittig, Status-Icons rechts) – ✅ umgesetzt

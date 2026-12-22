@@ -19,6 +19,8 @@ data class AccessibilityWorldSnapshot(
     val isPasswordFieldFocused: Boolean = false,
     val isFullscreenApp: Boolean = false,
     val isPortraitVideoApp: Boolean = false,
+    /** Notification shade or quick settings pulled down (never on the lock screen). */
+    val isShadeOpen: Boolean = false,
     val isAccessibilityConnected: Boolean = false
 )
 
@@ -183,7 +185,8 @@ object PetWorldState {
         focusedLedge: LedgeBounds?,
         isPasswordFieldFocused: Boolean,
         isFullscreenApp: Boolean,
-        isPortraitVideoApp: Boolean
+        isPortraitVideoApp: Boolean,
+        isShadeOpen: Boolean
     ) {
         _accessibilityWorld.value = _accessibilityWorld.value.copy(
             activePackageName = activePackageName,
@@ -192,8 +195,13 @@ object PetWorldState {
             focusedLedge = focusedLedge,
             isPasswordFieldFocused = isPasswordFieldFocused,
             isFullscreenApp = isFullscreenApp,
-            isPortraitVideoApp = isPortraitVideoApp
+            isPortraitVideoApp = isPortraitVideoApp,
+            isShadeOpen = isShadeOpen
         )
+    }
+
+    fun clearShadeOpen() {
+        _accessibilityWorld.value = _accessibilityWorld.value.copy(isShadeOpen = false)
     }
 
     fun updatePasswordFocus(isPasswordFocused: Boolean) {

@@ -1,8 +1,11 @@
 package com.pixelpet.companion.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -30,6 +33,10 @@ class PetAccessibilityService : AccessibilityService() {
     private var cachedPackageName = ""
     private var hasCopiedPaperVisual = false
     private var isClockAlarmOverlayShowing = false
+    private val shadeTracker = ShadeTracker()
+    private var wasFullscreenApp = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val shadeRecheck = Runnable { inspectActiveWindows(force = true) }
     private var lastScreenshotPulseMs = 0L
     private var lastMediaNotifPulseMs = 0L
     private var lastClipboardPulseMs = 0L
@@ -219,6 +226,7 @@ class PetAccessibilityService : AccessibilityService() {
         }
         hasCopiedPaperVisual = false
         isClockAlarmOverlayShowing = false
+        mainHandler.removeCallbacks(shadeRecheck)
         typingRhythmTracker.reset()
         PetWorldState.resetAccessibilityState()
         super.onDestroy()
@@ -242,6 +250,9 @@ class PetAccessibilityService : AccessibilityService() {
         )
     }
 
+    /** The keyguard can change without a window event, so the overlay asks after display-on and unlock. */
+    fun recheckWindows() = inspectActiveWindows(force = true)
+
     private fun inspectActiveWindows(force: Boolean) {
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastInspectUptimeMs < INSPECT_THROTTLE_MS) {
@@ -254,6 +265,8 @@ class PetAccessibilityService : AccessibilityService() {
         var focusedAppWindow: AccessibilityWindowInfo? = null
         var activeAppPkg = cachedPackageName
         var hasSystemStatusOrNavBar = false
+        var hasLargeSystemPanel = false
+        var appWindowSeen = false
         var topMostAppCoversFullScreen = false
 
         val (screenW, screenH) = readScreenDimensions()
@@ -269,12 +282,21 @@ class PetAccessibilityService : AccessibilityService() {
                 }
 
                 AccessibilityWindowInfo.TYPE_SYSTEM -> {
-                    hasSystemStatusOrNavBar = true
+                    val rect = Rect()
+                    win.getBoundsInScreen(rect)
+                    when (SystemWindows.classify(rect.width(), rect.height(), screenW, screenH, resources.displayMetrics.density)) {
+                        SystemWindows.Kind.BAR -> hasSystemStatusOrNavBar = true
+                        // Overlays of other apps can be large as well; only SystemUI draws the shade.
+                        SystemWindows.Kind.LARGE_PANEL ->
+                            if (runCatching { win.root }.getOrNull()?.packageName == SYSTEM_UI_PACKAGE) hasLargeSystemPanel = true
+                        SystemWindows.Kind.SMALL_POPUP -> Unit
+                    }
                 }
 
                 AccessibilityWindowInfo.TYPE_APPLICATION -> {
                     val root = runCatching { win.root }.getOrNull()
                     val pkg = root?.packageName?.toString().orEmpty()
+                    appWindowSeen = true
                     if (pkg.isNotBlank() && pkg != packageName) {
                         if (win.isActive || win.isFocused || focusedAppWindow == null) {
                             focusedAppWindow = win
@@ -326,8 +348,20 @@ class PetAccessibilityService : AccessibilityService() {
         }
 
         val category = AppCategoryClassifier.classify(activeAppPkg)
-        val isFullscreenApp =
-            topMostAppCoversFullScreen && !hasSystemStatusOrNavBar && keyboardBounds == null
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val isFullscreenApp = SystemWindows.isFullscreen(
+            barVisible = hasSystemStatusOrNavBar,
+            appWindowSeen = appWindowSeen,
+            appCoversScreen = topMostAppCoversFullScreen,
+            keyboardVisible = keyboardBounds != null,
+            largePanel = hasLargeSystemPanel,
+            keyguardLocked = locked,
+            previous = wasFullscreenApp
+        )
+        wasFullscreenApp = isFullscreenApp
+        val isShadeOpen = shadeTracker.update(hasLargeSystemPanel, locked, now)
+        mainHandler.removeCallbacks(shadeRecheck)
+        if (shadeTracker.recheckInMs > 0L) mainHandler.postDelayed(shadeRecheck, shadeTracker.recheckInMs)
         val isPortraitVideo =
             category == com.pixelpet.companion.state.AppCategory.PORTRAIT_VIDEO && screenH >= screenW
 
@@ -338,7 +372,8 @@ class PetAccessibilityService : AccessibilityService() {
             focusedLedge = focusedLedge,
             isPasswordFieldFocused = isPasswordFocused,
             isFullscreenApp = isFullscreenApp,
-            isPortraitVideoApp = isPortraitVideo
+            isPortraitVideoApp = isPortraitVideo,
+            isShadeOpen = isShadeOpen
         )
     }
 
@@ -357,6 +392,7 @@ class PetAccessibilityService : AccessibilityService() {
         if (activeInstanceRef?.get() === this) {
             activeInstanceRef = null
         }
+        mainHandler.removeCallbacks(shadeRecheck)
         typingRhythmTracker.reset()
         PetWorldState.resetAccessibilityState()
         return super.onUnbind(intent)
@@ -371,6 +407,7 @@ class PetAccessibilityService : AccessibilityService() {
         fun currentWindowManager(): WindowManager? =
             activeInstanceRef?.get()?.getSystemService(WINDOW_SERVICE) as? WindowManager
 
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val INSPECT_THROTTLE_MS = 180L
         private const val TYPING_INSPECT_THROTTLE_MS = 120L
         private const val SCREENSHOT_THROTTLE_MS = 3_000L

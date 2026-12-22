@@ -96,6 +96,10 @@ class PetOverlayService : Service() {
     private var currentSettings: PetSettings = PetSettings()
     private var isScreenOn: Boolean = true
     private var isOverlayAttached: Boolean = false
+
+    /** Time for the engine; stands still while the shade hides the pet, see [setHiddenByShade]. */
+    private val petClock = FreezableClock { SystemClock.uptimeMillis() }
+    private val hiddenByShade: Boolean get() = petClock.isFrozen
     private var currentSideGutterPx: Int = 0
     private var cachedScreenBounds: PetScreenBounds? = null
     private var lastSyncedStatus: PetLiveStatus? = null
@@ -152,7 +156,7 @@ class PetOverlayService : Service() {
     private val choreographerCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             choreographerActive = false
-            if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value) {
+            if (!isOverlayAttached || !isScreenOn || hiddenByShade || PetWorldState.paused.value) {
                 return
             }
             if (!frameLimiter.shouldRender(frameTimeNanos)) {
@@ -160,7 +164,7 @@ class PetOverlayService : Service() {
                 choreographer.postFrameCallback(this)
                 return
             }
-            val snapshot = petEngine.tick(SystemClock.uptimeMillis())
+            val snapshot = petEngine.tick(petClock.now())
             applyRenderSnapshot(snapshot)
             scheduleLoopForSnapshot(snapshot)
         }
@@ -168,20 +172,20 @@ class PetOverlayService : Service() {
 
     private val lowFpsRunnable = Runnable {
         lowFpsScheduled = false
-        if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value) {
+        if (!isOverlayAttached || !isScreenOn || hiddenByShade || PetWorldState.paused.value) {
             return@Runnable
         }
-        val snapshot = petEngine.tick(SystemClock.uptimeMillis())
+        val snapshot = petEngine.tick(petClock.now())
         applyRenderSnapshot(snapshot)
         scheduleLoopForSnapshot(snapshot)
     }
 
     private val wakeRunnable = Runnable {
         wakeTimerScheduled = false
-        if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value) {
+        if (!isOverlayAttached || !isScreenOn || hiddenByShade || PetWorldState.paused.value) {
             return@Runnable
         }
-        val snapshot = petEngine.tick(SystemClock.uptimeMillis())
+        val snapshot = petEngine.tick(petClock.now())
         applyRenderSnapshot(snapshot)
         scheduleLoopForSnapshot(snapshot)
     }
@@ -211,7 +215,7 @@ class PetOverlayService : Service() {
             saveLastMorningReunionDateIso = { preferences.setLastMorningReunionDateIso(it) }
         )
         petEngine = PetEngine(
-            clockMs = { SystemClock.uptimeMillis() },
+            clockMs = { petClock.now() },
             dailyEventTracker = dailyEventTracker,
             home = HomeKeeper(
                 load = { preferences.getHomeInventoryRaw() },
@@ -424,7 +428,7 @@ class PetOverlayService : Service() {
 
                 override fun onDragMoved(newXPx: Float, newYPx: Float) {
                     petEngine.onDragMoved(newXPx, newYPx)
-                    val snap = petEngine.currentSnapshot(SystemClock.uptimeMillis())
+                    val snap = petEngine.currentSnapshot(petClock.now())
                     applyRenderSnapshot(snap)
                 }
 
@@ -487,6 +491,7 @@ class PetOverlayService : Service() {
         zoneOverlayView = zoneView
         zoneLayoutParams = zoneParams
 
+        if (hiddenByShade) view.visibility = View.GONE
         targetWm.addView(view, params)
         petView = view
         layoutParams = params
@@ -537,6 +542,7 @@ class PetOverlayService : Service() {
     }
 
     private fun stopOverlayCleanly() {
+        petClock.resume()
         cancelAllLoops()
         cancelCalibrationTimers()
         if (::actionBarController.isInitialized) {
@@ -595,6 +601,7 @@ class PetOverlayService : Service() {
 
         serviceScope.launch {
             PetWorldState.accessibilityWorld.collectLatest { world ->
+                setHiddenByShade(world.isShadeOpen && isScreenOn)
                 petEngine.updateAccessibilityWorld(
                     packageName = world.activePackageName,
                     category = world.appCategory,
@@ -682,7 +689,7 @@ class PetOverlayService : Service() {
             PetWorldState.openActionBarRequests.collect {
                 if (!isOverlayAttached || !isScreenOn) return@collect
                 val bounds = readScreenBounds()
-                val status = petEngine.liveStatus(SystemClock.uptimeMillis())
+                val status = petEngine.liveStatus(petClock.now())
                 PetWorldState.updateLiveStatus(status)
                 if (actionBarController.isShowing()) {
                     actionBarController.dismiss()
@@ -798,7 +805,7 @@ class PetOverlayService : Service() {
 
     private fun syncZoneOverlayWindowVisibility() {
         val zv = zoneOverlayView ?: return
-        val shouldShow = isOverlayAttached && isScreenOn && (!PetWorldState.paused.value || calibrationVisible) && zv.hasAnythingToDraw()
+        val shouldShow = isOverlayAttached && isScreenOn && !hiddenByShade && (!PetWorldState.paused.value || calibrationVisible) && zv.hasAnythingToDraw()
         val targetVis = if (shouldShow) View.VISIBLE else View.GONE
         if (zv.visibility != targetVis) {
             zv.visibility = targetVis
@@ -824,6 +831,9 @@ class PetOverlayService : Service() {
         when (event) {
             is TriggerEvent.ScreenPowerChanged -> {
                 isScreenOn = event.isScreenOn
+                // Display off closes the shade; the window list may only say so after the next unlock.
+                if (!isScreenOn) PetWorldState.clearShadeOpen()
+                setHiddenByShade(isScreenOn && PetWorldState.accessibilityWorld.value.isShadeOpen)
                 if (!isScreenOn && !PetWorldState.paused.value) {
                     reunionTracker.onScreenOff(System.currentTimeMillis())
                 }
@@ -835,14 +845,16 @@ class PetOverlayService : Service() {
                     }
                     cancelAllLoops()
                     hideCalibrationLines()
-                    applyRenderSnapshot(petEngine.currentSnapshot(SystemClock.uptimeMillis()))
+                    applyRenderSnapshot(petEngine.currentSnapshot(petClock.now()))
                 } else {
                     petEngine.updateScreenBounds(readScreenBounds())
                     refreshRenderNow()
+                    PetAccessibilityService.currentInstance()?.recheckWindows()
                 }
             }
 
             TriggerEvent.UnlockPresent -> {
+                PetAccessibilityService.currentInstance()?.recheckWindows()
                 val cal = Calendar.getInstance()
                 val isReunion = !PetWorldState.paused.value && reunionTracker.onUnlock(
                     epochMs = System.currentTimeMillis(),
@@ -905,9 +917,26 @@ class PetOverlayService : Service() {
         if (!choreographerActive) refreshRenderNow()
     }
 
+    /**
+     * Shade or quick settings are open: hide both windows and stop the engine's clock. Nothing moves meanwhile,
+     * so the pet comes back in the same place, in the middle of whatever it was doing.
+     */
+    private fun setHiddenByShade(hidden: Boolean) {
+        if (hidden == hiddenByShade) return
+        if (hidden) {
+            petClock.freeze()
+            cancelAllLoops()
+            petView?.visibility = View.GONE
+            syncZoneOverlayWindowVisibility()
+        } else {
+            petClock.resume()
+            refreshRenderNow()
+        }
+    }
+
     private fun refreshRenderNow() {
-        if (!isOverlayAttached) return
-        val now = SystemClock.uptimeMillis()
+        if (!isOverlayAttached || hiddenByShade) return
+        val now = petClock.now()
         val snapshot = petEngine.tick(now)
         applyRenderSnapshot(snapshot)
         scheduleLoopForSnapshot(snapshot)
@@ -937,7 +966,7 @@ class PetOverlayService : Service() {
             view.alpha = targetAlpha
         }
 
-        val targetVisibility = if (snapshot.visible) View.VISIBLE else View.GONE
+        val targetVisibility = if (snapshot.visible && !hiddenByShade) View.VISIBLE else View.GONE
         if (view.visibility != targetVisibility) {
             view.visibility = targetVisibility
         }
@@ -980,14 +1009,14 @@ class PetOverlayService : Service() {
                     runCatching { (activeWindowManager ?: windowManager).updateViewLayout(zv, zp) }
                 }
             }
-            val shouldShowZone = (snapshot.visible || calibrationVisible) && isScreenOn && zv.hasAnythingToDraw()
+            val shouldShowZone = (snapshot.visible || calibrationVisible) && isScreenOn && !hiddenByShade && zv.hasAnythingToDraw()
             val zoneVis = if (shouldShowZone) View.VISIBLE else View.GONE
             if (zv.visibility != zoneVis) {
                 zv.visibility = zoneVis
             }
         }
 
-        val liveStatus = petEngine.liveStatus(SystemClock.uptimeMillis())
+        val liveStatus = petEngine.liveStatus(petClock.now())
         if (liveStatus != lastSyncedStatus) {
             val ballModeChanged = lastSyncedStatus?.isBallGameActive != liveStatus.isBallGameActive
             lastSyncedStatus = liveStatus
@@ -1021,7 +1050,7 @@ class PetOverlayService : Service() {
         currentLoopMode = snapshot.loopMode
         currentFrameIntervalMs = snapshot.frameIntervalMs
 
-        if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value || !snapshot.visible) {
+        if (!isOverlayAttached || !isScreenOn || PetWorldState.paused.value || !snapshot.visible || hiddenByShade) {
             cancelAllLoops()
             return
         }
@@ -1050,7 +1079,7 @@ class PetOverlayService : Service() {
             LoopMode.STOPPED_0_FPS -> {
                 cancelChoreographer()
                 cancelLowFps()
-                val wakeDelay = petEngine.recommendedWakeDelayMs(SystemClock.uptimeMillis())
+                val wakeDelay = petEngine.recommendedWakeDelayMs(petClock.now())
                 cancelWakeTimer()
                 if (wakeDelay != null) {
                     wakeTimerScheduled = true
