@@ -67,6 +67,8 @@ data class LearnedRoutine(
 class DailyRoutine(
     private val load: () -> String? = { null },
     private val save: (String) -> Unit = {},
+    /** False while the pet is paused or learning is switched off: nothing is recorded then. */
+    private val mayLearn: () -> Boolean = { true },
 ) {
     var log: RoutineLog = RoutineLog.parse(load())
         private set
@@ -74,11 +76,27 @@ class DailyRoutine(
     /** Routine day on which the evening yawn already played (once per evening). */
     private var yawnedOn: LocalDate? = null
 
+    /**
+     * Routine day whose morning was (partly) not observed. Its real first screen-on is unknown, so a later
+     * one must not be mistaken for the wake-up time. Only in memory.
+     */
+    private var morningMissedOn: LocalDate? = null
+
+    /** "Vergessen": drops everything learned; learning starts over with the next morning or evening. */
+    fun forget(date: LocalDate, hour: Int) {
+        log = RoutineLog()
+        yawnedOn = null
+        morningMissedOn = routineDay(date, hour)
+        save("")
+    }
+
     /** Records a screen-on. Returns true for the first screen-on of the day inside the morning window. */
     fun onScreenOn(date: LocalDate, hour: Int, minute: Int): Boolean {
         val day = routineDay(date, hour)
         val m = routineMinute(hour, minute)
         if (m !in MORNING_WINDOW) return false
+        if (!mayLearn()) morningMissedOn = day
+        if (morningMissedOn == day) return false
         val today = dayRecord(day)
         if (today.firstOnMin >= 0) return false
         update(today.copy(firstOnMin = m))
@@ -92,6 +110,8 @@ class DailyRoutine(
     fun onAppOpened(packageName: String, date: LocalDate, hour: Int, minute: Int): Boolean {
         if (!isPlainPackage(packageName) || isIgnoredPackage(packageName)) return false
         val day = routineDay(date, hour)
+        if (!mayLearn()) morningMissedOn = day
+        if (morningMissedOn == day) return false
         val today = log.days.firstOrNull { it.day == day } ?: return false
         if (today.firstOnMin < 0 || today.firstApp.isNotEmpty()) return false
         if (routineMinute(hour, minute) - today.firstOnMin !in 0..FIRST_APP_WINDOW_MIN) return false
@@ -103,16 +123,20 @@ class DailyRoutine(
     /** Records a screen-off; the last one inside the evening window counts as "Handy weg". */
     fun onScreenOff(date: LocalDate, hour: Int, minute: Int) {
         val m = routineMinute(hour, minute)
-        if (m !in EVENING_WINDOW) return
+        if (m !in EVENING_WINDOW || !mayLearn()) return
         val day = routineDay(date, hour)
         update(dayRecord(day).copy(lastOffMin = m))
     }
 
-    /** Learned habits, preferring days of the same kind (weekday/weekend) when there are enough of them. */
-    fun learned(date: LocalDate, hour: Int): LearnedRoutine {
+    /**
+     * Learned habits, preferring days of the same kind (weekday/weekend) when there are enough of them.
+     * [weekend] = null means the kind of today.
+     */
+    fun learned(date: LocalDate, hour: Int, weekend: Boolean? = null): LearnedRoutine {
         val today = routineDay(date, hour)
+        val wantWeekend = weekend ?: isWeekend(today)
         val recent = log.days.filter { it.day < today && it.day >= today.minusDays(LOOKBACK_DAYS) }
-        val sameKind = recent.filter { isWeekend(it.day) == isWeekend(today) }
+        val sameKind = recent.filter { isWeekend(it.day) == wantWeekend }
         fun pick(sel: (RoutineDay) -> Int): Int? {
             val own = sameKind.map(sel).filter { it >= 0 }
             val all = recent.map(sel).filter { it >= 0 }

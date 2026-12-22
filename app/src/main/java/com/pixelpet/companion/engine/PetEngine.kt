@@ -4567,6 +4567,15 @@ class PetEngine(
         return Triple(dateProvider(), h, m)
     }
 
+    /** "Vergessen" in the settings: the running pet must not keep (or save again) what it had learned. */
+    fun forgetRoutine() {
+        val (d, h, _) = routineClock()
+        routine.forget(d, h)
+        routineMorningGreetingUntilMs = 0L
+        learnedRoomKey = Long.MIN_VALUE
+        learnedRoomCache = null
+    }
+
     private fun onRoutineScreenPower(on: Boolean, nowMs: Long) {
         val (d, h, m) = routineClock()
         if (!on) {

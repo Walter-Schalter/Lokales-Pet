@@ -97,6 +97,13 @@ object PetWorldState {
     private val _openActionBarRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val openActionBarRequests: SharedFlow<Unit> = _openActionBarRequests.asSharedFlow()
 
+    private val _forgetRoutineRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val forgetRoutineRequests: SharedFlow<Unit> = _forgetRoutineRequests.asSharedFlow()
+
+    fun requestForgetRoutine() {
+        _forgetRoutineRequests.tryEmit(Unit)
+    }
+
     fun setBluetoothAudioConnected(connected: Boolean) {
         _bluetoothAudioConnected.value = connected
     }

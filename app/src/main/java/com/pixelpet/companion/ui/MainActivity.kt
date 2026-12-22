@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTogglePause: MaterialButton
     private lateinit var wardrobeSection: WardrobeSection
     private lateinit var calibrationSection: CalibrationSection
+    private lateinit var routineSection: RoutineSection
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity() {
         bindSettingsListeners()
         bindWardrobe()
         bindCalibration()
+        bindRoutine()
         bindServiceControls()
         applySettingsToUi(currentSettings)
         observeRuntimeStates()
@@ -199,6 +201,18 @@ class MainActivity : AppCompatActivity() {
             persist = ::persistUpdatedSettings
         )
         calibrationSection.bind()
+    }
+
+    private fun bindRoutine() {
+        routineSection = RoutineSection(
+            learnSwitch = findViewById(R.id.switchRoutineLearning),
+            summary = findViewById(R.id.tvRoutineLearned),
+            forgetButton = findViewById(R.id.btnRoutineForget),
+            preferences = preferences,
+            currentSettings = { currentSettings },
+            persist = ::persistUpdatedSettings
+        )
+        routineSection.bind()
     }
 
     private fun bindWardrobe() {
@@ -542,6 +556,7 @@ class MainActivity : AppCompatActivity() {
             updateWeatherStatusText(settings)
             wardrobeSection.apply(settings)
             calibrationSection.apply(settings)
+            routineSection.apply(settings)
         } finally {
             isUpdatingUiFromState = false
         }

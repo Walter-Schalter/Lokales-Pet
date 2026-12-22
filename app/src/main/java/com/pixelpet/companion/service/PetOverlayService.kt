@@ -219,13 +219,19 @@ class PetOverlayService : Service() {
             ),
             routine = DailyRoutine(
                 load = { preferences.getRoutineLogRaw() },
-                save = { preferences.setRoutineLogRaw(it) }
+                save = { preferences.setRoutineLogRaw(it) },
+                mayLearn = { currentSettings.routineLearningEnabled && !PetWorldState.paused.value }
             ),
             lowBattery = LowBatteryNotice(
                 load = { preferences.wasLowBatteryNoticed() },
                 save = { preferences.setLowBatteryNoticed(it) }
             )
         )
+
+        // Not in observeWorldState: "Vergessen" must reach the engine for as long as the service exists.
+        serviceScope.launch {
+            PetWorldState.forgetRoutineRequests.collect { petEngine.forgetRoutine() }
+        }
 
         val powerManager = getSystemService(PowerManager::class.java)
         isScreenOn = powerManager?.isInteractive ?: true
@@ -818,7 +824,7 @@ class PetOverlayService : Service() {
         when (event) {
             is TriggerEvent.ScreenPowerChanged -> {
                 isScreenOn = event.isScreenOn
-                if (!isScreenOn) {
+                if (!isScreenOn && !PetWorldState.paused.value) {
                     reunionTracker.onScreenOff(System.currentTimeMillis())
                 }
                 petEngine.onTrigger(event)
@@ -838,7 +844,7 @@ class PetOverlayService : Service() {
 
             TriggerEvent.UnlockPresent -> {
                 val cal = Calendar.getInstance()
-                val isReunion = reunionTracker.onUnlock(
+                val isReunion = !PetWorldState.paused.value && reunionTracker.onUnlock(
                     epochMs = System.currentTimeMillis(),
                     today = LocalDate.now(),
                     localHour = cal.get(Calendar.HOUR_OF_DAY)

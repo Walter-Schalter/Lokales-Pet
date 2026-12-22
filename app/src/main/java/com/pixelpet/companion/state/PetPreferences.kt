@@ -48,6 +48,8 @@ data class PetSettings(
     val notificationsAsDot: Boolean = false,
     /** Dec. 2026: how visible furniture is while the pet does not use it (100 % while in use). */
     val furnitureOpacityPercent: Int = DEFAULT_FURNITURE_OPACITY_PERCENT,
+    /** Learn daily habits (wake-up, first app, "Handy weg"); off = nothing new is recorded. */
+    val routineLearningEnabled: Boolean = true,
     val liveWeatherEnabled: Boolean = false,
     val weatherCity: String = "",
     val weatherLat: Double? = null,
@@ -88,6 +90,30 @@ class PetPreferences(context: Context) {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Everything about when the phone is used; this file is excluded from backup and device transfer. */
+    private val learned: SharedPreferences =
+        context.applicationContext.getSharedPreferences(LEARNED_PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        moveLearnedOutOfBackup()
+    }
+
+    /** Until Dec. 2026 these values lay in the main file, which Android may back up. */
+    private fun moveLearnedOutOfBackup() {
+        val old = LEARNED_KEYS.filter { prefs.contains(it) }
+        if (old.isEmpty()) return
+        val all = prefs.all
+        val target = learned.edit()
+        old.filterNot { learned.contains(it) }.forEach { key ->
+            when (val value = all[key]) {
+                is String -> target.putString(key, value)
+                is Long -> target.putLong(key, value)
+            }
+        }
+        if (!target.commit()) return // try again next time instead of losing it
+        prefs.edit().apply { old.forEach { remove(it) } }.apply()
+    }
 
     fun loadSettings(): PetSettings {
         val sizeDp = prefs.getInt(KEY_SIZE_DP, PetSettings.DEFAULT_SIZE_DP)
@@ -133,6 +159,7 @@ class PetPreferences(context: Context) {
             notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
             furnitureOpacityPercent = prefs.getInt(KEY_FURNITURE_OPACITY, PetSettings.DEFAULT_FURNITURE_OPACITY_PERCENT)
                 .coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100),
+            routineLearningEnabled = prefs.getBoolean(KEY_ROUTINE_LEARNING, true),
             liveWeatherEnabled = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false),
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
             weatherLat = lat,
@@ -192,6 +219,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_HYDRATION_REMINDER, settings.hydrationReminderEnabled)
             .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
             .putInt(KEY_FURNITURE_OPACITY, settings.furnitureOpacityPercent)
+            .putBoolean(KEY_ROUTINE_LEARNING, settings.routineLearningEnabled)
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
             .putString(KEY_WEATHER_CITY, settings.weatherCity)
             .putString(KEY_WEATHER_RESOLVED_LABEL, settings.weatherResolvedLabel)
@@ -253,30 +281,30 @@ class PetPreferences(context: Context) {
     }
 
     // Daily routine (point 5): only dates, minutes and package names, see DailyRoutine
-    fun getRoutineLogRaw(): String? = prefs.getString(KEY_ROUTINE_LOG, null)
+    fun getRoutineLogRaw(): String? = learned.getString(KEY_ROUTINE_LOG, null)
 
     fun setRoutineLogRaw(raw: String) {
-        prefs.edit().putString(KEY_ROUTINE_LOG, raw).apply()
+        learned.edit().putString(KEY_ROUTINE_LOG, raw).apply()
     }
 
     // Reunion persistence
-    fun getLastScreenOffEpochMs(): Long = prefs.getLong(KEY_LAST_SCREEN_OFF_EPOCH, 0L)
+    fun getLastScreenOffEpochMs(): Long = learned.getLong(KEY_LAST_SCREEN_OFF_EPOCH, 0L)
 
     fun setLastScreenOffEpochMs(epochMs: Long) {
-        prefs.edit().putLong(KEY_LAST_SCREEN_OFF_EPOCH, epochMs).apply()
+        learned.edit().putLong(KEY_LAST_SCREEN_OFF_EPOCH, epochMs).apply()
     }
 
-    fun getLastScreenOffDateIso(): String = prefs.getString(KEY_LAST_SCREEN_OFF_DATE, "").orEmpty()
+    fun getLastScreenOffDateIso(): String = learned.getString(KEY_LAST_SCREEN_OFF_DATE, "").orEmpty()
 
     fun setLastScreenOffDateIso(dateIso: String) {
-        prefs.edit().putString(KEY_LAST_SCREEN_OFF_DATE, dateIso).apply()
+        learned.edit().putString(KEY_LAST_SCREEN_OFF_DATE, dateIso).apply()
     }
 
     fun getLastMorningReunionDateIso(): String =
-        prefs.getString(KEY_LAST_MORNING_REUNION_DATE, "").orEmpty()
+        learned.getString(KEY_LAST_MORNING_REUNION_DATE, "").orEmpty()
 
     fun setLastMorningReunionDateIso(dateIso: String) {
-        prefs.edit().putString(KEY_LAST_MORNING_REUNION_DATE, dateIso).apply()
+        learned.edit().putString(KEY_LAST_MORNING_REUNION_DATE, dateIso).apply()
     }
 
     // Daily Gift & Mini-Visitor persistence
@@ -318,6 +346,8 @@ class PetPreferences(context: Context) {
 
     companion object {
         const val PREFS_NAME = "pixel_pet_prefs"
+        /** Same name in res/xml/data_extraction_rules.xml and backup_rules.xml. */
+        const val LEARNED_PREFS_NAME = "pixel_pet_learned"
         private const val KEY_SIZE_DP = "size_dp"
         private const val KEY_OPACITY_PERCENT = "opacity_percent"
         private const val KEY_RIGHT_ZONE_LIMIT = "right_zone_limit_percent"
@@ -356,10 +386,17 @@ class PetPreferences(context: Context) {
         private const val KEY_HYDRATION_REMINDER = "hydration_reminder_enabled"
         private const val KEY_LOW_BATTERY_NOTICED = "low_battery_noticed"
         private const val KEY_ROUTINE_LOG = "routine_log"
+        private const val KEY_ROUTINE_LEARNING = "routine_learning_enabled"
         private const val KEY_LAST_VISITOR_DATE = "last_visitor_date"
         private const val KEY_LAST_VISITOR_KIND = "last_visitor_kind"
         private const val KEY_LAST_MORNING_SYNC_DATE = "last_morning_sync_date"
         private const val KEY_PAUSED = "pet_paused"
         private const val KEY_OVERLAY_DESIRED = "overlay_desired_active"
+        private val LEARNED_KEYS = listOf(
+            KEY_ROUTINE_LOG,
+            KEY_LAST_SCREEN_OFF_EPOCH,
+            KEY_LAST_SCREEN_OFF_DATE,
+            KEY_LAST_MORNING_REUNION_DATE
+        )
     }
 }

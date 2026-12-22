@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: learned habits never leave this phone, neither by cloud backup nor by device transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="pixel_pet_learned.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="pixel_pet_learned.xml" />
+    </device-transfer>
+</data-extraction-rules>

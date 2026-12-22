@@ -62,7 +62,21 @@
     <string name="calibration_test_win_break">Erfolg: Pause nach langem Scrollen</string>
     <string name="calibration_test_routine_learned">Alltag: Was hat das Pet gelernt?</string>
     <string name="routine_unknown">noch unbekannt</string>
-    <string name="format_routine_learned">Beobachtete Tage: %1$d\nMorgens wach: %2$s\nErste App: %3$s\nHandy abends weg: %4$s\n\nBraucht mind. 3 Tage. Gespeichert werden nur Uhrzeiten und Paketnamen, nur auf diesem Handy.</string>
+    <string name="routine_title">Was das Pet gelernt hat</string>
+    <string name="label_routine_learning">Alltag lernen</string>
+    <string name="desc_routine_learning">Merkt sich nur Uhrzeiten und welche App du morgens zuerst öffnest. Alles bleibt auf diesem Handy und kommt in kein Backup. Aus oder pausiert: Es wird nichts Neues gesammelt; bisher Gelerntes bleibt, bis du „Vergessen“ wählst.</string>
+    <string name="routine_nothing_yet">Noch nichts gelernt.</string>
+    <string name="routine_weekdays">Unter der Woche</string>
+    <string name="routine_weekend">Am Wochenende</string>
+    <string name="format_routine_times">Morgens zum ersten Mal am Handy: %1$s\nHandy abends weg: %2$s</string>
+    <string name="format_routine_first_app">Erste App am Morgen: %1$s</string>
+    <plurals name="format_routine_days">
+        <item quantity="one">Gespeichert: %1$d Tag (höchstens %2$d). Eine Gewohnheit zählt ab 3 Tagen.</item>
+        <item quantity="other">Gespeichert: %1$d Tage (höchstens %2$d). Eine Gewohnheit zählt ab 3 Tagen.</item>
+    </plurals>
+    <string name="routine_forget">Vergessen</string>
+    <string name="routine_forget_title">Alles Gelernte vergessen?</string>
+    <string name="routine_forget_message">Alle gemerkten Uhrzeiten und Apps werden gelöscht. Das lässt sich nicht rückgängig machen. Ist „Alltag lernen“ an, fängt das Pet danach von vorne an.</string>
     <string name="calibration_test_needs_pet">Das Pet muss laufen und darf nicht pausiert sein.</string>
     <string name="format_calibration_test_started">Testlauf: %1$s</string>
     <string name="label_camera_side">Kamera-Basis (Statusleiste rechts neben Frontkamera)</string>

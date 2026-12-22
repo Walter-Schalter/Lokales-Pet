@@ -184,4 +184,55 @@ class DailyRoutineTest {
         }
         assertEquals(1, yawns)
     }
+
+    @Test
+    fun recordsNothingWhilePausedOrSwitchedOff() {
+        var learning = false
+        var saved: String? = null
+        val r = DailyRoutine(save = { saved = it }, mayLearn = { learning })
+        assertFalse(r.onScreenOn(mon, 6, 45))
+        assertFalse(r.onAppOpened("com.whatsapp", mon, 6, 46))
+        r.onScreenOff(mon, 23, 0)
+        assertTrue(r.log.days.isEmpty())
+        assertNull("nothing may reach the storage", saved)
+
+        learning = true
+        assertFalse("the real wake-up was missed, 9:30 is not it", r.onScreenOn(mon, 9, 30))
+        assertTrue(r.log.days.isEmpty())
+        assertTrue("next morning counts again", r.onScreenOn(mon.plusDays(1), 6, 50))
+    }
+
+    @Test
+    fun forgettingClearsMemoryAndStorage() {
+        var stored: String? = null
+        val r = DailyRoutine(load = { stored }, save = { stored = it })
+        repeat(4) { r.onScreenOn(mon.plusDays(it.toLong()), 6, 45) }
+        assertEquals(clock(6, 45), r.learned(mon.plusDays(4), 8).wakeClockMin)
+        r.forget(mon.plusDays(3), 8)
+        assertNull(r.learned(mon.plusDays(4), 8).wakeClockMin)
+        assertTrue(RoutineLog.parse(stored).days.isEmpty())
+        assertFalse("8:05 is no wake-up time after forgetting", r.onScreenOn(mon.plusDays(3), 8, 5))
+        r.onScreenOff(mon.plusDays(3), 23, 0)
+        assertEquals("only what came after", 1, RoutineLog.parse(stored).days.size)
+    }
+
+    @Test
+    fun weekdayAndWeekendCanBeAskedForSeparately() {
+        val r = DailyRoutine()
+        for (i in 0L..13L) r.onScreenOn(mon.plusDays(i), if (i % 7 >= 5) 9 else 6, 30)
+        val today = mon.plusDays(14)
+        assertEquals(clock(6, 30), r.learned(today, 8, weekend = false).wakeClockMin)
+        assertEquals(clock(9, 30), r.learned(today, 8, weekend = true).wakeClockMin)
+    }
+
+    @Test
+    fun forgettingReachesTheRunningEngine() {
+        var stored: String? = null
+        val routine = DailyRoutine(load = { stored }, save = { stored = it })
+        repeat(4) { routine.onScreenOn(mon.plusDays(it.toLong()), 6, 45) }
+        val engine = PetEngine(routine = routine)
+        engine.forgetRoutine()
+        assertTrue(routine.log.days.isEmpty())
+        assertEquals("", stored)
+    }
 }

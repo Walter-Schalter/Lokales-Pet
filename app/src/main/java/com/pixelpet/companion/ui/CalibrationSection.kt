@@ -12,7 +12,6 @@ import com.google.android.material.slider.Slider
 import com.pixelpet.companion.R
 import com.pixelpet.companion.engine.BehaviorRooms
 import com.pixelpet.companion.engine.CalibrationLine
-import com.pixelpet.companion.engine.DailyRoutine
 import com.pixelpet.companion.engine.PetQuickCommand
 import com.pixelpet.companion.engine.PetRoom
 import com.pixelpet.companion.engine.PetScreenBounds
@@ -243,18 +242,7 @@ class CalibrationSection(
     /** Shows what the pet learned so far (read from the local prefs, nothing leaves the phone). */
     private fun showLearnedRoutine() {
         val ctx = container.context
-        val raw = com.pixelpet.companion.state.PetPreferences(ctx).getRoutineLogRaw()
-        val routine = DailyRoutine(load = { raw })
-        val cal = java.util.Calendar.getInstance()
-        val learned = routine.learned(java.time.LocalDate.now(), cal.get(java.util.Calendar.HOUR_OF_DAY))
-        val unknown = ctx.getString(R.string.routine_unknown)
-        val message = ctx.getString(
-            R.string.format_routine_learned,
-            routine.log.days.size,
-            learned.wakeClockMin?.let { DailyRoutine.formatClock(it) } ?: unknown,
-            learned.firstApp ?: unknown,
-            learned.bedClockMin?.let { DailyRoutine.formatClock(it) } ?: unknown
-        )
+        val message = RoutineSection.describe(ctx, com.pixelpet.companion.state.PetPreferences(ctx))
         MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.calibration_test_routine_learned)
             .setMessage(message)
