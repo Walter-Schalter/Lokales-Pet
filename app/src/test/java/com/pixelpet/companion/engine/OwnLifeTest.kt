@@ -34,6 +34,26 @@ class OwnLifeTest {
     }
 
     @Test
+    fun retiredCampfireNeverStartsOnItsOwn() {
+        val rare = mutableSetOf<String>()
+        for (seed in 1..400) {
+            // A fresh director has no rare-event cooldown yet, so every pick may roll one.
+            val director = BehaviorDirector(Random(seed))
+            for (i in 0 until 60) {
+                val pick = director.pickNextCameraBehavior(
+                    nowMs = 1_000_000L + i * 60_000L,
+                    timeSlot = TimeOfDaySlot.EVENING,
+                    hasCameraCutout = true,
+                    allowMicroAndRare = true
+                ) ?: continue
+                if (pick.category == BehaviorCategory.RARE_EVENT) rare += pick.id
+            }
+        }
+        assertFalse("retired campfire came back: $rare", "rare_campfire" in rare)
+        assertTrue("the other rare events still happen: $rare", "rare_cat_visit" in rare && "rare_mini_ufo" in rare)
+    }
+
+    @Test
     fun ritualsOnlyAtTheirTime() {
         assertTrue(BehaviorRooms.fitsTime("act_morning_brush_teeth", 7 * 60))
         assertFalse(BehaviorRooms.fitsTime("act_morning_brush_teeth", 21 * 60))

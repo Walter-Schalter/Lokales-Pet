@@ -135,7 +135,9 @@ class BehaviorDirector(
         // Low-chance ultra-rare roll respecting global 4h & per-event cooldowns (includes Portal events)
         val rareEligible = if (nowMs - lastGlobalRareEventMs >= ULTRA_RARE_GLOBAL_COOLDOWN_MS) {
             BehaviorRegistry.ALL_ULTRA_RARE_EVENTS.filter { def ->
-                (!def.requiresCameraCutout || hasCameraCutout) &&
+                // Rare events ignore the room filter, but retired ones (the old campfire) never start on their own.
+                def.id !in BehaviorRooms.RETIRED &&
+                    (!def.requiresCameraCutout || hasCameraCutout) &&
                     isOffCooldown(def, nowMs) &&
                     def.effectiveWeight(timeSlot, mood, season, holiday, quietMode) > 0.0
             }
