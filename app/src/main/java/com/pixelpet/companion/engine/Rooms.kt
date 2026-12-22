@@ -194,14 +194,22 @@ object RoomLayout {
     const val RIGHT_MARGIN_UNITS = 2f
     /** Furniture may shrink to this share of the pet's scale to fit a narrow strip; beyond that pieces drop out. */
     const val MIN_SCALE = 0.7f
-    /** When the zone is wider than the compact room, each gap between groups grows by at most this (1¼ pets). */
-    const val MAX_GAP_GROWTH_UNITS = 30f
+    /**
+     * When the zone is wider than the compact room, each gap between groups grows by at most this (almost 3 pets):
+     * enough that the left group stands at the left end even when the zone starts at 2–5 % of the screen (audit 10).
+     */
+    const val MAX_GAP_GROWTH_UNITS = 70f
+    /** The balcony keeps its old, tighter layout (1¼ pets): it moves to the right of the camera later. */
+    const val BALCONY_GAP_GROWTH_UNITS = 30f
+
+    fun maxGapGrowth(room: PetRoom): Float =
+        if (room == PetRoom.BALCONY) BALCONY_GAP_GROWTH_UNITS else MAX_GAP_GROWTH_UNITS
 
     /**
      * Right-aligned towards the camera ([stripEnd]). Furniture uses the pet's scale ([petUnit]) unless the status
      * bar ([maxHeightPx] above the floor) or the strip is too small: then everything shrinks together (ratios stay).
      * Pieces that would still reach into the notifications ([blockedUntilX]) drop out on the left – never pushed.
-     * Spare width spreads the furniture groups apart (each gap ≤ [MAX_GAP_GROWTH_UNITS]), so the room fills the
+     * Spare width spreads the furniture groups apart (each gap ≤ [maxGapGrowth]), so the room fills the
      * zone from the notifications to the camera without getting crowded; a spanning railing grows along.
      */
     fun place(
@@ -223,7 +231,7 @@ object RoomLayout {
         if (unit <= 0f) return RoomPlacement(petUnit, emptyList())
         val gaps = comp.groupCount - 1
         val spare = (available / unit - comp.widthUnits - RIGHT_MARGIN_UNITS).coerceAtLeast(0f)
-        val gapGrowth = if (gaps > 0) minOf(MAX_GAP_GROWTH_UNITS, spare / gaps) else 0f
+        val gapGrowth = if (gaps > 0) minOf(maxGapGrowth(room), spare / gaps) else 0f
         // Group g moves right by (g - gaps) * gapGrowth relative to the compact layout: the right group stays put.
         val shift = { group: Int -> (group - gaps) * gapGrowth }
         val left = stripEnd - (RIGHT_MARGIN_UNITS + comp.widthUnits) * unit

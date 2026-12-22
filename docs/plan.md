@@ -14,7 +14,7 @@ Punkt 15
 Punkt 10
 - [x] 5. Drei neue Aktivitäten: am Fernseher umschalten, am Schrank stöbern, am Handtuchregal abtrocknen; Testlauf-Einträge
 - [x] 6. Öfter ruhig bis ans linke Ende spazieren, dort kurz verweilen; Testlauf-Eintrag
-- [ ] 7. Breite linke Zone (Anfang 5 %): Möbel über die ganze Breite verteilen
+- [x] 7. Breite linke Zone (Anfang 5 %): Möbel über die ganze Breite verteilen
 
 Abschluss
 - [ ] 8. Volle Tests und Lint, Audit abhaken, Verlauf und CLAUDE.md, „Später“ in den Eingang, Plan löschen

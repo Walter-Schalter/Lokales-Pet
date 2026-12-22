@@ -160,7 +160,7 @@ class RoomsTest {
             val spanWide = wide.pieces.maxOf { it.right } - wide.pieces.minOf { it.x }
             assertTrue("$room spreads out", spanWide > spanCompact + 20f * unit)
             assertTrue("$room never past the notifications", wide.pieces.all { it.x >= start - 0.01f })
-            // pieces of one group keep their distances; only the gaps between groups grow (≤ 2 pets each)
+            // pieces of one group keep their distances; only the gaps between groups grow (up to the room's cap)
             comp.slots.groupBy { it.group }.values.forEach { group ->
                 val a = group.first()
                 group.forEach { b ->
@@ -170,7 +170,7 @@ class RoomsTest {
                 }
             }
             val growth = (spanWide - spanCompact) / unit / (comp.groupCount - 1)
-            assertTrue("$room gap growth capped", growth <= RoomLayout.MAX_GAP_GROWTH_UNITS + 0.01f)
+            assertTrue("$room gap growth capped", growth <= RoomLayout.maxGapGrowth(room) + 0.01f)
         }
         // the balcony railing stays behind the whole balcony
         val balcony = RoomLayout.place(PetRoom.BALCONY, start, end, start, unit)
@@ -178,6 +178,30 @@ class RoomsTest {
         assertEquals(balcony.pieces.minOf { it.x }, railing.x, 0.01f)
         assertEquals(balcony.pieces.maxOf { it.right }, railing.right, 0.01f)
         assertTrue(RoomFurniture.RAILING.faded && RoomFurniture.TILES.faded)
+    }
+
+    /** Audit 10: „Linke Zone Anfang“ at 5 % – the rooms and the walking path use the whole width. */
+    @Test
+    fun aZoneStartingAtFivePercentIsFurnishedUpToItsLeftEnd() {
+        val screen = PetScreenBounds(
+            widthPx = 1080, heightPx = 2340, density = 2.8125f, safeTopPx = 95, safeBottomPx = 132,
+            cameraCutoutLeftPx = 505, cameraCutoutRightPx = 575, cameraCutoutBottomPx = 95, hasCameraCutout = true
+        )
+        for (sizeDp in listOf(28, 35, 40)) for (percent in listOf(0.05f, 0.12f)) {
+            val size = (sizeDp * screen.density).toInt()
+            val settings = PetSettings(sizeDp = sizeDp, leftZoneStartPercent = percent)
+            val geo = ZoneGeometry({ screen }, { size }, { settings }, { PetZone.HOME }, { 0 })
+            val end = geo.homeZoneMaxX() + size
+            for (room in PetRoom.entries - PetRoom.BALCONY) {
+                val p = RoomLayout.place(room, geo.homeZoneBaseMinX(), end, geo.homeZoneMinX(), size / 24f,
+                    maxHeightPx = geo.statusBarFloorY() - screen.density)
+                val label = "$room, $sizeDp dp, $percent"
+                assertEquals("$label: nothing drops out", RoomCompositions.of(room).slots.size, p.pieces.size)
+                assertEquals("$label: starts at the left end", geo.homeZoneMinX(), p.pieces.minOf { it.x }, 1f)
+                assertEquals("$label: ends at the camera", end - RoomLayout.RIGHT_MARGIN_UNITS * p.unit,
+                    p.pieces.maxOf { it.right }, 0.1f)
+            }
+        }
     }
 
     @Test
