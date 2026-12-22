@@ -28,6 +28,9 @@ object RoomBehaviors {
     const val TABLE_READ = BehaviorRooms.ROOM_TABLE_READ
     const val BALCONY_SMOKE = BehaviorRooms.ROOM_BALCONY_SMOKE
     const val NIGHT_LIGHT_ON = BehaviorRooms.ROOM_NIGHT_LIGHT
+    const val TV_ZAP = BehaviorRooms.ROOM_TV_ZAP
+    const val WARDROBE_TRY_ON = BehaviorRooms.ROOM_WARDROBE_TRY_ON
+    const val TOWEL_DRY = BehaviorRooms.ROOM_TOWEL_DRY
 
     /**
      * Dec. 2026 „Möbel-Interaktionen“: when (ms after the behaviour started) the pet's hand reaches the switch, door or
@@ -40,6 +43,7 @@ object RoomBehaviors {
         FRIDGE_CLOSE to 700L,
         NIGHT_LIGHT_ON to 600L,
         KITCHEN_FRIDGE to 1_400L,
+        TV_ZAP to 700L,
     )
 
     /** Started by id when the pet comes into the room through the room door (never picked at random). */
@@ -247,6 +251,47 @@ object RoomBehaviors {
                 kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, durationMs = 600L),
                 kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 1_200L),
                 kf(PetPose.IDLE, PetEmotion.BLUSH, durationMs = 800L)
+            )
+        ),
+        // Audit 10: stands at the TV, switches it on and zaps until something nice is on.
+        oneShot(
+            TV_ZAP, cooldownMin = 12, weight = 1.8,
+            timeBoosts = mapOf(TimeOfDaySlot.EVENING to 1.4),
+            keyframes = listOf(
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, direction = L, durationMs = 700L),
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, direction = L, durationMs = 1_700L),
+                kf(PetPose.IDLE, PetEmotion.SLEEPY, emote = PetEmote.DOTS, direction = L, durationMs = 1_400L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, direction = L, durationMs = 500L),
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, direction = L, durationMs = 1_500L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, direction = L, durationMs = 500L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, emote = PetEmote.STAR, direction = L, durationMs = 2_200L)
+            )
+        ),
+        // Rummages in the wardrobe, tries on a hat and goggles and puts everything back. The own outfit stays as it is.
+        oneShot(
+            WARDROBE_TRY_ON, cooldownMin = 12, weight = 2.0,
+            keyframes = listOf(
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, emote = PetEmote.QUESTION, direction = L, durationMs = 1_100L),
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, prop = PetProp.EXPLORER_HAT, durationMs = 1_900L),
+                kf(PetPose.IDLE, PetEmotion.SHY_AWAY, prop = PetProp.EXPLORER_HAT, durationMs = 1_100L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, direction = L, durationMs = 900L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.PILOT_GOGGLES, durationMs = 2_000L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.NEUTRAL, direction = L, durationMs = 700L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 1_200L)
+            )
+        ),
+        // Takes a towel from the shelf and rubs itself dry (the blue scarf sprite is the towel).
+        oneShot(
+            TOWEL_DRY, cooldownMin = 12, weight = 2.0,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.NEUTRAL, prop = PetProp.SWEAT_DROP_A, direction = L, durationMs = 600L),
+                kf(PetPose.HOP_STRETCH, PetEmotion.CURIOUS, prop = PetProp.SWEAT_DROP_B, direction = L, durationMs = 700L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.RELAXED_CLOSED, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 700L),
+                kf(PetPose.SHY_COVER, PetEmotion.RELAXED_CLOSED, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 900L),
+                kf(PetPose.IDLE_SQUISH, PetEmotion.HAPPY, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 700L),
+                kf(PetPose.SHY_COVER, PetEmotion.RELAXED_CLOSED, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 900L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 1_300L),
+                kf(PetPose.IDLE, PetEmotion.BLUSH, emote = PetEmote.STAR, durationMs = 1_200L)
             )
         ),
         // Balcony: leans at the railing and smokes a cigarette.

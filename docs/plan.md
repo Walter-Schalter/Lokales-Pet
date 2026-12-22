@@ -12,7 +12,7 @@ Punkt 15
 - [x] 4. Test für alle Verhaltens-IDs und die Tabelle
 
 Punkt 10
-- [ ] 5. Drei neue Aktivitäten: am Fernseher umschalten, am Schrank stöbern, am Handtuchregal abtrocknen; Testlauf-Einträge
+- [x] 5. Drei neue Aktivitäten: am Fernseher umschalten, am Schrank stöbern, am Handtuchregal abtrocknen; Testlauf-Einträge
 - [ ] 6. Öfter ruhig bis ans linke Ende spazieren, dort kurz verweilen; Testlauf-Eintrag
 - [ ] 7. Breite linke Zone (Anfang 5 %): Möbel über die ganze Breite verteilen
 
@@ -30,11 +30,10 @@ Abschluss
 - Gespeicherte Reglerwerte und Prefs
 - Aufbau der Engine: kein Neuschreiben, keine neue Architektur
 
-## Prüfung
-
 Bei Schritt 2 und 3 vergleicht ein temporärer Test viele simulierte Abläufe vor und nach dem Umbau Bild für Bild.
 
 ## Später
 
+- Nach dem Baden direkt zum Handtuchregal gehen (jetzt sind Wanne und Abtrocknen voneinander unabhängig)
 - Abends sollte die Kerze (`act_evening_candle`) wohl öfter kommen: In der Bevorzugungsliste stand eine ID, die es nicht gibt (`act_candle_chill`, wirkungslos entfernt)
 - Sprachaufnahme genau in dem Moment, in dem der Ball in der Kamera verschwindet: Der Kamera-Blitz könnte stehen bleiben (`startVoiceChat` räumt `ballPortalFlashActive` nicht auf)

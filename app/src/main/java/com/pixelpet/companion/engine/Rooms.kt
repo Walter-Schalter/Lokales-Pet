@@ -368,6 +368,11 @@ object BehaviorRooms {
     const val ROOM_TABLE_READ = "room_table_read"
     const val ROOM_BALCONY_SMOKE = "room_balcony_smoke"
     const val ROOM_NIGHT_LIGHT = "room_night_light_on"
+
+    // Audit 10: the pieces at the far left are destinations too.
+    const val ROOM_TV_ZAP = "room_tv_zap"
+    const val ROOM_WARDROBE_TRY_ON = "room_wardrobe_try_on"
+    const val ROOM_TOWEL_DRY = "room_towel_dry"
     val CHORES: Set<String> = setOf(ROOM_OVEN_OFF, ROOM_FRIDGE_CLOSE)
 
     /** Rooms [id] belongs to; empty = everywhere. Weather reactions are outdoor (balcony) behaviors. */

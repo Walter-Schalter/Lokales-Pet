@@ -45,6 +45,7 @@ object RoomActivities {
         add(RoomActivity("lr_armchair_tv", living, FurnitureSeats.SOFA_TV, tvOn = true))
         add(RoomActivity("act_gaming_handheld", living, FurnitureSeats.SOFA))
         add(RoomActivity(BehaviorRooms.ROOM_LAMP_ADJUST, living, piece = RoomFurniture.FLOOR_LAMP))
+        add(RoomActivity(BehaviorRooms.ROOM_TV_ZAP, living, piece = RoomFurniture.TV_LOWBOARD, beside = true, tvOn = true))
         add(RoomActivity("lr_mini_desk", living))
         add(RoomActivity("lr_domino", living))
         add(RoomActivity("lr_mini_easel", living))
@@ -60,12 +61,14 @@ object RoomActivities {
         add(RoomActivity("act_stretch_yawn", bedroom, FurnitureSeats.BED))
         add(RoomActivity(BehaviorRooms.ROOM_NIGHT_LIGHT, bedroom, piece = RoomFurniture.NIGHT_LAMP, time = h(18) to h(3)))
         add(RoomActivity("act_evening_candle", bedroom, piece = RoomFurniture.NIGHT_LAMP, time = h(18) to h(2)))
+        add(RoomActivity(BehaviorRooms.ROOM_WARDROBE_TRY_ON, bedroom, piece = RoomFurniture.WARDROBE, beside = true))
         add(RoomActivity("act_meditate_float", bedroom))
 
         // ---------------------------------------------------------------- bath
         val bath = PetRoom.BATH
         add(RoomActivity(BehaviorRooms.ROOM_TUB_SOAK, bath, FurnitureSeats.TUB))
         add(RoomActivity(BehaviorRooms.ROOM_BATH_FOAM, bath, FurnitureSeats.TUB))
+        add(RoomActivity(BehaviorRooms.ROOM_TOWEL_DRY, bath, piece = RoomFurniture.TOWELS, beside = true))
         add(RoomActivity("lr_soap_bubbles", bath, piece = RoomFurniture.BATHTUB))
         add(RoomActivity("act_morning_brush_teeth", bath, piece = RoomFurniture.SINK, time = h(5) to h(11)))
 

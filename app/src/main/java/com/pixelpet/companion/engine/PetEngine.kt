@@ -5008,7 +5008,7 @@ class PetEngine(
         }
         activeId?.let(::furnitureFor)?.let { used += it }
         if (activeId == ZoneBehaviors.HOME_FIND) used += RoomFurniture.JAR
-        if (tvOn) { used += RoomFurniture.TV_LOWBOARD; used += RoomFurniture.SOFA }
+        if (tvOn) used += RoomFurniture.TV_LOWBOARD
         return used
     }
 
@@ -5020,7 +5020,9 @@ class PetEngine(
         val steps = home.inventory.upgradeSteps
         val activeId = activeBehavior?.id
         val placement = roomLayout(room)
-        val tvOn = room == PetRoom.LIVING && activeId in FurnitureSeats.TV_BEHAVIORS && pendingArrivalBehavior == null
+        // At the TV itself it lights up when the pet reaches the switch, from the couch right away.
+        val tvOn = room == PetRoom.LIVING && activeId in FurnitureSeats.TV_BEHAVIORS && pendingArrivalBehavior == null &&
+            nowMs - behaviorStartedMs >= (RoomBehaviors.SWITCH_AT_MS[activeId] ?: 0L)
         val inUse = furnitureInUse(room, activeId, tvOn)
         val furniture = placement.pieces.map { placed ->
             ZoneFurniture(

@@ -135,4 +135,54 @@ class RoomInteractionsTest {
         val snap = runUntil(engine, now, 20_000L) { it.activeBehaviorId == RoomBehaviors.BALCONY_SMOKE }
         assertEquals(PetRoom.BALCONY, snap.zoneOverlay.room?.room)
     }
+
+    /** Audit 10: TV, wardrobe and towel shelf at the far left are destinations; the pet stands beside, not in front. */
+    @Test
+    fun petUsesTvWardrobeAndTowelShelf() {
+        listOf(
+            Triple(RoomBehaviors.TV_ZAP, RoomFurniture.TV_LOWBOARD, 15),
+            Triple(RoomBehaviors.WARDROBE_TRY_ON, RoomFurniture.WARDROBE, 21),
+            Triple(RoomBehaviors.TOWEL_DRY, RoomFurniture.TOWELS, 8)
+        ).forEach { (id, piece, hour) ->
+            val (engine, now) = start(id, hour)
+            val there = runUntil(engine, now, 8_000L) { it.activeBehaviorId == id && it.state == PetState.LIVING_ROOM_ACTIVITY }
+            assertEquals("$id starts", id, there.activeBehaviorId)
+            val room = there.zoneOverlay.room!!
+            assertEquals(piece.room, room.room)
+            val placed = room.furniture.first { it.piece == piece }
+            assertTrue("$piece in use", placed.inUse)
+            val right = placed.x + placed.widthUnits * room.unit
+            assertTrue("$id: stands right of the $piece", there.xPx in right - 4f * room.unit..right + room.unit)
+            assertEquals("$id: looks at it", PetDirection.LEFT, there.direction)
+            val after = runUntil(engine, now, 20_000L) { it.activeBehaviorId != id }
+            assertNotEquals("$id ends", id, after.activeBehaviorId)
+        }
+    }
+
+    @Test
+    fun tvLightsUpWhenThePetReachesTheSwitch() {
+        val (engine, now) = start(RoomBehaviors.TV_ZAP)
+        fun PetRenderSnapshot.tvOn() = zoneOverlay.room!!.furniture.first { it.piece == RoomFurniture.TV_LOWBOARD }.open
+        val there = runUntil(engine, now, 8_000L) { it.activeBehaviorId == RoomBehaviors.TV_ZAP && it.state == PetState.LIVING_ROOM_ACTIVITY }
+        assertFalse("still dark while it reaches up", there.tvOn())
+        assertTrue("on after the switch", runUntil(engine, now, 1_200L) { it.tvOn() }.tvOn())
+        assertFalse("couch is not in use", engine.tick(now[0]).zoneOverlay.room!!.furniture.first { it.piece == RoomFurniture.SOFA }.inUse)
+        assertFalse("off again afterwards", runUntil(engine, now, 20_000L) { it.activeBehaviorId != RoomBehaviors.TV_ZAP }.tvOn())
+    }
+
+    @Test
+    fun newActivitiesAreOnlyPickedInTheirRoom() {
+        listOf(RoomBehaviors.TV_ZAP to PetRoom.LIVING, RoomBehaviors.WARDROBE_TRY_ON to PetRoom.BEDROOM,
+            RoomBehaviors.TOWEL_DRY to PetRoom.BATH).forEach { (id, home) ->
+            PetRoom.entries.forEach { room -> assertEquals("$id in $room", room == home, BehaviorRooms.allows(id, room)) }
+            val director = BehaviorDirector(Random(3))
+            val picked = (0 until 300).mapNotNull { i ->
+                director.pickNextCameraBehavior(
+                    nowMs = 1_000_000L + i * 60_000L, timeSlot = TimeOfDaySlot.DAYTIME, hasCameraCutout = true,
+                    allowMicroAndRare = true, allow = { BehaviorRooms.allows(it, home) }, weightOf = BehaviorRooms::weightScale
+                )?.id
+            }
+            assertTrue("$id happens on its own", picked.count { it == id } in 3..90)
+        }
+    }
 }
