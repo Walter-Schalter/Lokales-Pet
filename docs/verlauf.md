@@ -7,6 +7,10 @@ unten, „Audit Punkt …“ meint `docs/pet-audit.md`.
 
 ## Neue Einträge
 
+**Bugfix Schlafmütze (22.12.2026):** `NIGHT_CAP` folgt jetzt der Kopfposition der Pose (`faceTop - 10`, `faceLeft - 6`, ohne
+Grenze, `SLEEP` braucht 5 Zeilen) statt fest oben zu stehen. Im Handstand (Kopf unten, `HEAD_DOWN_POSES`) entfällt sie wie die
+Outfits. Die übrigen `HEAD_CONFLICTING_PROPS` kommen in `SLEEP` und Liegeposen nirgends vor und bleiben fest.
+
 **Idee 10 (22.12.2026) – Balkon rechts mit Raucherpause:** Der Balkon-Raum links ist weg (`PetRoom.HOME` = vier Räume,
 `PetRoom.BALCONY` bleibt für Möbel und Upgrade-Reihenfolge, gespeicherte Stufen gelten weiter). Rechts wächst er aus dem
 Boden, solange das Pet draußen ist (`BalconyStage`), je nach Breite voll, mit Palme, nur Geländer oder gar nicht

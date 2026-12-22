@@ -180,6 +180,12 @@ class SpriteRenderer : PetSpriteProvider {
             PetProp.BED_HEAD
         )
 
+        /** Head at the bottom: a nightcap would slip off, so it is left out like the outfits. */
+        private val HEAD_DOWN_POSES = setOf(
+            PetPose.HANDSTAND,
+            PetPose.UPSIDE_DOWN_CAMERA
+        )
+
         private val BT_CONFLICTING_PROPS = setOf(
             PetProp.HEADPHONES,
             PetProp.HEADPHONES_OFF,
@@ -307,8 +313,21 @@ class SpriteRenderer : PetSpriteProvider {
             }
 
             // 4. Primary and secondary prop overlays (with optional 2-3 frame pop-in/out offset)
-            applyProp(raw, findPropOverlay(appearance.prop), appearance.propTransitionStage)
-            applyProp(raw, findPropOverlay(appearance.secondaryProp), appearance.propTransitionStage)
+            for (prop in listOf(appearance.prop, appearance.secondaryProp)) {
+                if (prop == PetProp.NIGHT_CAP) {
+                    // Worn on the head: follows it through every pose, unclamped (SLEEP needs 5 rows).
+                    if (appearance.pose in HEAD_DOWN_POSES) continue
+                    applyProp(
+                        raw,
+                        findPropOverlay(prop),
+                        appearance.propTransitionStage,
+                        shiftX = body.faceLeft - 6,
+                        shiftY = body.faceTop - 10
+                    )
+                } else {
+                    applyProp(raw, findPropOverlay(prop), appearance.propTransitionStage)
+                }
+            }
 
             // 5. Optional micro-offset inside the 24x24 frame
             val dx = appearance.offsetXpx
@@ -353,7 +372,9 @@ class SpriteRenderer : PetSpriteProvider {
         private fun applyProp(
             buffer: IntArray,
             overlay: PropOverlay?,
-            transitionStage: Int = 0
+            transitionStage: Int = 0,
+            shiftX: Int = 0,
+            shiftY: Int = 0
         ) {
             if (overlay == null) return
             val yOffset = when (transitionStage) {
@@ -365,12 +386,12 @@ class SpriteRenderer : PetSpriteProvider {
                 if (transitionStage == 1 && overlay.rows.size >= 3 && rIdx == 0) {
                     return@forEachIndexed
                 }
-                val targetY = overlay.topRow + rIdx + yOffset
+                val targetY = overlay.topRow + rIdx + yOffset + shiftY
                 if (targetY !in 0 until GRID_SIZE) return@forEachIndexed
                 for (cIdx in row.indices) {
                     val color = PetPalette.charToColor(row[cIdx])
                     if (color != PetPalette.TRANSPARENT) {
-                        val targetX = overlay.leftCol + cIdx
+                        val targetX = overlay.leftCol + cIdx + shiftX
                         if (targetX in 0 until GRID_SIZE) {
                             buffer[targetY * GRID_SIZE + targetX] = color
                         }

@@ -1,5 +1,6 @@
 package com.pixelpet.companion.engine
 
+import com.pixelpet.companion.behaviors.BehaviorRegistry
 import com.pixelpet.companion.sprites.BaseSprites
 import com.pixelpet.companion.sprites.EmoteSprites
 import com.pixelpet.companion.sprites.OutfitSprites
@@ -353,6 +354,71 @@ class SpriteRendererTest {
             assertEquals(24 * 24, pixels.size)
             assertFalse("Prop $prop should visibly render", bare.contentEquals(pixels))
             assertTrue("Prop $prop should have dark outline", pixels.any { it == PetPalette.OUTLINE })
+        }
+    }
+
+    /** Every appearance the nightcap is worn with: fixed ones of the engine plus all night-time keyframes. */
+    private fun nightCapAppearances(): List<PetAppearance> {
+        val capped = PetAppearance(emotion = PetEmotion.SLEEPY, prop = PetProp.NIGHT_CAP)
+        val fromEngine = listOf(
+            PetPose.IDLE, PetPose.WALK_A, PetPose.WALK_B, PetPose.EXHAUSTED, PetPose.LEAN_CAMERA, PetPose.SLEEP
+        ).map { capped.copy(pose = it) } +
+            capped.copy(pose = PetPose.SLEEP, prop = PetProp.PIXEL_PILLOW, secondaryProp = PetProp.NIGHT_CAP) +
+            capped.copy(pose = PetPose.SLEEP, secondaryProp = PetProp.ZZZ_SMALL) +
+            capped.copy(pose = PetPose.SLEEP, secondaryProp = PetProp.ZZZ_LARGE)
+        val fromBehaviors = BehaviorRegistry.ALL.flatMap { def ->
+            def.keyframes.map { it.appearance }.mapNotNull {
+                when {
+                    it.prop == PetProp.NIGHT_CAP || it.secondaryProp == PetProp.NIGHT_CAP -> it
+                    // PetEngine puts the cap on at night when a micro activity has no prop of its own.
+                    def.targetState == PetState.MICRO_ACTIVITY && it.prop == PetProp.NONE ->
+                        it.copy(prop = PetProp.NIGHT_CAP)
+                    else -> null
+                }
+            }
+        }
+        return (fromEngine + fromBehaviors).map { it.copy(offsetXpx = 0, offsetYpx = 0) }.distinct()
+    }
+
+    private fun PetAppearance.withoutNightCap() = copy(
+        prop = if (prop == PetProp.NIGHT_CAP) PetProp.NONE else prop,
+        secondaryProp = if (secondaryProp == PetProp.NIGHT_CAP) PetProp.NONE else secondaryProp
+    )
+
+    @Test
+    fun nightCapSitsOnTheHeadWithoutGapAndNeverCoversTheEyes() {
+        val headDown = setOf(PetPose.HANDSTAND, PetPose.UPSIDE_DOWN_CAMERA)
+        val appearances = nightCapAppearances()
+        assertTrue(appearances.map { it.pose }.containsAll(listOf(PetPose.SLEEP, PetPose.SIT, PetPose.MEDITATE_FLOAT)))
+
+        for (base in appearances) for (stage in 0..2) {
+            val worn = base.copy(propTransitionStage = stage)
+            val label = "${worn.pose} ${worn.prop}/${worn.secondaryProp} stage $stage"
+            val with = SpriteRenderer.composePixels(worn)
+            val bare = SpriteRenderer.composePixels(worn.withoutNightCap())
+            if (worn.pose in headDown) {
+                assertTrue("$label: no cap while the head is at the bottom", bare.contentEquals(with))
+                continue
+            }
+            val body = BaseSprites.BODY_LAYERS.getValue(worn.pose)
+
+            // The 8 px wide brim (its rows overlap the top of the head): no hole between cap and head in any column.
+            for (x in body.faceLeft + 2..body.faceLeft + 9) {
+                val headTop = body.rows.indexOfFirst { it[x] != '.' }
+                val top = (0 until 24).first { with[it * 24 + x] != PetPalette.TRANSPARENT }
+                assertTrue(
+                    "$label: gap above the head in column $x",
+                    (top..headTop).all { with[it * 24 + x] != PetPalette.TRANSPARENT }
+                )
+                // The cone starts one column further in and has to rise above the head.
+                if (stage == 0 && x > body.faceLeft + 2) {
+                    assertTrue("$label: cap sunk into the head in column $x", top < headTop)
+                }
+            }
+            // The cap stays above the face, so eyes and brows are untouched.
+            for (y in body.faceTop until body.faceTop + 6) for (x in body.faceLeft until body.faceLeft + 12) {
+                assertEquals("$label: face covered at $x/$y", bare[y * 24 + x], with[y * 24 + x])
+            }
         }
     }
 }
