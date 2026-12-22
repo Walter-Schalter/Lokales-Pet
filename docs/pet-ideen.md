@@ -37,6 +37,7 @@ Aus der Prüfliste, in dieser Reihenfolge:
 | 7 | Jahreszeiten | M | 💡 |
 | 8 | Besuch von anderen Pets | L | 💡 |
 | 9 | Live-Hintergrund mit ganzem Haus | XL | 💡 |
+| 10 | Balkon mit Raucherpause | M | 💡 |
 
 ## Die Ideen
 
@@ -94,6 +95,17 @@ Aus der Prüfliste, in dieser Reihenfolge:
 - Das Pet läuft zwischen beidem hin und her.
 - Offen: Akkuverbrauch zuerst mit einem kleinen Prototyp prüfen.
 
+### 10. Balkon mit Raucherpause
+
+- Balkon rechts von der Kamera, nur sichtbar, solange das Pet draußen ist.
+- Ablauf: Tür auf, Balkon erscheint, ans Geländer lehnen, rauchen mit Pixel-Rauch, ausdrücken, reingehen, Balkon verschwindet.
+- Zufällig alle 30 bis 60 Minuten, nur wenn wach und Display an, verpasste Pausen nicht nachholen.
+- Bei zu wenig Platz neben den Statussymbolen verschieben, nichts verdecken.
+- Varianten: Schirm bei Regen, Mütze bei Kälte, Sterne nachts, morgens Kaffee, selten eine Taube.
+- Bei einer Benachrichtigung ausdrücken und reingehen.
+- Silvesterfeuerwerk vom Balkon aus ansehen.
+- Schalter: Raucherpause, nur Kaffee oder aus.
+
 ## Vorgeschlagene Reihenfolge
 
 1. Weihnachten und Silvester (Nr. 1), darf wegen des Datums vorgezogen werden
@@ -106,7 +118,15 @@ Aus der Prüfliste, in dieser Reihenfolge:
 
 Einfach eine Zeile dazuschreiben, sortiert wird später.
 
--
+- Ladekabel: Beim Laden zieht es ein kleines Kabel ins Zimmer und macht es sich daneben gemütlich
+- Kopfhörer: Beim Verbinden setzt es welche auf und wippt mit (gibt es schon)
+- Schwerkraft: Rutscht beim Kippen, hält sich beim Schütteln fest. Sensor nur bei Display an (gibt es schon zum Teil: stemmt sich beim Kippen dagegen, beim Schütteln wird ihm schwindelig)
+- Taschenlampe: Setzt eine Sonnenbrille auf (gibt es schon, im Wechsel mit einer Laterne)
+- Eigene Hobbys: Malt, gärtnert oder baut über Tage an etwas, nichts kann verderben (gibt es schon zum Teil: malt und gießt, aber ohne Fortschritt über Tage)
+- Träume: Nachts Denkblase mit einem Erlebnis vom Tag
+- Besucher: Ganz selten Katze, Geist oder Mini-Ufo (gibt es schon zum Teil: Katze und Mini-Ufo, kein Geist)
+- Geheimnisse: Versteckte Reaktionen zu besonderen Uhrzeiten, Tagen und Akkuständen
+- Umräumen: Möbel selbst umstellen, neue Farben über Funde freischalten
 
 ## Verworfen
 
