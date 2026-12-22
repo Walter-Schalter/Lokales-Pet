@@ -370,19 +370,8 @@ class PetEngine(
             waypoints.clear()
             pendingArrivalBehavior = null
             activeReaction = null
-            cancelPortalTransition()
-            miniVisitor.abort()
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
+            stopAllPlay(visitorLeaves = true, forgetPlanned = true)
             dust.clear()
-            pendingBallStartAfterCheer = false
-            ballSprintingNow = false
-            ballCheerActive = false
-            zeroGRotationDeg = 0f
-            zeroGShadowScale = 1f
             resetGaze()
             if (initializedPosition) {
                 currentY = statusBarAnchorY()
@@ -448,18 +437,7 @@ class PetEngine(
             activeBehavior = null
             pendingArrivalBehavior = null
             waypoints.clear()
-            cancelPortalTransition()
-            miniVisitor.abort()
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
-            pendingBallStartAfterCheer = false
-            ballSprintingNow = false
-            ballCheerActive = false
-            zeroGRotationDeg = 0f
-            zeroGShadowScale = 1f
+            stopAllPlay(visitorLeaves = true, forgetPlanned = true)
             lastStaminaSampleMs = now
             recordUserActivity(now)
         } else if (hadKeyboard && !hasKeyboardNow) {
@@ -488,18 +466,7 @@ class PetEngine(
         }
 
         if (isPasswordFocused || isFullscreenHiddenNow()) {
-            cancelPortalTransition()
-            miniVisitor.abort()
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
-            pendingBallStartAfterCheer = false
-            ballSprintingNow = false
-            ballCheerActive = false
-            zeroGRotationDeg = 0f
-            zeroGShadowScale = 1f
+            stopAllPlay(visitorLeaves = true, forgetPlanned = true)
             resetGaze()
         } else if (packageChanged && !hasKeyboardNow && !isNapMode && !paused && screenOn) {
             triggerGaze(EyeLookDirection.DOWN, now, 1_100L)
@@ -530,19 +497,8 @@ class PetEngine(
                     pendingArrivalBehavior = null
                     activeReaction = null
                     interactionKind = null
-                    cancelPortalTransition()
-                    miniVisitor.abort()
-                    tiltBall.stop()
-                    clearBallPortalState()
-                    zeroG.stop()
-                    invitation.cancel()
-                    latestZoneBall = null
+                    stopAllPlay(visitorLeaves = true, forgetPlanned = true)
                     dust.clear()
-                    pendingBallStartAfterCheer = false
-                    ballSprintingNow = false
-                    ballCheerActive = false
-                    zeroGRotationDeg = 0f
-                    zeroGShadowScale = 1f
                     callAudioState = CallAudioState.IDLE
                     eyes.cancelBlink()
                     resetGaze()
@@ -872,12 +828,7 @@ class PetEngine(
                 when (event.state) {
                     CallAudioState.RINGING -> {
                         if (canRunHomebaseTrigger(now) && !isNapMode) {
-                            cancelPortalTransition()
-                            tiltBall.stop()
-                            clearBallPortalState()
-                            zeroG.stop()
-                            invitation.cancel()
-                            latestZoneBall = null
+                            stopAllPlay()
                             director.getBehaviorById("call_ringing_phone", now, respectCooldown = false)?.let {
                                 startReaction(it, now)
                             }
@@ -889,12 +840,7 @@ class PetEngine(
                             activeReaction = null
                         }
                         if (canRunHomebaseTrigger(now) && !isNapMode) {
-                            cancelPortalTransition()
-                            tiltBall.stop()
-                            clearBallPortalState()
-                            zeroG.stop()
-                            invitation.cancel()
-                            latestZoneBall = null
+                            stopAllPlay()
                             director.getBehaviorById("call_in_progress_notes", now, respectCooldown = false)?.let {
                                 startAmbientBehavior(it, now)
                             }
@@ -970,12 +916,7 @@ class PetEngine(
                     dailyEventTracker.canTriggerMorningSyncToday(today)
                 ) {
                     dailyEventTracker.markMorningSyncTriggeredToday(today)
-                    cancelPortalTransition()
-                    tiltBall.stop()
-                    clearBallPortalState()
-                    zeroG.stop()
-                    invitation.cancel()
-                    latestZoneBall = null
+                    stopAllPlay()
                     director.getBehaviorById("ritual_morning_alarm_sync", now, respectCooldown = true)?.let {
                         startReaction(it, now)
                     }
@@ -1068,18 +1009,7 @@ class PetEngine(
 
         when (command) {
             PetQuickCommand.ToggleNap -> {
-                cancelPortalTransition()
-                miniVisitor.abort()
-                tiltBall.stop()
-                clearBallPortalState()
-                zeroG.stop()
-                invitation.cancel()
-                latestZoneBall = null
-                pendingBallStartAfterCheer = false
-                ballSprintingNow = false
-                ballCheerActive = false
-                zeroGRotationDeg = 0f
-                zeroGShadowScale = 1f
+                stopAllPlay(visitorLeaves = true, forgetPlanned = true)
                 isNapMode = !isNapMode
                 dayNapStartedAtMs = 0L
                 pendingArrivalBehavior = null
@@ -1102,18 +1032,8 @@ class PetEngine(
             }
 
             PetQuickCommand.SkipNextActivity -> {
-                cancelPortalTransition()
+                stopAllPlay(forgetPlanned = true)
                 isNapMode = false
-                tiltBall.stop()
-                clearBallPortalState()
-                zeroG.stop()
-                invitation.cancel()
-                latestZoneBall = null
-                pendingBallStartAfterCheer = false
-                ballSprintingNow = false
-                ballCheerActive = false
-                zeroGRotationDeg = 0f
-                zeroGShadowScale = 1f
                 activeReaction = null
                 transientEmote = PetEmote.NONE
                 transientEmoteEndsAtMs = 0L
@@ -1244,12 +1164,7 @@ class PetEngine(
                     triggerEmote(PetEmote.QUESTION, now, 1_500L)
                     return
                 }
-                cancelPortalTransition()
-                miniVisitor.abort()
-                tiltBall.stop()
-                clearBallPortalState()
-                zeroG.stop()
-                invitation.cancel()
+                stopAllPlay(visitorLeaves = true)
                 activeReaction = null
                 val target = if (currentZone == PetZone.HOME) PetZone.LOOKOUT else PetZone.HOME
                 if (target == PetZone.LOOKOUT) {
@@ -1294,15 +1209,8 @@ class PetEngine(
             }
 
             PetQuickCommand.TriggerZeroG -> {
-                cancelPortalTransition()
+                stopAllPlay(forgetPlanned = true)
                 isNapMode = false
-                tiltBall.stop()
-                clearBallPortalState()
-                latestZoneBall = null
-                pendingBallStartAfterCheer = false
-                ballSprintingNow = false
-                ballCheerActive = false
-                invitation.cancel()
                 activeBehavior = null
                 activeReaction = null
                 pendingArrivalBehavior = null
@@ -2874,12 +2782,7 @@ class PetEngine(
             activeBehavior = null
             pendingArrivalBehavior = null
             waypoints.clear()
-            cancelPortalTransition()
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
+            stopAllPlay()
             resetGaze()
             state = PetState.PASSWORD_HIDE
             return
@@ -2899,12 +2802,7 @@ class PetEngine(
         // Priority 2: Voluntary Nap mode on pixel pillow (ignores restless triggers until woken)
         if (isNapMode) {
             // A room door already on its way keeps running: the nap happens in the bedroom (Dec. 2026).
-            cancelPortalTransition(keepRoomChange = roomsActive())
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
+            stopAllPlay(keepRoomChange = roomsActive())
             resetGaze()
             currentY = statusBarAnchorY()
             if (waypoints.isNotEmpty()) {
@@ -2975,12 +2873,7 @@ class PetEngine(
 
         // Priority 5: Keyboard typing animations directly inside upper status-bar zone (zero descent!)
         if (isKeyboardModeActive()) {
-            cancelPortalTransition()
-            tiltBall.stop()
-            clearBallPortalState()
-            zeroG.stop()
-            invitation.cancel()
-            latestZoneBall = null
+            stopAllPlay()
             waypoints.clear()
             pendingArrivalBehavior = null
             if (nowMs < keyboardExhaustedUntilMs) {
@@ -3635,6 +3528,35 @@ class PetEngine(
     }
 
     /**
+     * The one clean-up for everything playful: side, room and outfit changes, tilt ball, zero-G and invitations end.
+     * What differs between the callers stays with them (gaze, dust, walking) or is a parameter:
+     * [visitorLeaves] = the mini visitor goes too; otherwise it may stay (calls, morning alarm, skip …).
+     * [forgetPlanned] = also drops a ball game that waits for the invitation cheer and the last ball / zero-G look;
+     * a call or the alarm only interrupts, so the promised game may still start afterwards.
+     * [keepRoomChange] = a room door on its way keeps running (nap in the bedroom).
+     */
+    private fun stopAllPlay(
+        visitorLeaves: Boolean = false,
+        forgetPlanned: Boolean = false,
+        keepRoomChange: Boolean = false
+    ) {
+        cancelPortalTransition(keepRoomChange)
+        if (visitorLeaves) miniVisitor.abort()
+        tiltBall.stop()
+        clearBallPortalState()
+        zeroG.stop()
+        invitation.cancel()
+        latestZoneBall = null
+        if (forgetPlanned) {
+            pendingBallStartAfterCheer = false
+            ballSprintingNow = false
+            ballCheerActive = false
+            zeroGRotationDeg = 0f
+            zeroGShadowScale = 1f
+        }
+    }
+
+    /**
      * A side change is interrupted (keyboard, reaction, display off …): the pet stays where it is on screen right
      * now, on the side its body is on, instead of jumping back to where the animation began.
      */
@@ -3980,6 +3902,7 @@ class PetEngine(
         val id = ids[voiceChatTurn % ids.size]
         voiceChatTurn++
         val def = director.getBehaviorById(id, nowMs, respectCooldown = false) ?: return
+        // Only the games end here, not stopAllPlay(): startReaction settles a side or room change itself.
         tiltBall.stop()
         zeroG.stop()
         invitation.cancel()

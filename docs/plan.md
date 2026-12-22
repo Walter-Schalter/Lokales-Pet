@@ -7,7 +7,7 @@ Danach mehr Leben links: neue Möbelziele, mehr Wege nach links, breite Zone sin
 
 Punkt 15
 - [x] 1. Ausgemustertes Lagerfeuer (`rare_campfire`) nicht mehr von selbst, mit Test
-- [ ] 2. `stopAllPlay()` statt der ähnlichen Aufräumblöcke, echte Unterschiede als Parameter
+- [x] 2. `stopAllPlay()` statt der ähnlichen Aufräumblöcke, echte Unterschiede als Parameter
 - [ ] 3. Tabelle `RoomActivities`: Raum, Möbel, Sitzplatz, Uhrzeit, Gewicht; die alten Listen lesen daraus
 - [ ] 4. Test für alle Verhaltens-IDs und die Tabelle
 
@@ -35,3 +35,5 @@ Abschluss
 Bei Schritt 2 und 3 vergleicht ein temporärer Test viele simulierte Abläufe vor und nach dem Umbau Bild für Bild.
 
 ## Später
+
+- Sprachaufnahme genau in dem Moment, in dem der Ball in der Kamera verschwindet: Der Kamera-Blitz könnte stehen bleiben (`startVoiceChat` räumt `ballPortalFlashActive` nicht auf)
