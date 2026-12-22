@@ -34,7 +34,7 @@ Aus der Prüfliste:
 | 7 | Jahreszeiten | M | 💡 |
 | 8 | Besuch von anderen Pets | L | 💡 |
 | 9 | Live-Hintergrund mit ganzem Haus | XL | 💡 |
-| 10 | Balkon mit Raucherpause | M | 🔨 |
+| 10 | Balkon mit Raucherpause | M | 🎉 |
 
 ## Die Ideen
 
@@ -109,6 +109,8 @@ Aus der Prüfliste:
 - Bei einer Benachrichtigung ausdrücken und reingehen.
 - Silvesterfeuerwerk vom Balkon aus ansehen.
 - Schalter: Raucherpause, nur Kaffee oder aus.
+- **Umgesetzt (22.12.2026):** alles oben. Der Abstand gilt auch, wenn die Pause wegen Platzmangel ausfällt: Sie wartet
+  höchstens fünf Minuten und entfällt dann.
 
 ## Vorgeschlagene Reihenfolge
 

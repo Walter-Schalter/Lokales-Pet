@@ -154,6 +154,14 @@ class BalconyTest {
         r.engine.onTrigger(TriggerEvent.ScrollActivity)
         r.until("clock check", 60_000L) { r.engine.activeZone() == PetZone.LOOKOUT }
         while (r.engine.activeZone() == PetZone.LOOKOUT) assertNull("clock", r.tick().balcony())
+
+        val b = rig()
+        repeat(20) { b.tick() }
+        b.engine.onTrigger(TriggerEvent.BatteryLevelChanged(percent = 12, isCharging = false, isFastCharging = false))
+        b.until("leans on the battery", 60_000L) {
+            b.engine.activeZone() == PetZone.LOOKOUT && b.engine.activeLookoutPurpose() == LookoutPurpose.BATTERY
+        }
+        repeat(400) { assertNull("battery", b.tick(50L).balcony()) }
     }
 
     /** Activities during [minutes] outside, and the longest time it just stood there. */

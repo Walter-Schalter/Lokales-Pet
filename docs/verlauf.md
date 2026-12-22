@@ -7,6 +7,18 @@ unten, „Audit Punkt …“ meint `docs/pet-audit.md`.
 
 ## Neue Einträge
 
+**Idee 10 (22.12.2026) – Balkon rechts mit Raucherpause:** Der Balkon-Raum links ist weg (`PetRoom.HOME` = vier Räume,
+`PetRoom.BALCONY` bleibt für Möbel und Upgrade-Reihenfolge, gespeicherte Stufen gelten weiter). Rechts wächst er aus dem
+Boden, solange das Pet draußen ist (`BalconyStage`), je nach Breite voll, mit Palme, nur Geländer oder gar nicht
+(`BalconyLayout`). Er hängt nur daran, wo das Pet ist, deshalb bleibt bei Unterbrechungen nichts stehen. Beim Ausweichen
+(Chip, viele Icons) Leben am Geländer statt `LOOKOUT_SIT`, Uhr-Blick und Akku ohne Balkon. Pause alle 30–60 min
+(`BreakTimer`, 5 min Kulanz, Verpasstes entfällt), Benachrichtigung = ausdrücken und rein, außer es muss rechts bleiben.
+Taube nur tagsüber und trocken, höchstens alle 2 h. Silvester: erst raus, dann Show, nach 20 s sonst dort, wo es ist.
+Vom alten Balkon rechts geblieben: Liegestuhl (`ROOM_DECKCHAIR_LIE`, `ROOM_BALCONY_DECKCHAIR`, `act_sunglasses_chill`), Teleskop,
+Fernglas, Blumen gießen, Lagerfeuer, Hängematte, Angeln, Schaukel. Ins Wohnzimmer: Seilspringen, Hula-Hoop, Liegestütze,
+Hanteln, Hampelmann, Papierflieger. Weggelassen (`RETIRED`): Joggen, Schmetterlingsjagd. `room_balcony_smoke` heißt jetzt
+`balcony_smoke`.
+
 **Audit Punkt 10 (22.12.2026) – mehr los links:** Fernseher, Schrank und Handtuchregal sind Ziele: `room_tv_zap`
 (umschalten, TV leuchtet erst ab dem Griff, `SWITCH_AT_MS`), `room_wardrobe_try_on` (Hut und Brille anprobieren, eigenes Outfit
 bleibt), `room_towel_dry` (blauer Schal = Handtuch). Das Pet steht dabei rechts neben dem Möbel (`RoomActivity.beside`).
