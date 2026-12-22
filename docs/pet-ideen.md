@@ -17,11 +17,9 @@ Hier stehen Ideen, keine Aufträge: Umgesetzt wird nur, was ausdrücklich freige
 
 ## Vorher noch offen
 
-Aus der Prüfliste, in dieser Reihenfolge:
+Aus der Prüfliste:
 
-1. Punkt 15: Code aufräumen, damit neue Aktivitäten leichter werden
-2. Punkt 10: mehr los links
-3. Punkt 11: Alltag lernen
+1. Punkt 11: Alltag lernen
 
 ## Übersicht
 
@@ -136,6 +134,9 @@ Einfach eine Zeile dazuschreiben, sortiert wird später.
 - Eigene Bilder: Gemaltes hängt danach an der Wand
 - Vorlieben: entwickelt über Wochen eigene Lieblingsbeschäftigungen
 - Geheimer Raum: bei vollem Schatzglas öffnet der Schlüssel eine Kellertür mit Platz für alle Funde
+- Nach dem Baden direkt zum Handtuchregal gehen (jetzt sind Wanne und Abtrocknen voneinander unabhängig)
+- Kerze am Abend öfter: In der Bevorzugungsliste für abends stand eine ID, die es nicht gibt (`act_candle_chill`, wirkungslos entfernt). Gemeint war wohl `act_evening_candle`
+- Kleiner Fehler: Beginnt eine Sprachaufnahme genau dann, wenn der Ball in der Kamera verschwindet, könnte der Kamera-Blitz stehen bleiben (`startVoiceChat` setzt `ballPortalFlashActive` nicht zurück)
 
 ## Verworfen
 

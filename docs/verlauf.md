@@ -7,7 +7,22 @@ unten, „Audit Punkt …“ meint `docs/pet-audit.md`.
 
 ## Neue Einträge
 
-(noch keine)
+**Audit Punkt 10 (22.12.2026) – mehr los links:** Fernseher, Schrank und Handtuchregal sind Ziele: `room_tv_zap`
+(umschalten, TV leuchtet erst ab dem Griff, `SWITCH_AT_MS`), `room_wardrobe_try_on` (Hut und Brille anprobieren, eigenes Outfit
+bleibt), `room_towel_dry` (blauer Schal = Handtuch). Das Pet steht dabei rechts neben dem Möbel (`RoomActivity.beside`).
+Alle 2–4 min in einem ruhigen Moment langsamer Spaziergang ans linke Ende mit kurzer Rast (`maybeStrollLeft`,
+`zone_left_end_rest`, 46 statt 140 dp/s), nicht bei aktiver Nutzung. Auch die übrigen Leerlauf-Wege sind jetzt langsam.
+Möbel reichen auch bei „Linke Zone Anfang“ 2–5 % bis ans linke Ende (`RoomLayout.maxGapGrowth` 70 statt 30 Einheiten, Balkon
+unverändert 30). Reglerwerte unverändert. Simuliert bei 5 %, nachmittags: 29 statt 18 % der Zeit im linken Drittel bei
+gleicher Strecke pro Stunde, dafür 5 statt 2,3 % der Zeit in Bewegung (60 fps). Testlauf: drei „Möbel: …“-Einträge und
+„Spaziergang ans linke Ende“.
+
+**Audit Punkt 15 (22.12.2026) – Aufräumen ohne neues Verhalten:** `PetEngine.stopAllPlay()` ersetzt 14 Aufräumblöcke; die echten
+Unterschiede sind Parameter (`visitorLeaves`, `forgetPlanned`, `keepRoomChange`), Blick, Staub und Laufweg räumt weiter der Aufrufer
+auf. Bewusst nicht umgestellt: `startVoiceChat`, `ToggleBallGame` und die Teilstopps in `tick`. Tabelle `RoomActivities`
+ersetzt die Raum-Listen, Zeitfenster, Sitz-Zuordnung und `furnitureFor`. `rare_campfire` war ausgemustert, kam aber über den
+Topf der seltenen Ereignisse (ohne Raumfilter) weiter vor. `BehaviorIdsTest` prüft alle IDs und die Tabelle. Umbau geprüft mit
+240 simulierten Abläufen, vorher und nachher identisch.
 
 ## Stand (v0.9.0, Dez. 2026)
 
