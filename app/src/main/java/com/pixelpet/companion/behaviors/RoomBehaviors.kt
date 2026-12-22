@@ -26,7 +26,6 @@ object RoomBehaviors {
     const val OVEN_OFF = BehaviorRooms.ROOM_OVEN_OFF
     const val FRIDGE_CLOSE = BehaviorRooms.ROOM_FRIDGE_CLOSE
     const val TABLE_READ = BehaviorRooms.ROOM_TABLE_READ
-    const val BALCONY_SMOKE = BehaviorRooms.ROOM_BALCONY_SMOKE
     const val NIGHT_LIGHT_ON = BehaviorRooms.ROOM_NIGHT_LIGHT
     const val TV_ZAP = BehaviorRooms.ROOM_TV_ZAP
     const val WARDROBE_TRY_ON = BehaviorRooms.ROOM_WARDROBE_TRY_ON
@@ -292,24 +291,6 @@ object RoomBehaviors {
                 kf(PetPose.SHY_COVER, PetEmotion.RELAXED_CLOSED, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 900L),
                 kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.WEATHER_BLUE_SCARF, durationMs = 1_300L),
                 kf(PetPose.IDLE, PetEmotion.BLUSH, emote = PetEmote.STAR, durationMs = 1_200L)
-            )
-        ),
-        // Balcony: leans at the railing and smokes a cigarette.
-        BehaviorDefinition(
-            id = BALCONY_SMOKE,
-            category = BehaviorCategory.LIVING_ROOM_CHILL,
-            targetState = PetState.LIVING_ROOM_ACTIVITY,
-            minDurationMs = 10_000L,
-            maxDurationMs = 16_000L,
-            cooldownMs = 30L * 60_000L,
-            weight = 0.9,
-            frameIntervalMs = 450L,
-            timeBoosts = mapOf(TimeOfDaySlot.EVENING to 1.4),
-            keyframes = listOf(
-                kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, prop = PetProp.CIGARETTE_A, durationMs = 900L),
-                kf(PetPose.IDLE, PetEmotion.NEUTRAL, prop = PetProp.CIGARETTE_B, durationMs = 900L),
-                kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, prop = PetProp.CIGARETTE_A, durationMs = 1_100L),
-                kf(PetPose.IDLE, PetEmotion.HAPPY, prop = PetProp.CIGARETTE_B, durationMs = 900L)
             )
         ),
     )

@@ -1,5 +1,7 @@
 package com.pixelpet.companion.engine
 
+import kotlin.random.Random
+
 /**
  * Idea 10: the balcony right of the camera. It fills the calibrated lookout strip (from beside the camera hole to where
  * the status icons begin) and is never wider than that, so it hides neither the camera nor the icons.
@@ -58,5 +60,38 @@ class BalconyStage {
 
     companion object {
         const val GROW_MS = 420L
+    }
+}
+
+/**
+ * When the next balcony break is due: at random every 30 to 60 minutes. One that falls into sleep, a dark display or a
+ * hidden pet is simply gone ([skipMissed]); only while the pet is busy it waits a moment ([GRACE_MS]).
+ */
+class BreakTimer(private val random: Random) {
+    private var nextAtMs = 0L
+
+    fun isDue(nowMs: Long): Boolean {
+        if (nextAtMs == 0L) taken(nowMs)
+        if (nowMs - nextAtMs > GRACE_MS) skipMissed(nowMs)
+        return nowMs >= nextAtMs
+    }
+
+    fun taken(nowMs: Long) {
+        nextAtMs = nowMs + gap()
+    }
+
+    fun skipMissed(nowMs: Long) {
+        if (nextAtMs == 0L) taken(nowMs)
+        while (nextAtMs <= nowMs) nextAtMs += gap()
+    }
+
+    fun waitMs(nowMs: Long): Long = nextAtMs - nowMs
+
+    private fun gap() = MIN_GAP_MS + random.nextLong(MAX_GAP_MS - MIN_GAP_MS + 1L)
+
+    companion object {
+        const val MIN_GAP_MS = 30L * 60_000L
+        const val MAX_GAP_MS = 60L * 60_000L
+        const val GRACE_MS = 5L * 60_000L
     }
 }

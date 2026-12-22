@@ -44,6 +44,7 @@ import com.pixelpet.companion.service.PetAccessibilityService
 import com.pixelpet.companion.service.PetOverlayService
 import com.pixelpet.companion.service.ScreenBoundsReader
 import com.pixelpet.companion.state.ActivityLevel
+import com.pixelpet.companion.state.BalconyBreak
 import com.pixelpet.companion.state.PetPreferences
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.state.PetWorldState
@@ -75,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvFurnitureOpacityValue: TextView
     private lateinit var toggleCameraSide: MaterialButtonToggleGroup
     private lateinit var toggleActivityLevel: MaterialButtonToggleGroup
+    private lateinit var toggleBalconyBreak: MaterialButtonToggleGroup
 
     private lateinit var switchTouchInteraction: MaterialSwitch
     private lateinit var switchHomebaseTriggers: MaterialSwitch
@@ -171,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         tvFurnitureOpacityValue = findViewById(R.id.tvFurnitureOpacityValue)
         toggleCameraSide = findViewById(R.id.toggleCameraSide)
         toggleActivityLevel = findViewById(R.id.toggleActivityLevel)
+        toggleBalconyBreak = findViewById(R.id.toggleBalconyBreak)
 
         switchTouchInteraction = findViewById(R.id.switchTouchInteraction)
         switchHomebaseTriggers = findViewById(R.id.switchHomebaseTriggers)
@@ -330,6 +333,16 @@ class MainActivity : AppCompatActivity() {
                 else -> ActivityLevel.NORMAL
             }
             persistUpdatedSettings(currentSettings.copy(activityLevel = level))
+        }
+
+        toggleBalconyBreak.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked || isUpdatingUiFromState) return@addOnButtonCheckedListener
+            val mode = when (checkedId) {
+                R.id.btnBalconyCoffee -> BalconyBreak.COFFEE
+                R.id.btnBalconyOff -> BalconyBreak.OFF
+                else -> BalconyBreak.SMOKE
+            }
+            persistUpdatedSettings(currentSettings.copy(balconyBreak = mode))
         }
 
         switchTouchInteraction.setOnCheckedChangeListener { _, isChecked ->
@@ -542,6 +555,15 @@ class MainActivity : AppCompatActivity() {
             }
             if (toggleActivityLevel.checkedButtonId != activityBtnId) {
                 toggleActivityLevel.check(activityBtnId)
+            }
+
+            val balconyBtnId = when (settings.balconyBreak) {
+                BalconyBreak.SMOKE -> R.id.btnBalconySmoke
+                BalconyBreak.COFFEE -> R.id.btnBalconyCoffee
+                BalconyBreak.OFF -> R.id.btnBalconyOff
+            }
+            if (toggleBalconyBreak.checkedButtonId != balconyBtnId) {
+                toggleBalconyBreak.check(balconyBtnId)
             }
 
             switchTouchInteraction.isChecked = settings.touchInteractionEnabled

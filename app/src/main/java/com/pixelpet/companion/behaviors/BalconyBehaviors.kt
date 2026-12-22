@@ -23,6 +23,24 @@ object BalconyBehaviors {
     const val SWAY = "balcony_sway"
     const val RAIN_WATCH = "balcony_rain_watch"
     const val RAIN_SWAY = "balcony_rain_sway"
+    const val SMOKE = "balcony_smoke"
+    /** In the morning with a coffee, in the rain with an umbrella. */
+    const val SMOKE_COFFEE = "balcony_smoke_coffee"
+    const val SMOKE_RAIN = "balcony_smoke_rain"
+    /** Only coffee, but it rains. */
+    const val COFFEE_RAIN = "balcony_coffee_rain"
+    /** A notification came: quickly puts the cigarette out. */
+    const val STUB_OUT = "balcony_stub_out"
+
+    val SMOKE_IDS: Set<String> = setOf(SMOKE, SMOKE_COFFEE, SMOKE_RAIN)
+
+    /** The one break every 30 to 60 minutes. */
+    fun breakFor(cigarette: Boolean, raining: Boolean, hour: Int): String = when {
+        raining -> if (cigarette) SMOKE_RAIN else COFFEE_RAIN
+        !cigarette -> COFFEE
+        hour in 5..10 -> SMOKE_COFFEE
+        else -> SMOKE
+    }
 
     private fun kf(
         pose: PetPose,
@@ -59,7 +77,71 @@ object BalconyBehaviors {
         keyframes = frames.toList()
     )
 
-    val ALL: List<BehaviorDefinition> = listOf(
+    /** Plays its frames exactly once. */
+    private fun once(id: String, frames: List<BehaviorKeyframe>): BehaviorDefinition {
+        val total = frames.sumOf { it.durationMs }
+        return def(id, total, total, 400L, *frames.toTypedArray(), loop = false)
+    }
+
+    private val A = PetProp.CIGARETTE_A
+    private val B = PetProp.CIGARETTE_B
+
+    private val PUT_OUT = listOf(
+        kf(PetPose.IDLE, PetEmotion.ATTENTIVE, 900L, PetProp.CIGARETTE_OUT, look = EyeLookDirection.DOWN),
+        kf(PetPose.IDLE, PetEmotion.HAPPY, 900L)
+    )
+
+    /** One draw: the tip glows, then it blows the smoke out and looks around. */
+    private fun puff(pose: PetPose, look: EyeLookDirection) = listOf(
+        kf(pose, PetEmotion.RELAXED_CLOSED, 1_300L, B),
+        kf(pose, PetEmotion.RELAXED_CLOSED, 900L, A),
+        kf(pose, PetEmotion.NEUTRAL, 1_000L, B, look = look),
+        kf(pose, PetEmotion.NEUTRAL, 900L, A, look = look),
+    )
+
+    private fun rainPuff(look: EyeLookDirection) = listOf(
+        kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, 1_300L, PetProp.UMBRELLA_BLUE, B),
+        kf(PetPose.IDLE, PetEmotion.RELAXED_CLOSED, 900L, PetProp.UMBRELLA_BLUE, A),
+        kf(PetPose.IDLE, PetEmotion.NEUTRAL, 1_000L, PetProp.UMBRELLA_BLUE, B, look = look),
+        kf(PetPose.IDLE, PetEmotion.NEUTRAL, 900L, PetProp.UMBRELLA_BLUE, A, look = look),
+    )
+
+    private val BREAKS: List<BehaviorDefinition> = listOf(
+        once(
+            SMOKE,
+            puff(PetPose.LEAN_CAMERA, EyeLookDirection.RIGHT) + puff(PetPose.LEAN_CAMERA, EyeLookDirection.UP) +
+                puff(PetPose.IDLE, EyeLookDirection.RIGHT) + puff(PetPose.LEAN_CAMERA, EyeLookDirection.RIGHT) + PUT_OUT
+        ),
+        once(
+            SMOKE_COFFEE,
+            puff(PetPose.IDLE, EyeLookDirection.RIGHT).map { it.copy(appearance = it.appearance.copy(secondaryProp = PetProp.COFFEE_CUP)) } +
+                kf(PetPose.DRINKING, PetEmotion.HAPPY, 1_500L, PetProp.COFFEE_CUP, PetProp.COFFEE_STEAM) +
+                puff(PetPose.IDLE, EyeLookDirection.UP).map { it.copy(appearance = it.appearance.copy(secondaryProp = PetProp.COFFEE_CUP)) } +
+                kf(PetPose.DRINKING, PetEmotion.RELAXED_CLOSED, 1_500L, PetProp.COFFEE_CUP, PetProp.COFFEE_STEAM) + PUT_OUT
+        ),
+        once(
+            SMOKE_RAIN,
+            rainPuff(EyeLookDirection.UP) + rainPuff(EyeLookDirection.RIGHT) + rainPuff(EyeLookDirection.UP) +
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, 900L, PetProp.UMBRELLA_BLUE, PetProp.CIGARETTE_OUT, look = EyeLookDirection.DOWN) +
+                kf(PetPose.IDLE, PetEmotion.HAPPY, 900L, PetProp.UMBRELLA_BLUE)
+        ),
+        def(
+            COFFEE_RAIN, 11_000L, 16_000L, 400L,
+            kf(PetPose.IDLE, PetEmotion.HAPPY, 1_900L, PetProp.UMBRELLA_BLUE, PetProp.COFFEE_CUP),
+            kf(PetPose.DRINKING, PetEmotion.RELAXED_CLOSED, 1_400L, PetProp.UMBRELLA_BLUE, PetProp.COFFEE_CUP),
+            kf(PetPose.IDLE, PetEmotion.NEUTRAL, 1_900L, PetProp.UMBRELLA_BLUE, PetProp.COFFEE_CUP, look = EyeLookDirection.UP),
+        ),
+        once(
+            STUB_OUT,
+            listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, 500L, A, emote = PetEmote.EXCLAMATION),
+                kf(PetPose.IDLE, PetEmotion.ATTENTIVE, 900L, PetProp.CIGARETTE_OUT, look = EyeLookDirection.DOWN),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, 400L)
+            )
+        ),
+    )
+
+    val ALL: List<BehaviorDefinition> = BREAKS + listOf(
         def(
             LEAN, 11_000L, 18_000L, 400L,
             kf(PetPose.LEAN_CAMERA, PetEmotion.RELAXED_CLOSED, 2_600L),
@@ -114,7 +196,7 @@ object BalconyBehaviors {
     )
 
     /** Nobody lies in the deckchair or drinks coffee in the rain: only these are for wet weather. */
-    val RAIN_IDS: Set<String> = setOf(RAIN_WATCH, RAIN_SWAY, "weather_rain_umbrella_blue", "weather_rain_umbrella_red")
+    val RAIN_IDS: Set<String> = setOf(RAIN_WATCH, RAIN_SWAY, SMOKE_RAIN, COFFEE_RAIN, STUB_OUT, "weather_rain_umbrella_blue", "weather_rain_umbrella_red")
 
     /** Next thing to do out there; [allowed] = furniture in view and time of day, [last] is not repeated. */
     fun pick(random: Random, last: String?, raining: Boolean, music: Boolean, hour: Int, allowed: (String) -> Boolean): String {

@@ -1,6 +1,7 @@
 package com.pixelpet.companion.engine
 
 import com.pixelpet.companion.behaviors.BalconyBehaviors
+import com.pixelpet.companion.state.BalconyBreak
 import com.pixelpet.companion.state.PetSettings
 import com.pixelpet.companion.triggers.TriggerEvent
 import org.junit.Assert.assertEquals
@@ -222,5 +223,144 @@ class BalconyTest {
         assertEquals(RoomSky.STARS, sky(21, WeatherCondition.CLEAR_SUN))
         assertEquals(RoomSky.RAIN, sky(21, WeatherCondition.RAIN))
         assertEquals(RoomSky.NONE, sky(14, WeatherCondition.NEUTRAL))
+    }
+
+    // ---------------------------------------------------------------- the break
+
+    private fun PetRenderSnapshot.smoking() = activeBehaviorId in BalconyBehaviors.SMOKE_IDS && state == PetState.LIVING_ROOM_ACTIVITY
+
+    /** Start times of all breaks within [hours]; someone scrolls once a minute, so the pet stays awake. */
+    private fun Rig.breaks(hours: Int, ids: Set<String>): List<Long> {
+        val starts = mutableListOf<Long>()
+        var last = Long.MIN_VALUE / 2
+        val end = now + hours * 3_600_000L
+        while (now < end) {
+            if (now % 60_000L < 200L) engine.onTrigger(TriggerEvent.ScrollActivity)
+            val s = tick(200L)
+            if (s.activeBehaviorId in ids && s.state != PetState.MOVING_TO_TARGET) {
+                assertNotNull("only on the balcony", s.balcony())
+                if (now - last > 60_000L) starts += now
+                last = now
+            }
+        }
+        return starts
+    }
+
+    @Test
+    fun breakTimerKeepsItsDistanceAndNeverCatchesUp() {
+        for (seed in 1..200) {
+            val t = BreakTimer(Random(seed))
+            assertFalse(t.isDue(1_000L))
+            val first = t.waitMs(1_000L)
+            assertTrue(first in BreakTimer.MIN_GAP_MS..BreakTimer.MAX_GAP_MS)
+            assertTrue(t.isDue(1_000L + first))
+            assertTrue("a busy moment is no problem", t.isDue(1_000L + first + BreakTimer.GRACE_MS))
+            assertFalse("too late", t.isDue(1_000L + first + BreakTimer.GRACE_MS + 1L))
+            val t2 = 9L * 3_600_000L
+            t.skipMissed(t2)
+            assertFalse("not made up for", t.isDue(t2))
+            t.taken(t2)
+            assertTrue(t.waitMs(t2) in BreakTimer.MIN_GAP_MS..BreakTimer.MAX_GAP_MS)
+        }
+    }
+
+    @Test
+    fun smokesEvery30To60MinutesAndGoesBackIn() {
+        val r = rig(time = 15 to 30)
+        val starts = r.breaks(5, BalconyBehaviors.SMOKE_IDS)
+        assertTrue("$starts", starts.size in 4..10)
+        starts.zipWithNext { a, b -> assertTrue("gap ${(b - a) / 60_000}", b - a in 29L * 60_000..132L * 60_000) }
+        val s = r.until("next break", 7_200_000L, 200L) { snap ->
+            if (r.now % 60_000L < 200L) r.engine.onTrigger(TriggerEvent.ScrollActivity)
+            snap.smoking() && r.engine.activeLookoutPurpose() == LookoutPurpose.BREAK
+        }
+        assertEquals("at the railing", 255, s.balcony()!!.furniture.first { it.piece == RoomFurniture.RAILING }.let { if (it.inUse) 255 else 0 })
+        r.until("back home after the cigarette", 60_000L) { r.engine.activeZone() == PetZone.HOME }
+        assertNull(r.tick().balcony())
+    }
+
+    @Test
+    fun theDistanceAlsoHoldsWhileDodging() {
+        val r = rig()
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val starts = r.breaks(5, BalconyBehaviors.SMOKE_IDS)
+        assertTrue("$starts", starts.size in 5..10)
+        starts.zipWithNext { a, b -> assertTrue("gap ${(b - a) / 60_000}", b - a >= 29L * 60_000) }
+        assertEquals("stays right as long as the music plays", PetZone.LOOKOUT, r.engine.activeZone())
+    }
+
+    @Test
+    fun settingCoffeeOrOff() {
+        val coffee = rig(PetSettings(sizeDp = 35, balconyBreak = BalconyBreak.COFFEE))
+        assertTrue(coffee.breaks(3, BalconyBehaviors.SMOKE_IDS).isEmpty())
+        val off = rig(PetSettings(sizeDp = 35, balconyBreak = BalconyBreak.OFF))
+        var purposeSeen = false
+        repeat(3 * 18_000) {
+            if (off.now % 60_000L < 200L) off.engine.onTrigger(TriggerEvent.ScrollActivity)
+            assertFalse(off.tick(200L).smoking())
+            purposeSeen = purposeSeen || off.engine.activeLookoutPurpose() == LookoutPurpose.BREAK
+        }
+        assertFalse("off means no break at all", purposeSeen)
+        assertEquals(BalconyBehaviors.COFFEE, BalconyBehaviors.breakFor(cigarette = false, raining = false, hour = 15))
+        assertEquals(BalconyBehaviors.COFFEE_RAIN, BalconyBehaviors.breakFor(cigarette = false, raining = true, hour = 15))
+        assertEquals(BalconyBehaviors.SMOKE_COFFEE, BalconyBehaviors.breakFor(cigarette = true, raining = false, hour = 8))
+        assertEquals(BalconyBehaviors.SMOKE_RAIN, BalconyBehaviors.breakFor(cigarette = true, raining = true, hour = 8))
+    }
+
+    @Test
+    fun noBreakIsMadeUpForAfterTheDisplayWasOff() {
+        for (seed in 1..12) {
+            val r = rig(seed = seed)
+            repeat(20) { r.tick() }
+            r.engine.onTrigger(TriggerEvent.ScreenPowerChanged(false))
+            r.now += 3L * 3_600_000L
+            r.engine.onTrigger(TriggerEvent.ScreenPowerChanged(true))
+            var breaks = 0
+            repeat(300) { r.tick(100L); if (r.engine.activeLookoutPurpose() == LookoutPurpose.BREAK) breaks++ }
+            // A break may be due by chance right then, but not in most of the runs.
+            seenAfterOff += if (breaks > 0) 1 else 0
+        }
+        assertTrue("caught up: $seenAfterOff of 12", seenAfterOff <= 2)
+    }
+    private var seenAfterOff = 0
+
+    @Test
+    fun aNotificationPutsTheCigaretteOutAndThePetGoesIn() {
+        val r = rig()
+        r.waitForCigarette()
+        r.engine.onTrigger(TriggerEvent.NotificationArrived(false))
+        assertEquals(BalconyBehaviors.STUB_OUT, r.tick().activeBehaviorId)
+        r.engine.onTrigger(TriggerEvent.NotificationArrived(false))
+        assertEquals("a second one changes nothing", BalconyBehaviors.STUB_OUT, r.tick().activeBehaviorId)
+        r.until("inside quickly", 15_000L) { r.engine.activeZone() == PetZone.HOME }
+        repeat(600) { assertFalse("does not light another one", r.tick(100L).smoking()) }
+    }
+
+    @Test
+    fun whileItHasToStayRightItOnlyPutsTheCigaretteOut() {
+        val r = rig()
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        r.waitForCigarette()
+        r.engine.onTrigger(TriggerEvent.NotificationArrived(false))
+        assertEquals(BalconyBehaviors.STUB_OUT, r.tick().activeBehaviorId)
+        repeat(600) {
+            assertFalse(r.tick(100L).smoking())
+            assertEquals(PetZone.LOOKOUT, r.engine.activeZone())
+        }
+    }
+
+    private fun Rig.waitForCigarette() = until("cigarette", 3L * 3_600_000L, 200L) { s ->
+        if (now % 60_000L < 200L) engine.onTrigger(TriggerEvent.ScrollActivity)
+        s.smoking()
+    }
+
+    @Test
+    fun aHatInTheSnow() {
+        val r = rig(PetSettings(sizeDp = 35, liveWeatherEnabled = true))
+        r.engine.updateWeatherCondition(WeatherCondition.SNOW)
+        assertFalse(r.tick().appearance.outfit == PetOutfit.BEANIE && r.engine.activeOutfit() != PetOutfit.BEANIE)
+        r.engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        val s = r.until("balcony", 60_000L) { it.balcony()?.appear == 1f }
+        assertTrue("${s.appearance.outfit} ${s.activeBehaviorId}", s.appearance.outfit in setOf(PetOutfit.BEANIE, PetOutfit.WINTER_KNIT_HAT_SCARF, PetOutfit.SANTA_HAT))
     }
 }

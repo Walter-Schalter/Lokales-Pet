@@ -95,7 +95,6 @@ object RoomActivities {
         add(RoomActivity(BehaviorRooms.ROOM_DECKCHAIR_LIE, balcony, FurnitureSeats.DECKCHAIR))
         add(RoomActivity(BehaviorRooms.ROOM_BALCONY_DECKCHAIR, balcony, FurnitureSeats.DECKCHAIR, time = h(9) to h(19)))
         add(RoomActivity("act_sunglasses_chill", balcony, FurnitureSeats.DECKCHAIR, time = h(9) to h(19)))
-        add(RoomActivity(BehaviorRooms.ROOM_BALCONY_SMOKE, balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("lr_telescope", balcony, piece = RoomFurniture.RAILING))
         add(RoomActivity("act_look_binoculars", balcony, piece = RoomFurniture.RAILING))
         BalconyBehaviors.ALL.forEach { add(RoomActivity(it.id, balcony, piece = RoomFurniture.RAILING)) }

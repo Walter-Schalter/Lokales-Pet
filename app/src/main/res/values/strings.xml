@@ -86,6 +86,10 @@
     <string name="camera_side_right">Rechts neben Kamera</string>
 
     <string name="interaction_title">Tagesform &amp; Interaktion</string>
+    <string name="label_balcony_break">Pause auf dem Balkon (alle 30–60 Minuten)</string>
+    <string name="balcony_break_smoke">Raucherpause</string>
+    <string name="balcony_break_coffee">Nur Kaffee</string>
+    <string name="balcony_break_off">Aus</string>
     <string name="label_activity_level">Aktivitäts-Level</string>
     <string name="activity_level_calm">Ruhig</string>
     <string name="activity_level_normal">Normal</string>

@@ -186,6 +186,15 @@ object IdleActivitySprites {
             "WWWWY...",
             "#####..."
         ),
+        PetProp.CIGARETTE_OUT to prop(
+            12, 18,
+            "....S.",
+            ".....S",
+            "....S.",
+            "#####.",
+            "GWWW#.",
+            "#####."
+        ),
         PetProp.CANDLE_A to prop(
             12, 18,
             "..Y..",

@@ -123,7 +123,9 @@ enum class LookoutPurpose {
     BATTERY,
     CROWDED,
     /** A live chip (music, call, timer, navigation) occupies the left of the status bar. */
-    LIVE_CHIP
+    LIVE_CHIP,
+    /** Idea 10: just out for a cigarette or a coffee on the balcony. */
+    BREAK
 }
 
 /**
@@ -505,6 +507,8 @@ enum class PetProp {
     /** Dec. 2026: balcony cigarette, two smoke frames. */
     CIGARETTE_A,
     CIGARETTE_B,
+    /** Put out on the railing: a last wisp of smoke. */
+    CIGARETTE_OUT,
     POPCORN_BAG,
     SODA_STRAW,
     CINEMA_3D_GLASSES,

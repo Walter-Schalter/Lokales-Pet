@@ -126,9 +126,8 @@ class RoomInteractionsTest {
     }
 
     @Test
-    fun readingAtTheTableAndSmokingOnTheBalconyLiveInTheirRooms() {
+    fun readingAtTheTableLivesInTheKitchen() {
         assertEquals(setOf(PetRoom.KITCHEN), BehaviorRooms.roomsOf(RoomBehaviors.TABLE_READ))
-        assertEquals(setOf(PetRoom.BALCONY), BehaviorRooms.roomsOf(RoomBehaviors.BALCONY_SMOKE))
         assertEquals(FurnitureSeats.STOOL, FurnitureSeats.forBehavior(RoomBehaviors.TABLE_READ))
         assertFalse("chores are never picked at random", BehaviorRooms.CHORES.isEmpty())
     }

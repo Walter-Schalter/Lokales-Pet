@@ -359,7 +359,6 @@ object BehaviorRooms {
     /** Chore, never picked at random: goes back and closes the fridge it left open. */
     const val ROOM_FRIDGE_CLOSE = "room_fridge_close"
     const val ROOM_TABLE_READ = "room_table_read"
-    const val ROOM_BALCONY_SMOKE = "room_balcony_smoke"
     const val ROOM_NIGHT_LIGHT = "room_night_light_on"
 
     // Audit 10: the pieces at the far left are destinations too.

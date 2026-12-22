@@ -15,6 +15,9 @@ enum class ActivityLevel(val pauseScale: Float) {
     HYPERACTIVE(0.60f)
 }
 
+/** Idea 10: what the pet goes out on the balcony for, every 30 to 60 minutes. */
+enum class BalconyBreak { SMOKE, COFFEE, OFF }
+
 /**
  * Persistent user settings for the v0.6.0 companion.
  * Note: Opacity never drops automatically on scroll/typing; user controls base opacity here.
@@ -50,6 +53,7 @@ data class PetSettings(
     val micRecordingEnabled: Boolean = true,
     /** Dec. 2026: how visible furniture is while the pet does not use it (100 % while in use). */
     val furnitureOpacityPercent: Int = DEFAULT_FURNITURE_OPACITY_PERCENT,
+    val balconyBreak: BalconyBreak = BalconyBreak.SMOKE,
     /** Learn daily habits (wake-up, first app, "Handy weg"); off = nothing new is recorded. */
     val routineLearningEnabled: Boolean = true,
     val liveWeatherEnabled: Boolean = false,
@@ -164,6 +168,8 @@ class PetPreferences(context: Context) {
             notificationsAsDot = prefs.getBoolean(KEY_NOTIFICATIONS_AS_DOT, false),
             furnitureOpacityPercent = prefs.getInt(KEY_FURNITURE_OPACITY, PetSettings.DEFAULT_FURNITURE_OPACITY_PERCENT)
                 .coerceIn(PetSettings.MIN_FURNITURE_OPACITY_PERCENT, 100),
+            balconyBreak = prefs.getString(KEY_BALCONY_BREAK, null)
+                ?.let { name -> runCatching { BalconyBreak.valueOf(name) }.getOrNull() } ?: BalconyBreak.SMOKE,
             routineLearningEnabled = prefs.getBoolean(KEY_ROUTINE_LEARNING, true),
             liveWeatherEnabled = prefs.getBoolean(KEY_LIVE_WEATHER_ENABLED, false),
             weatherCity = prefs.getString(KEY_WEATHER_CITY, "").orEmpty(),
@@ -225,6 +231,7 @@ class PetPreferences(context: Context) {
             .putBoolean(KEY_MIC_RECORDING, settings.micRecordingEnabled)
             .putBoolean(KEY_NOTIFICATIONS_AS_DOT, settings.notificationsAsDot)
             .putInt(KEY_FURNITURE_OPACITY, settings.furnitureOpacityPercent)
+            .putString(KEY_BALCONY_BREAK, settings.balconyBreak.name)
             .putBoolean(KEY_ROUTINE_LEARNING, settings.routineLearningEnabled)
             .putBoolean(KEY_LIVE_WEATHER_ENABLED, settings.liveWeatherEnabled)
             .putString(KEY_WEATHER_CITY, settings.weatherCity)
@@ -371,6 +378,7 @@ class PetPreferences(context: Context) {
         private const val KEY_OPACITY_PERCENT = "opacity_percent"
         private const val KEY_RIGHT_ZONE_LIMIT = "right_zone_limit_percent"
         private const val KEY_CAMERA_SIDE = "camera_side"
+        private const val KEY_BALCONY_BREAK = "balcony_break"
         private const val KEY_LEFT_ZONE_START = "left_zone_start_percent"
         private const val KEY_CAMERA_LEFT_DP = "camera_left_dp"
         private const val KEY_CAMERA_RIGHT_DP = "camera_right_dp"
