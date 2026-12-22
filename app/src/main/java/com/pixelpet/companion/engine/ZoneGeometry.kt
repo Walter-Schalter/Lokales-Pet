@@ -139,6 +139,15 @@ class ZoneGeometry(
             .coerceAtMost(maxVisibleX())
     }
 
+    /** Where the status icons begin: right end of what may be drawn at the lookout, even if the pet is wider. */
+    fun lookoutStripEnd(): Float {
+        val limit = settings().rightZoneEndPercent.coerceIn(
+            PetSettings.MIN_RIGHT_ZONE_END,
+            PetSettings.MAX_RIGHT_ZONE_END
+        )
+        return (screen().widthPx * limit).coerceAtMost(maxVisibleX() + petSizePx())
+    }
+
     // ------------------------------------------------------------------ active zone
 
     fun minStatusBarZoneX(zone: PetZone = effectiveZone()): Float =

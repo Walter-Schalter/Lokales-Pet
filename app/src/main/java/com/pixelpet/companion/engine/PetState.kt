@@ -776,7 +776,7 @@ data class ZoneRoomSnapshot(
     val bathFoam: Boolean = false,
     val tick: Int = 0,
     val door: ZoneRoomDoor? = null,
-    /** Home strip in screen px (for sky effects). */
+    /** Strip of the room in screen px (for sky effects). */
     val stripLeft: Float = 0f,
     val stripRight: Float = 0f,
     /** Alpha (0–255) of furniture the pet does not use right now (setting „Möbel sichtbar“). */
@@ -790,7 +790,9 @@ data class ZoneRoomSnapshot(
     /** The pet lies tucked in under the blue blanket (bed): drawn over its lower body. */
     val blanket: ZoneBlanket? = null,
     /** Christmas tree: which half of the fairy lights is bright (0/1), changes slowly. */
-    val treeLights: Int = 0
+    val treeLights: Int = 0,
+    /** Balcony: how far it has grown out of the floor (0..1). */
+    val appear: Float = 1f
 )
 
 /** Raised part of the bed blanket over the tucked-in pet, screen px; [topY] = upper edge. */
@@ -832,8 +834,10 @@ data class ZoneOverlaySnapshot(
     val ball: ZoneBall? = null,
     val door: ZoneDoor? = null,
     val glowEyes: ZoneGlowEyes? = null,
-    /** The room shown in the home zone (point 7): furniture, treasure jar, room door, balcony sky. */
+    /** The room shown in the home zone (point 7): furniture, treasure jar, room door. */
     val room: ZoneRoomSnapshot? = null,
+    /** Idea 10: the balcony right of the camera while the pet is out there. */
+    val balcony: ZoneRoomSnapshot? = null,
     /** New Year fireworks: rockets in the air right now (empty between two rockets), null = no show. */
     val fireworks: List<ZoneFirework>? = null
 ) {
@@ -850,6 +854,7 @@ data class ZoneOverlaySnapshot(
             door != null ||
             glowEyes != null ||
             room != null ||
+            balcony != null ||
             fireworks != null
 }
 

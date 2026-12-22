@@ -15,6 +15,7 @@ import com.pixelpet.companion.engine.ZoneWeatherEffect
 import com.pixelpet.companion.engine.HomeItemKind
 import com.pixelpet.companion.engine.RoomDoorAnimator
 import com.pixelpet.companion.engine.RoomFurniture
+import com.pixelpet.companion.engine.RoomCompositions
 import com.pixelpet.companion.engine.RoomSky
 import com.pixelpet.companion.engine.ZoneFirework
 import com.pixelpet.companion.engine.ZoneRoomDoor
@@ -131,6 +132,7 @@ class StatusBarZoneOverlayView(
 
         // 0. The room in the home zone (point 7): sky, furniture, treasure jar, room door – behind everything.
         zoneOverlay.room?.let { drawRoom(canvas, it) }
+        zoneOverlay.balcony?.let { drawRoom(canvas, it) }
 
         // 0b. New Year fireworks above the furniture, behind the pet.
         zoneOverlay.fireworks?.forEach { drawFirework(canvas, it, px) }
@@ -436,7 +438,8 @@ class StatusBarZoneOverlayView(
 
         // Balcony sky behind the furniture.
         val span = (room.stripRight - room.stripLeft).coerceAtLeast(u)
-        when (room.sky) {
+        // The sky belongs to the complete balcony; while it grows out of the floor there is only the furniture.
+        when (if (room.appear >= 1f) room.sky else RoomSky.NONE) {
             RoomSky.SUN -> {
                 val cx = room.stripLeft + span * 0.22f
                 val cy = floor - 19f * u
@@ -493,17 +496,18 @@ class StatusBarZoneOverlayView(
         }
 
         for (f in room.furniture) {
-            // Backdrops (tiles, railing) are drawn pale so they stay behind the furniture; a spanning railing repeats.
+            // Backdrops (tiles, railing) are drawn pale so they stay behind the furniture; a wide railing repeats.
             // Furniture the pet does not use right now is drawn at the user's „Möbel sichtbar“ opacity.
             val useAlpha = if (f.inUse) 255 else room.idleAlpha.coerceIn(0, 255)
             if (useAlpha == 0) continue
             val alpha = (if (f.piece.faded) FADED_BACKDROP_ALPHA else 255) * useAlpha / 255
+            val grown = room.appear * RoomCompositions.MAX_HEIGHT_UNITS
             val pixels = RoomLineArt.pixels(f.piece, f.level, f.open)
             var offset = 0
             while (offset < f.widthUnits) {
                 for (p in pixels) {
                     val dx = p.dx + offset
-                    if (dx >= f.widthUnits) continue
+                    if (dx >= f.widthUnits || p.dyFromFloor + f.dy > grown) continue
                     pixelPaint.color = if (alpha < 255) withAlpha(p.color, alpha) else p.color
                     val left = f.x + dx * u
                     val bottom = floor - (p.dyFromFloor + f.dy) * u

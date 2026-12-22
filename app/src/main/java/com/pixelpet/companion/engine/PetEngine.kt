@@ -71,6 +71,10 @@ class PetEngine(
     private var screenOnAtMs = 0L
     private var fireworks: FireworkShow? = null
     private var fireworksShownYear = 0
+    /** Idea 10: the balcony right of the camera, only there while the pet is out. */
+    private val balcony = BalconyStage()
+    /** Came over just to look at the clock: no balcony for that. */
+    private var clockVisit = false
 
     /** Until when an unlock is answered with the "already waiting" morning greeting (uptime ms). */
     private var routineMorningGreetingUntilMs = 0L
@@ -1513,6 +1517,7 @@ class PetEngine(
             maybeStartNewYearFireworks(nowMs)
             evaluateState(nowMs)
         }
+        updateBalcony(nowMs)
         return currentSnapshot(nowMs)
     }
 
@@ -1665,7 +1670,7 @@ class PetEngine(
     }
 
     fun currentSnapshot(nowMs: Long = clockMs()): PetRenderSnapshot {
-        val snap = animatedForFireworks(seated(buildSnapshot(nowMs)))
+        val snap = animatedForBalcony(animatedForFireworks(seated(buildSnapshot(nowMs))), nowMs)
         // A crossing frame carries its own camera clip (tunnel edges / hole), which already keeps the
         // pet off the hole; everything else is pushed beside the hole.
         if (snap.cameraClip != null) return snap
@@ -1711,15 +1716,22 @@ class PetEngine(
         }
     }
 
+    /** The balcony grows and sinks smoothly even while the pet stands still. */
+    private fun animatedForBalcony(snap: PetRenderSnapshot, nowMs: Long): PetRenderSnapshot =
+        if (!snap.visible || snap.loopMode == LoopMode.MOVING_60_FPS || !balcony.isMoving(nowMs)) {
+            snap
+        } else {
+            snap.copy(loopMode = LoopMode.MOVING_60_FPS, frameIntervalMs = 16L)
+        }
+
     /** Seat used by [snap] right now: a furniture behaviour at its seat, or sleeping in the bed. */
     private fun activeSeat(snap: PetRenderSnapshot): FurnitureSeat? {
-        if (!snap.visible || currentZone != PetZone.HOME || !roomsActive() || roomDoorTo != null) return null
+        if (!snap.visible || roomDoorTo != null) return null
         if (waypoints.isNotEmpty() || pendingArrivalBehavior != null) return null
         val seat = when (snap.state) {
             PetState.SLEEPING, PetState.NAP_SLEEPING -> FurnitureSeats.SLEEP
             else -> FurnitureSeats.forBehavior(snap.activeBehaviorId) ?: return null
         }
-        if (seat.piece.room != currentRoom) return null
         val x = seatStandX(seat) ?: return null
         return if (abs(snap.xPx - x) <= 6f) seat else null
     }
@@ -1757,7 +1769,11 @@ class PetEngine(
             },
             shadowScale = 0f,
             // In the same frame: a sleeping pet is drawn once and then the loop stops.
-            zoneOverlay = snap.zoneOverlay.copy(room = snap.zoneOverlay.room?.copy(blanket = blanket)),
+            zoneOverlay = if (blanket == null) {
+                snap.zoneOverlay
+            } else {
+                snap.zoneOverlay.copy(room = snap.zoneOverlay.room?.copy(blanket = blanket))
+            },
             seatClip = hideBelow?.let { SeatClip(placed.x, placed.right, it) }
         )
     }
@@ -2652,6 +2668,7 @@ class PetEngine(
             dustPuffs = currentDustOverlayList(nowMs),
             ball = zoneBall,
             room = buildRoomSnapshot(nowMs),
+            balcony = buildBalconySnapshot(nowMs),
             fireworks = fireworks?.takeUnless { it.isOver(nowMs) }?.frame(nowMs)
         )
     }
@@ -4220,6 +4237,7 @@ class PetEngine(
         if (zone == PetZone.HOME) {
             lookoutPurpose = LookoutPurpose.NONE
         }
+        clockVisit = zone == PetZone.LOOKOUT && lookoutPurpose == LookoutPurpose.CLOCK
     }
 
     private fun isLeaningOnBatteryIcon(): Boolean =
@@ -4720,23 +4738,111 @@ class PetEngine(
 
     /** Pet x in front of (or right [beside]) [piece] when it is shown in the current room, else null. */
     private fun furnitureStandX(piece: RoomFurniture, beside: Boolean = false): Float? {
-        if (!roomsActive() || currentZone != PetZone.HOME || piece.room != currentRoom) return null
-        val placed = roomLayout(currentRoom).pieces.firstOrNull { it.piece == piece } ?: return null
+        val placed = piecesHere(piece.room).firstOrNull { it.piece == piece } ?: return null
         // Narrower than the pet (e.g. the tree): stand to the right of it instead of in front.
         val x = if (beside) placed.right - 3f * placed.unit else placed.centerX - petSizePx / 2f
-        return x.coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+        return x.coerceIn(minStatusBarZoneX(), maxStatusBarZoneX())
     }
 
-    private fun seatPlacement(seat: FurnitureSeat): PlacedFurniture? {
-        if (!roomsActive() || currentZone != PetZone.HOME || seat.piece.room != currentRoom) return null
-        return roomLayout(currentRoom).pieces.firstOrNull { it.piece == seat.piece }
+    /** Furniture of [room] the pet can walk to right now: the room it is in, or the balcony while it is out there. */
+    private fun piecesHere(room: PetRoom): List<PlacedFurniture> = when {
+        room != roomHere() -> emptyList()
+        room == PetRoom.BALCONY -> balconyLayout()?.pieces.orEmpty()
+        else -> roomLayout(room).pieces
     }
+
+    /** The room the pet is in, [PetRoom.BALCONY] outside, null without rooms or balcony. */
+    private fun roomHere(): PetRoom? = when {
+        currentZone == PetZone.HOME -> currentRoom.takeIf { roomsActive() }
+        balcony.isOpen -> PetRoom.BALCONY
+        else -> null
+    }
+
+    private fun seatPlacement(seat: FurnitureSeat): PlacedFurniture? =
+        piecesHere(seat.piece.room).firstOrNull { it.piece == seat.piece }
 
     /** Pet x on [seat] when its piece is shown in the current room, else null. */
     private fun seatStandX(seat: FurnitureSeat): Float? {
         val placed = seatPlacement(seat) ?: return null
         return (placed.x + seat.centerPx * placed.unit - petSizePx / 2f)
-            .coerceIn(geometry.homeZoneMinX(), geometry.homeZoneMaxX())
+            .coerceIn(minStatusBarZoneX(), maxStatusBarZoneX())
+    }
+
+    // ------------------------------------------------------------------ balcony (idea 10)
+
+    private fun balconyLayout(): RoomPlacement? = BalconyLayout.place(
+        stripStart = geometry.lookoutZoneMinX(),
+        stripEnd = geometry.lookoutStripEnd(),
+        petUnit = roomUnit(),
+        maxHeightPx = statusBarFloorY() - screen.density
+    )
+
+    private fun balconyFits(): Boolean = geometry.hasHomeZone() && balconyLayout() != null
+
+    /** On the way home and already inside the tunnel, door or portal. */
+    private fun isGoingInside(): Boolean = zoneCrossingTo == PetZone.HOME &&
+        (crossingAnimator != null || (portalPhase != OutfitPortalPhase.NONE && portalPhase != OutfitPortalPhase.WALKING_TO_LENS))
+
+    /**
+     * Follows the pet instead of being switched on and off: whatever interrupts a visit or a crossing, the balcony is
+     * only there while the pet is outside. Looking at the clock and leaning on the battery need none.
+     */
+    private fun updateBalcony(nowMs: Long) {
+        if (lookoutPurpose == LookoutPurpose.CROWDED || lookoutPurpose == LookoutPurpose.LIVE_CHIP) clockVisit = false
+        val out = currentZone == PetZone.LOOKOUT && screenOn && !isPasswordFocused && balconyFits()
+        val wanted = when {
+            !out || isGoingInside() || clockVisit || tiltBall.isActive || zeroG.isActive -> false
+            else -> when (lookoutPurpose) {
+                LookoutPurpose.CASUAL, LookoutPurpose.CROWDED, LookoutPurpose.LIVE_CHIP -> true
+                LookoutPurpose.CLOCK, LookoutPurpose.BATTERY -> false
+                // Time to go home: it stays until the pet is inside.
+                LookoutPurpose.NONE -> balcony.isOpen
+            }
+        }
+        balcony.update(wanted, nowMs, atOnce = !out)
+    }
+
+    private fun isRainingOutside(): Boolean = settings.liveWeatherEnabled &&
+        (currentWeather == WeatherCondition.RAIN || currentWeather == WeatherCondition.THUNDERSTORM)
+
+    private fun balconySky(): RoomSky {
+        val (h, _) = timeOfDayProvider()
+        return when {
+            isRainingOutside() -> RoomSky.RAIN
+            h >= 20 || h < 6 -> RoomSky.STARS
+            settings.liveWeatherEnabled && currentWeather == WeatherCondition.CLEAR_SUN -> RoomSky.SUN
+            else -> RoomSky.NONE
+        }
+    }
+
+    private fun buildBalconySnapshot(nowMs: Long): ZoneRoomSnapshot? {
+        val appear = balcony.appear(nowMs)
+        if (appear <= 0f) return null
+        val placement = balconyLayout() ?: return null
+        val steps = home.inventory.upgradeSteps
+        val usedPiece = activeBehavior?.id?.let(::furnitureFor)
+            ?.takeIf { pendingArrivalBehavior == null && waypoints.isEmpty() }
+        val sky = balconySky()
+        return ZoneRoomSnapshot(
+            room = PetRoom.BALCONY,
+            furniture = placement.pieces.map { placed ->
+                ZoneFurniture(
+                    piece = placed.piece,
+                    x = placed.x,
+                    dy = placed.dy,
+                    widthUnits = placed.widthUnits,
+                    level = RoomFurniture.levelFor(placed.piece, steps),
+                    inUse = placed.piece == usedPiece
+                )
+            },
+            unit = placement.unit,
+            sky = sky,
+            tick = if (sky != RoomSky.NONE) ((nowMs / 160L) % 10_000L).toInt() else 0,
+            stripLeft = geometry.lookoutZoneMinX(),
+            stripRight = geometry.lookoutStripEnd(),
+            idleAlpha = settings.furnitureOpacityPercent.coerceIn(0, 100) * 255 / 100,
+            appear = appear
+        )
     }
 
     /**
@@ -4934,9 +5040,10 @@ class PetEngine(
         roomDoorTo = null
     }
 
-    /** Room + time filter for own activities (null room = the pet is at the lookout). */
+    /** Room + time filter for own activities (no room = the pet is at the lookout without a balcony). */
     private fun roomAllows(id: String): Boolean {
-        if (!BehaviorRooms.allows(id, if (currentZone == PetZone.HOME) currentRoom else null, roomsActive())) return false
+        val here = roomHere()
+        if (!BehaviorRooms.allows(id, here, here != null || roomsActive())) return false
         if (!interactionAllows(id)) return false
         if (!furnitureVisibleFor(id)) return false
         val (hour, minute) = timeOfDayProvider()
@@ -4948,13 +5055,13 @@ class PetEngine(
      * Furniture of another room (or no rooms at all) is not needed, there the behaviour brings its own props.
      */
     private fun furnitureVisibleFor(id: String): Boolean {
-        if (!roomsActive() || currentZone != PetZone.HOME) return true
+        val here = roomHere() ?: return true
         val needed = listOfNotNull(
             furnitureFor(id),
             RoomFurniture.TV_LOWBOARD.takeIf { id in FurnitureSeats.TV_BEHAVIORS }
-        ).filter { it.room == currentRoom }
+        ).filter { it.room == here }
         if (needed.isEmpty()) return true
-        val visible = roomLayout(currentRoom).pieces
+        val visible = piecesHere(here)
         return needed.all { piece -> visible.any { it.piece == piece } }
     }
 
@@ -5081,31 +5188,17 @@ class PetEngine(
                 inUse = placed.piece in inUse
             )
         }
-        val (h, _) = timeOfDayProvider()
-        val evening = h >= 20 || h < 6
-        val sky = if (room != PetRoom.BALCONY) {
-            RoomSky.NONE
-        } else {
-            val weather = if (settings.liveWeatherEnabled) currentWeather else WeatherCondition.NEUTRAL
-            when {
-                weather == WeatherCondition.RAIN || weather == WeatherCondition.THUNDERSTORM -> RoomSky.RAIN
-                evening -> RoomSky.STARS
-                weather == WeatherCondition.CLEAR_SUN -> RoomSky.SUN
-                else -> RoomSky.NONE
-            }
-        }
         val door = roomDoor?.frame(nowMs)?.door
         val nightLight = room == PetRoom.BEDROOM && nightLightOnAtMs > 0L
         val bathFoam = room == PetRoom.BATH && activeId == RoomBehaviors.BATH_FOAM
         val ovenOn = room == PetRoom.KITCHEN && ovenOnUntilMs > 0L
-        // Only animated rooms tick (sky, glow, foam, oven); a still room keeps the overlay from redrawing.
-        val animated = sky != RoomSky.NONE || nightLight || bathFoam || tvOn || ovenOn
+        // Only animated rooms tick (glow, foam, oven); a still room keeps the overlay from redrawing.
+        val animated = nightLight || bathFoam || tvOn || ovenOn
         return ZoneRoomSnapshot(
             room = room,
             furniture = furniture,
             unit = placement.unit,
             jarItems = home.inventory.items.sortedBy { it.foundAtMs }.map { it.kind },
-            sky = sky,
             nightLight = nightLight,
             bathFoam = bathFoam,
             tick = if (animated) ((nowMs / 160L) % 10_000L).toInt() else 0,
