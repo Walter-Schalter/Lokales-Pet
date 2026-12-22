@@ -61,6 +61,7 @@
     <string name="calibration_test_win_alarm">Erfolg: Wecker sofort aus</string>
     <string name="calibration_test_win_break">Erfolg: Pause nach langem Scrollen</string>
     <string name="calibration_test_fireworks">Silvester: Feuerwerk</string>
+    <string name="calibration_test_left_stroll">Spaziergang ans linke Ende</string>
     <string name="calibration_test_routine_learned">Alltag: Was hat das Pet gelernt?</string>
     <string name="routine_unknown">noch unbekannt</string>
     <string name="routine_title">Was das Pet gelernt hat</string>

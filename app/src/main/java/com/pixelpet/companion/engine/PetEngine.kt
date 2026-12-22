@@ -216,6 +216,10 @@ class PetEngine(
     private var idleRestUntilMs = 0L
     private var quietAtCameraSinceMs = 0L
     private var idleStrollCounter = 0
+    /** Audit 10: next calm stroll to the left end of the home zone. */
+    private var nextLeftStrollAtMs = 0L
+    /** The current walk is a stroll: slow steps instead of the usual pace. */
+    private var calmWalk = false
 
     // Portal mystery pull / gift portal prep
     private var activeMysteryProp: PetProp = PetProp.PORTAL_MYSTERY_DUCK
@@ -1135,6 +1139,13 @@ class PetEngine(
             is PetQuickCommand.TestSeat -> {
                 cancelPortalTransition()
                 testSeat(command.behaviorId, now)
+                evaluateState(now)
+            }
+
+            PetQuickCommand.TestLeftStroll -> {
+                cancelPortalTransition()
+                activeReaction = null
+                if (!startLeftStroll(now)) triggerEmote(PetEmote.QUESTION, now, 1_500L)
                 evaluateState(now)
             }
 
@@ -3392,15 +3403,18 @@ class PetEngine(
             if (maybeRunHomeCheck(nowMs, nightActive)) return
             if (maybeStartCasualLookout(nowMs, nightActive)) return
 
+            if (maybeStrollLeft(nowMs)) return
+
             idleStrollCounter++
             if (idleStrollCounter % 4 == 0 && hasHorizontalPatrolRoom()) {
                 val targetX = pickRandomZoneX()
                 if (abs(targetX - currentX) > 6f) {
-                    idleRestUntilMs = nowMs + 2_500L
+                    idleRestUntilMs = nowMs + calmWalkMs(targetX) + 2_000L
                     scheduleSmoothPathTo(
                         targetX,
                         statusBarAnchorY(),
-                        if (targetX >= currentX) PetDirection.RIGHT else PetDirection.LEFT
+                        if (targetX >= currentX) PetDirection.RIGHT else PetDirection.LEFT,
+                        calm = true
                     )
                     if (waypoints.isNotEmpty()) {
                         state = PetState.MOVING_TO_TARGET
@@ -3969,7 +3983,8 @@ class PetEngine(
             val dx = wp.first - currentX
             val dy = wp.second - currentY
             val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-            val step = HORIZONTAL_SPEED_DP_SEC * speedScale * screen.density * dtSec
+            val speed = if (calmWalk) STROLL_SPEED_DP_SEC else HORIZONTAL_SPEED_DP_SEC
+            val step = speed * speedScale * screen.density * dtSec
 
             if (abs(dx) > 1f) {
                 direction = if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
@@ -4102,7 +4117,7 @@ class PetEngine(
     private fun computeMovementPose(nowMs: Long): Pair<PetPose, PetDirection> {
         val wp = waypoints.firstOrNull() ?: return PetPose.IDLE to direction
         val dx = wp.first - currentX
-        val ticks = (nowMs / 130L).toInt()
+        val ticks = (nowMs / (if (calmWalk) 230L else 130L)).toInt()
         val walkPose = if (ticks % 2 == 0) PetPose.WALK_A else PetPose.WALK_B
         val walkDir = if (abs(dx) > 2f) {
             if (dx >= 0f) PetDirection.RIGHT else PetDirection.LEFT
@@ -4112,7 +4127,8 @@ class PetEngine(
         return walkPose to walkDir
     }
 
-    private fun scheduleSmoothPathTo(targetX: Float, targetY: Float, endDir: PetDirection) {
+    private fun scheduleSmoothPathTo(targetX: Float, targetY: Float, endDir: PetDirection, calm: Boolean = false) {
+        calmWalk = calm
         val cx = clampZoneX(targetX)
         val cy = statusBarAnchorY()
         finalDestinationX = cx
@@ -4503,20 +4519,53 @@ class PetEngine(
     }
 
     /** Starts [def] at [targetX] (walking there first), facing [endDir]. */
-    private fun startBehaviorAt(def: BehaviorDefinition, targetX: Float, endDir: PetDirection, nowMs: Long) {
+    private fun startBehaviorAt(
+        def: BehaviorDefinition,
+        targetX: Float,
+        endDir: PetDirection,
+        nowMs: Long,
+        calm: Boolean = false
+    ) {
         val durationMs = director.computeDurationMs(def, settings.activityLevel)
         waypoints.clear()
         pendingArrivalBehavior = null
         if (abs(currentX - clampZoneX(targetX)) > 6f) {
             pendingArrivalBehavior = def
             pendingArrivalDurationMs = durationMs
-            scheduleSmoothPathTo(targetX, statusBarAnchorY(), endDir)
+            scheduleSmoothPathTo(targetX, statusBarAnchorY(), endDir, calm)
         } else {
             direction = endDir
             activeBehavior = def
             behaviorStartedMs = nowMs
             behaviorEndsAtMs = nowMs + durationMs
         }
+    }
+
+    /** How long a calm walk to [targetX] takes. */
+    private fun calmWalkMs(targetX: Float): Long {
+        val (hour, minute) = timeOfDayProvider()
+        val pxPerSec = STROLL_SPEED_DP_SEC * BehaviorDirector.movementSpeedScale(hour, minute) * screen.density
+        return (abs(targetX - currentX) / pxPerSec.coerceAtLeast(1f) * 1_000f).toLong()
+    }
+
+    /**
+     * Audit 10: every few minutes, in a calm moment, the pet strolls to the far left end of its home (or next to the
+     * notification icons), looks around and sits down for a while. Not while you are busy: then it watches you.
+     */
+    private fun maybeStrollLeft(nowMs: Long): Boolean {
+        if (nextLeftStrollAtMs == 0L) nextLeftStrollAtMs = nowMs + LEFT_STROLL_FIRST_DELAY_MS
+        if (nowMs < nextLeftStrollAtMs || nowMs - lastUserActivityAtMs < WATCH_USER_MS) return false
+        return startLeftStroll(nowMs)
+    }
+
+    private fun startLeftStroll(nowMs: Long): Boolean {
+        if (currentZone != PetZone.HOME || !geometry.hasHomeZone() || !hasHorizontalPatrolRoom()) return false
+        val def = director.getBehaviorById(ZoneBehaviors.LEFT_END_REST, nowMs, respectCooldown = false) ?: return false
+        nextLeftStrollAtMs = nowMs + LEFT_STROLL_MIN_GAP_MS + random.nextLong(LEFT_STROLL_EXTRA_GAP_MS + 1L)
+        activeBehavior = null
+        startBehaviorAt(def, geometry.homeZoneMinX(), PetDirection.LEFT, nowMs, calm = true)
+        state = if (waypoints.isNotEmpty()) PetState.MOVING_TO_TARGET else def.targetState
+        return true
     }
 
     private fun maybeStartCasualLookout(nowMs: Long, nightActive: Boolean): Boolean {
@@ -5379,6 +5428,11 @@ class PetEngine(
         const val HORIZONTAL_SPEED_DP_SEC = 140f
         const val BALL_CHASE_SPEED_DP_SEC = 185f
         const val PATROL_SPEED_DP_SEC = 42f
+        /** Calm strolls (audit 10): about a third of the normal pace. */
+        const val STROLL_SPEED_DP_SEC = 46f
+        const val LEFT_STROLL_FIRST_DELAY_MS = 60_000L
+        const val LEFT_STROLL_MIN_GAP_MS = 2L * 60_000L
+        const val LEFT_STROLL_EXTRA_GAP_MS = 2L * 60_000L
         const val MAPS_AMBIENT_INTERVAL_MS = 75_000L
         const val FAST_CHARGE_AMBIENT_INTERVAL_MS = 120_000L
         const val AIRPLANE_AMBIENT_INTERVAL_MS = 55_000L

@@ -20,6 +20,7 @@ object ZoneBehaviors {
     const val ICON_SIT_BESIDE = "zone_icon_sit_beside"
     const val HOME_FIND = "zone_home_find"
     const val HOME_UPGRADE = "zone_home_upgrade"
+    const val LEFT_END_REST = "zone_left_end_rest"
 
     private fun kf(
         pose: PetPose,
@@ -46,6 +47,23 @@ object ZoneBehaviors {
                 kf(PetPose.SIT_DANGLE, PetEmotion.HAPPY, durationMs = 1_200L),
                 kf(PetPose.SIT_DANGLE, PetEmotion.RELAXED_CLOSED, durationMs = 1_400L),
                 kf(PetPose.SIT, PetEmotion.CURIOUS, durationMs = 1_100L)
+            )
+        ),
+        // Audit 10: strolled slowly to the far left end, has a look around and sits down for a moment.
+        BehaviorDefinition(
+            id = LEFT_END_REST,
+            category = BehaviorCategory.ZONE_LIFE,
+            targetState = PetState.MICRO_ACTIVITY,
+            minDurationMs = 7_000L,
+            maxDurationMs = 11_000L,
+            cooldownMs = 0L,
+            frameIntervalMs = 320L,
+            keyframes = listOf(
+                kf(PetPose.IDLE, PetEmotion.CURIOUS, durationMs = 1_500L),
+                kf(PetPose.IDLE, PetEmotion.HAPPY, durationMs = 1_300L),
+                kf(PetPose.SIT, PetEmotion.HAPPY, durationMs = 2_400L),
+                kf(PetPose.SIT, PetEmotion.RELAXED_CLOSED, durationMs = 2_600L),
+                kf(PetPose.SIT_DANGLE, PetEmotion.HAPPY, durationMs = 1_800L)
             )
         ),
         // Full hour: looks over to the clock, startles a little, waves.

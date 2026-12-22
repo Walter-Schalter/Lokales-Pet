@@ -207,6 +207,7 @@ class CalibrationSection(
             ctx.getString(R.string.calibration_test_win_alarm),
             ctx.getString(R.string.calibration_test_win_break),
             ctx.getString(R.string.calibration_test_fireworks),
+            ctx.getString(R.string.calibration_test_left_stroll),
             ctx.getString(R.string.calibration_test_routine_learned)
         )
         MaterialAlertDialogBuilder(ctx)
@@ -233,6 +234,7 @@ class CalibrationSection(
                         4 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.ALARM_UP_RIGHT_AWAY))
                         5 -> runTest(label, PetQuickCommand.TestSmallWin(SmallWin.BREAK_AFTER_LONG_SCROLL))
                         6 -> runTest(label, PetQuickCommand.TestFireworks)
+                        7 -> runTest(label, PetQuickCommand.TestLeftStroll)
                         else -> showLearnedRoutine()
                     }
                 }

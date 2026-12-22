@@ -953,6 +953,8 @@ sealed interface PetQuickCommand {
     data class TestRoom(val room: PetRoom) : PetQuickCommand
     /** Test run "Möbel benutzen": go to the room of [behaviorId]'s seat and start it right away. */
     data class TestSeat(val behaviorId: String) : PetQuickCommand
+    /** Test run for audit 10: the calm stroll to the left end now. */
+    data object TestLeftStroll : PetQuickCommand
     /** Test run for point 5: morning "already waiting" greeting, or the evening yawn ([evening]). */
     data class TestRoutine(val evening: Boolean) : PetQuickCommand
     /** Test run for point 6: play the celebration for [win] right away. */
