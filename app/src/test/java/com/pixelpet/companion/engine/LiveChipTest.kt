@@ -179,6 +179,37 @@ class LiveChipTest {
     }
 
     @Test
+    fun withNotificationAccessOnlyAPlayingPlayerCountsAsMusic() {
+        val now = longArrayOf(60_000L)
+        val engine = newEngine { now[0] }
+        // Sound or video inside an ordinary app: no player notification, no chip
+        engine.updateLiveChipNotifications(emptyMap())
+        engine.onTrigger(TriggerEvent.MusicPlaybackChanged(true))
+        run(engine, now, 20_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
+        assertTrue(engine.activeLookoutPurpose() != LookoutPurpose.LIVE_CHIP)
+
+        // A real player starts
+        engine.updateLiveChipNotifications(mapOf("com.spotify.music" to LiveChipKind.MUSIC))
+        run(engine, now, 15_000L)
+        assertEquals(PetZone.LOOKOUT, engine.activeZone())
+
+        // Player paused while the app's sound goes on: home again
+        engine.updateLiveChipNotifications(emptyMap())
+        run(engine, now, 35_000L)
+        assertEquals(PetZone.HOME, engine.activeZone())
+    }
+
+    @Test
+    fun aPlayerWithoutSoundIsNoChip() {
+        val t = LiveChipTracker()
+        t.setListenerChips(mapOf("com.spotify.music" to LiveChipKind.MUSIC))
+        assertFalse(t.isRawActive(1_000L))
+        t.musicActive = true
+        assertTrue(t.isRawActive(1_000L))
+    }
+
+    @Test
     fun callAndNavigationChipAlsoMoveThePet() {
         val now = longArrayOf(60_000L)
         val engine = newEngine { now[0] }

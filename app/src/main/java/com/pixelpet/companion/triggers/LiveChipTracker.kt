@@ -3,7 +3,9 @@ package com.pixelpet.companion.triggers
 /** Kind of ongoing notification that shows a live chip at the left of the status bar. */
 enum class LiveChipKind {
     TIMER,
-    NAVIGATION
+    NAVIGATION,
+    /** A media player that is really playing; only known with notification access. */
+    MUSIC
 }
 
 /**
@@ -14,6 +16,8 @@ enum class LiveChipKind {
  * mode) and ongoing timer/navigation notifications (package + kind only):
  * - With notification access ([setListenerChips] != null) the listener's list is exact: a chip ends
  *   the moment its notification is removed (navigation ends → pet comes back right away).
+ *   Music then only counts while a player notification is playing: `isMusicActive` alone is also true for a
+ *   video or sound inside any app, which shows no chip.
  * - Without it only the accessibility service's posts are known, never removals. Then only timers
  *   count ([onChipNotification]), ending with the alarm sound or after [TIMER_LIFETIME_MS];
  *   navigation is ignored, because its end could not be seen.
@@ -34,7 +38,9 @@ class LiveChipTracker(
      */
     var musicFromForegroundApp: Boolean = false
 
-    private val musicCounts: Boolean get() = musicActive && !musicFromForegroundApp
+    private val musicCounts: Boolean
+        get() = musicActive && !musicFromForegroundApp &&
+            listenerChips?.containsValue(LiveChipKind.MUSIC) != false
 
     private val chips = HashMap<String, Pair<LiveChipKind, Long>>()
     private var listenerChips: Map<String, LiveChipKind>? = null
@@ -71,7 +77,7 @@ class LiveChipTracker(
     }
 
     fun hasChipNotification(nowMs: Long): Boolean {
-        listenerChips?.let { return it.isNotEmpty() }
+        listenerChips?.let { chips -> return chips.values.any { it != LiveChipKind.MUSIC } }
         chips.entries.removeAll { (_, v) -> nowMs - v.second >= TIMER_LIFETIME_MS }
         return chips.isNotEmpty()
     }

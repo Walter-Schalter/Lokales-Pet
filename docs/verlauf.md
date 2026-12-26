@@ -7,6 +7,11 @@ unten, „Audit Punkt …“ meint `docs/pet-audit.md`.
 
 ## Neue Einträge
 
+**Bugfix Rübergehen bei App-Ton (26.12.2026):** `isMusicActive` ist auch bei Ton oder Video in beliebigen Apps wahr (gemeldet
+bei Philips Air+), das Pet wich dann einem Musik-Chip aus, den es nicht gab. Mit Benachrichtigungszugriff zählt Musik jetzt nur,
+wenn zusätzlich ein Player mit Medien-Benachrichtigung wirklich spielt (`LiveChipKind.MUSIC`, `PetNotificationListener.Player`,
+pausiert zählt nicht). Ohne Zugriff wie bisher. Die Tanz-Reaktion auf Musik ist unverändert.
+
 **Bugfix Schlafmütze (22.12.2026):** `NIGHT_CAP` folgt jetzt der Kopfposition der Pose (`faceTop - 10`, `faceLeft - 6`, ohne
 Grenze, `SLEEP` braucht 5 Zeilen) statt fest oben zu stehen. Im Handstand (Kopf unten, `HEAD_DOWN_POSES`) entfällt sie wie die
 Outfits. Die übrigen `HEAD_CONFLICTING_PROPS` kommen in `SLEEP` und Liegeposen nirgends vor und bleiben fest.
